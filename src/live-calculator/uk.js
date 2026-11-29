@@ -42,7 +42,7 @@ function calc(){
   const rn=$('retNote');
   if(v.ret>0){ rn.style.display=''; rn.textContent='Return rate '+v.ret+'% is applied as an expected value: a returned order reverses the sale and the creator commission; '+(region==='US'?'TikTok keeps the refund administration fee (20% of the referral fee, capped at $5 per SKU).':'the commission fee is refunded in full (official UK and EU policy: no refund administration fee).')+' Ad spend and shipping are still spent, returned items are assumed resellable (product cost recovered), and return shipping is not modeled.'; }
   else rn.style.display='none';
-  $('scenarioBox').innerHTML='<strong>Scenario check — at '+altRate+'% instead of '+v.rate+'%:</strong> net profit per sale would be <strong>'+fmt(alt.net)+'</strong> ('+(dSale>=0?'+':'')+fmt(dSale)+' per sale), <strong>'+fmt(dMo)+'/month</strong> difference and <strong>'+fmt(dYr)+'/year</strong> at your current volume. This is the number to watch when fee rumors start.';
+  $('scenarioBox').innerHTML='<strong>Scenario check (hypothetical) — if the rate were '+altRate+'% instead of '+v.rate+'%:</strong> net profit per sale would be <strong>'+fmt(alt.net)+'</strong> ('+(dSale>=0?'+':'')+fmt(dSale)+' per sale), <strong>'+fmt(dMo)+'/month</strong> difference and <strong>'+fmt(dYr)+'/year</strong> at your current volume. This is a what-if at your selected rate + 2 points, not a rate TikTok Shop has published or announced.';
 }
 /* Settlement checker */
 function parseCSV(text){

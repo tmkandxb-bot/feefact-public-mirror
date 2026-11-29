@@ -62,7 +62,7 @@ function calc(){
   const altRate = v.rate+2;
   const alt=netFor(v.price,altRate,v.cogs,v.ship,v.aff,v.ads,v.ret,v.fbt,v.bs,v.over,v.overRate);
   const dSale=alt.net-r.net, dMo=dSale*v.orders, dYr=dMo*12;
-  $('scenarioBox').innerHTML='<strong>Scenario check — at '+altRate+'% instead of '+v.rate+'%:</strong> net profit per sale would be <strong>'+fmt(alt.net)+'</strong> ('+(dSale>=0?'+':'')+fmt(dSale)+' per sale), <strong>'+fmt(dMo)+'/month</strong> difference and <strong>'+fmt(dYr)+'/year</strong> at your current volume. This is the number to watch when fee rumors start.';
+  $('scenarioBox').innerHTML='<strong>Scenario check (hypothetical) — if the rate were '+altRate+'% instead of '+v.rate+'%:</strong> net profit per sale would be <strong>'+fmt(alt.net)+'</strong> ('+(dSale>=0?'+':'')+fmt(dSale)+' per sale), <strong>'+fmt(dMo)+'/month</strong> difference and <strong>'+fmt(dYr)+'/year</strong> at your current volume. This is a what-if at your selected rate + 2 points, not a rate TikTok Shop has published or announced.';
   saveState(v);
 }
 /* Settlement Checker and Batch SKU tools live on their own pages:
