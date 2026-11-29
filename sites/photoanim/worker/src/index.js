@@ -1282,10 +1282,13 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     const periodEnd = canonicalIso(nextBilling);
     // subscription.renewed fires when a renewal charge is taken: with a period end it starts a
     // new usage period at the start of the billing period it reports (previous_billing_date,
-    // "the start of current billing period" in Dodo's subscription object). If Dodo sends none,
-    // the time of the event stands in for it.
+    // "the start of current billing period" in Dodo's subscription object). Without a usable
+    // start there is no confirmed moment to attribute usage from: the event then only confirms
+    // access, and the usage period waits for a signal that carries the start (the renewal
+    // payment). The time of the event is not used, since it would drop conversions already
+    // made in the new period.
     const renewalStart = eventType === 'subscription.renewed' && periodEnd !== null
-      ? (canonicalIso(data.previous_billing_date) || eventTsIso)
+      ? canonicalIso(data.previous_billing_date)
       : null;
 
     // If a termination event (e.g. subscription.cancelled) arrived before subscription.active
