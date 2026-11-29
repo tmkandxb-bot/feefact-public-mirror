@@ -39,7 +39,6 @@ export const tiktokShopRefund = {
     "refunds the buyer starts before the order ships that meet TikTok Shop's auto-canceling criteria",
   ],
   referralRates: [
-    { rate: 0.03, label: "new seller", capLabel: "new seller promo" },
     { rate: 0.05, label: "listed jewelry / pre-owned", capLabel: "five listed jewelry sub-categories / pre-owned" },
     { rate: 0.06, label: "standard", capLabel: "standard US rate" },
     { rate: 0.08, label: "reported", capLabel: "widely reported effective rate" },
