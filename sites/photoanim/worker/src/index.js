@@ -675,6 +675,7 @@ export async function handleCheckout(request, env, deps = {}) {
       productId,
       email,
       returnUrl,
+      billingCurrency: CURRENCY,
       metadata: {
         site: 'photoanim',
         order_id: orderId,
@@ -786,13 +787,18 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     }
 
     const paidCurrency = String(data.currency || '').toUpperCase();
+    const settlementCurrency = String(data.settlement_currency || '').toUpperCase();
     const paidAmount = typeof data.total_amount === 'number' ? data.total_amount : null;
+    const settlementAmount = typeof data.settlement_amount === 'number' ? data.settlement_amount : null;
     const cartMatches = !Array.isArray(data.product_cart) || data.product_cart.length === 0 ||
       data.product_cart.some(item => item && item.product_id === order.product_id);
-    // Dodo is MoR so total_amount may include customer sales tax/VAT; reject underpayment or wrong currency/product.
-    const amountOk = paidCurrency === order.currency &&
-      paidAmount !== null && paidAmount >= order.amount_cents && cartMatches;
-    const amountCheck = paidAmount === null ? 'unknown' : amountOk ? 'ok' : 'mismatch';
+    // Dodo is MoR and supports Adaptive Currency: verify either USD total_amount or USD settlement_amount.
+    const usdTotalOk = paidCurrency === order.currency && paidAmount !== null && paidAmount >= order.amount_cents;
+    const usdSettlementOk = settlementCurrency === order.currency &&
+      settlementAmount !== null && settlementAmount >= order.amount_cents;
+    const amountOk = cartMatches && (usdTotalOk || usdSettlementOk);
+    const recordedAmount = usdSettlementOk ? settlementAmount : paidAmount;
+    const amountCheck = recordedAmount === null ? 'unknown' : amountOk ? 'ok' : 'mismatch';
     const buyerEmail = String((data.customer && data.customer.email) || order.email).trim().toLowerCase();
 
     if (!amountOk) {
@@ -800,7 +806,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         `UPDATE orders
          SET dodo_payment_id = ?2, buyer_email = ?3, paid_amount_cents = ?4, amount_check = ?5
          WHERE id = ?1`
-      ).bind(order.id, data.payment_id || null, buyerEmail, paidAmount, amountCheck).run();
+      ).bind(order.id, data.payment_id || null, buyerEmail, recordedAmount, amountCheck).run();
       console.error(`order ${order.id}: amount/product check ${amountCheck}, not fulfilled`);
       return json({ received: true, duplicate, fulfilled: false });
     }
@@ -814,7 +820,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
          SET status = 'paid', dodo_payment_id = ?2, buyer_email = ?3, paid_amount_cents = ?4,
              amount_check = 'ok', credit_code_id = ?5, credits_granted = ?6, paid_at = ?7
          WHERE id = ?1 AND status = 'pending'`
-      ).bind(order.id, data.payment_id || null, buyerEmail, paidAmount, cc.id, plan.credits, nowIso),
+      ).bind(order.id, data.payment_id || null, buyerEmail, recordedAmount, cc.id, plan.credits, nowIso),
       env.DB.prepare(
         `UPDATE credit_codes
          SET credits_balance = credits_balance + ?1,
@@ -853,8 +859,13 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     const recurringAmount = typeof data.recurring_pre_tax_amount === 'number'
       ? data.recurring_pre_tax_amount
       : null;
-    if (paidCurrency !== CURRENCY || (recurringAmount !== null && recurringAmount < PLANS.pro_monthly.amountCents)) {
-      console.error(`subscription ${subId}: amount/currency mismatch`);
+    // If billed in USD, require at least $9.99; if localized via Adaptive Currency,
+    // accept positive recurring amount since product_id is already verified against DODO_PRODUCT_ID_PRO_MONTHLY.
+    const subAmountOk = paidCurrency === CURRENCY
+      ? (recurringAmount === null || recurringAmount >= PLANS.pro_monthly.amountCents)
+      : (recurringAmount === null || recurringAmount > 0);
+    if (!subAmountOk) {
+      console.error(`subscription ${subId}: amount mismatch`);
       return json({ received: true, duplicate, fulfilled: false });
     }
 

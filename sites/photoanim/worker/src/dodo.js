@@ -118,13 +118,14 @@ export async function verifyDodoWebhook(rawBody, headers, webhookKey, nowMs = Da
 }
 
 export async function createCheckoutSession(env, params, fetchFn = fetch) {
-  const { productId, email, returnUrl, metadata } = params;
+  const { productId, email, returnUrl, metadata, billingCurrency } = params;
   const url = `${dodoBaseUrl(env)}/checkouts`;
   const payload = {
     product_cart: [{ product_id: productId, quantity: 1 }],
     customer: { email },
     return_url: returnUrl,
     metadata: metadata || {},
+    ...(billingCurrency ? { billing_currency: billingCurrency } : {}),
   };
 
   const res = await fetchFn(url, {
