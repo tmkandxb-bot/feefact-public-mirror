@@ -1,0 +1,99 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { calcPreOwnedReferralFee } from "./calc";
+import { netFor, ratePresets, type RatePreset, type Region } from "./tiktokShopCalculator";
+
+type LiveNetFor = (...args: number[]) => ReturnType<typeof netFor>;
+
+// Loads RATES and netFor out of a live inline script without touching the DOM.
+function loadLive(page: string, region: Region) {
+  const script = readFileSync(join(__dirname, "..", "src", "live-calculator", `${page}.js`), "utf8");
+  const rates = script.match(/const RATES = \{[\s\S]*?\n\};/)?.[0];
+  const fn = script.match(/function netFor\([\s\S]*?\n\}/)?.[0];
+  if (!rates || !fn) throw new Error(`RATES or netFor missing in ${page}.js`);
+  const live = new Function("region", `${rates}\n${fn}\nreturn { RATES, netFor };`)(region) as { RATES: Record<Region, RatePreset[]>; netFor: LiveNetFor };
+  return { script, ...live };
+}
+
+const pages = ["home", "uk", "eu"] as const;
+
+describe("TikTok Shop calculator rate presets", () => {
+  it.each(pages)("%s.js presets match lib/tiktokShopCalculator.ts", page => {
+    const { RATES } = loadLive(page, "US");
+    const withoutSource = Object.fromEntries(Object.entries(ratePresets).map(([region, list]) => [region, list.map(({ source: _source, ...preset }) => preset)]));
+    expect(RATES).toEqual(withoutSource);
+  });
+
+  it("drops the unverified US 3% / 30-day new-seller preset (#46)", () => {
+    expect(ratePresets.US.map(p => p.v)).toEqual([6, 8, 5, 5]);
+    expect(JSON.stringify(ratePresets.US)).not.toMatch(/new seller/i);
+    expect(loadLive("home", "US").script).not.toMatch(/presetNew/);
+  });
+
+  it("limits the US 5% preset to the five listed jewelry sub-categories and tiers pre-owned (#3)", () => {
+    expect(ratePresets.US[2].label).toBe("5% — Diamond, Gold, Jade, Platinum/Carat Gold, Ruby/Sapphire/Emerald jewelry");
+    expect(ratePresets.US[3]).toMatchObject({ v: 5, over: 10000, overRate: 3 });
+  });
+
+  it("splits the EU new-seller promo by country and adds category rates (#6, #47)", () => {
+    expect(ratePresets.EU.map(p => p.v)).toEqual([9, 7, 4, 2]);
+    expect(ratePresets.UK.map(p => p.v)).toEqual([9, 5]);
+  });
+
+  it("gives every preset an official source except the reported 8%", () => {
+    const unsourced = Object.values(ratePresets).flat().filter(p => p.source === null);
+    expect(unsourced.map(p => p.label)).toEqual(["8% — reported from Aug 2026"]);
+  });
+});
+
+describe("netFor", () => {
+  it("includes buyer-paid shipping in the referral fee base (#2)", () => {
+    expect(netFor({ region: "US", price: 29.99, rate: 6, bship: 3.99 }).referral).toBeCloseTo(2.04, 2);
+    expect(netFor({ region: "US", price: 29.99, rate: 6 }).referral).toBeCloseTo(1.8, 2);
+  });
+
+  it("charges 3% on the pre-owned portion over $10,000 (#3)", () => {
+    const tier = ratePresets.US[3];
+    expect(netFor({ region: "US", price: 12000, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral).toBe(560);
+    expect(netFor({ region: "US", price: 12000, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral).toBe(calcPreOwnedReferralFee(12000));
+    expect(netFor({ region: "US", price: 10000, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral).toBe(500);
+    expect(netFor({ region: "US", price: 12000, rate: 5 }).referral).toBe(600);
+  });
+
+  it("applies the refund administration fee in the US only (#5)", () => {
+    const us = netFor({ region: "US", price: 100, rate: 6, ret: 100 });
+    expect(us.adminPer).toBeCloseTo(1.2, 10);
+    expect(netFor({ region: "US", price: 500, rate: 6, ret: 100 }).adminPer).toBe(5);
+    for (const region of ["UK", "EU"] as const) {
+      const r = netFor({ region, price: 100, rate: 9, ret: 100 });
+      expect(r.adminPer).toBe(0);
+      expect(r.adminExp).toBe(0);
+      expect(r.net).toBe(0);
+    }
+  });
+
+  it.each(pages)("matches the live %s.js netFor", page => {
+    const cases = [
+      { price: 35, rate: 6, cogs: 8, ship: 3.5, aff: 5, ads: 15, ret: 10, fbt: 0, bship: 3.99, over: 0, overRate: 0 },
+      { price: 12000, rate: 5, cogs: 7000, ship: 20, aff: 0, ads: 2, ret: 5, fbt: 3, bship: 15, over: 10000, overRate: 3 },
+      { price: 49.99, rate: 2, cogs: 12, ship: 4, aff: 10, ads: 8, ret: 20, fbt: 0, bship: 0, over: 0, overRate: 0 },
+    ];
+    for (const region of ["US", "UK", "EU"] as const) {
+      const live = loadLive(page, region).netFor;
+      for (const c of cases) {
+        const expected = netFor({ region, ...c });
+        const actual = live(c.price, c.rate, c.cogs, c.ship, c.aff, c.ads, c.ret, c.fbt, c.bship, c.over, c.overRate);
+        for (const key of Object.keys(expected) as (keyof typeof expected)[]) expect(actual[key]).toBeCloseTo(expected[key], 9);
+      }
+    }
+  });
+
+  it("keeps buyer-paid shipping and the tier in the scenario check and the copied breakdown", () => {
+    for (const page of pages) {
+      const { script } = loadLive(page, "US");
+      expect(script).toContain("netFor(v.price,altRate,v.cogs,v.ship,v.aff,v.ads,v.ret,v.fbt,v.bs,v.over,v.overRate)");
+      expect(script).not.toMatch(/r\.admin\b/);
+    }
+  });
+});
