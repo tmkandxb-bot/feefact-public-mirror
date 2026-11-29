@@ -40,7 +40,7 @@
       <h2>2. Data We Collect</h2>
       <ul>
         <li><strong>Billing and credit code records:</strong> When you purchase the $4.99 / 200 credits one-time pack or the $9.99/month Pro subscription, checkout is processed by <strong>Dodo Payments</strong>. We do not see or store your credit card or bank details. We receive and store your email address, order reference, plan type, credit code, and remaining credit balance so we can honor your purchase and restore your code if you contact support.</li>
-        <li><strong>Abuse prevention and daily free quota:</strong> To enforce the 1-try guest limit and 5 conversions/day free quota, our Worker may process a hashed network identifier (IP hash) and daily counter in short-lived memory or key-value storage.</li>
+        <li><strong>Abuse prevention and daily free quota:</strong> To enforce the 1-try guest limit and 5 conversions/day free quota, our Worker processes a hashed network identifier (IP hash) and daily usage counters in Cloudflare D1. If you activate the 5 conversions/day free pass with your email address, our Worker stores your lowercased email address (in plain text), the SHA-256 hash of your free-pass token, and the creation timestamp in our Cloudflare D1 database solely to bind your free-pass token and enforce the daily free quota—not for marketing.</li>
         <li><strong>Browser local storage:</strong> Your browser stores your active credit code (if you enter or receive one), your free-pass token (if you activate the 5 conversions/day free tier), local daily usage counters, recent checkout order references (order ID, plan, and timestamp—no email address is stored in <code>localStorage</code>), and—on paid plans—your hashed per-code prompt history in <code>localStorage</code>. Prompt handoffs to the AI Prompt Optimizer use one-shot <code>sessionStorage</code>. You can clear prompt history or disconnect your credit code at any time from the homepage.</li>
       </ul>
 
@@ -52,7 +52,7 @@
       </ul>
 
       <h2>4. Data Retention and Deletion</h2>
-      <p>Uploaded images are discarded immediately after each API response. Order and credit-code records are retained for as long as needed to support your active credits, subscription, tax/accounting obligations, and refund requests. You may request deletion or export of your order email record at any time by emailing <a href="mailto:admin@photoanim.net">admin@photoanim.net</a>.</p>
+      <p>Uploaded images are discarded immediately after each API response. Order and credit-code records are retained for as long as needed to support your active credits, subscription, tax/accounting obligations, and refund requests. Free-pass email records stored in Cloudflare D1 (<code>free_passes</code>) currently have no automatic expiration or scheduled purge and are retained until you request deletion. You may request deletion or export of your order or free-pass email record at any time by emailing <a href="mailto:admin@photoanim.net">admin@photoanim.net</a>, and you can remove the local <code>photoanim.freePassToken</code> by clearing site data in your browser.</p>
 
       <h2>5. Children's Privacy</h2>
       <p>PhotoAnim is not directed to children under 13 (or the minimum digital consent age in your jurisdiction), and we do not knowingly collect personal information from children.</p>
