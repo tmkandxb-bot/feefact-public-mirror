@@ -441,6 +441,19 @@
     renderOutput();
   }
 
+  function extractPrompts(data) {
+    if (data && Array.isArray(data.results) && data.results.length && data.results[0] && data.results[0].prompts) {
+      return data.results[0].prompts;
+    }
+    if (data && data.prompts) return data.prompts;
+    return {
+      general: (data && data.prompt) || '',
+      midjourney: (data && data.midjourney) || '',
+      flux: (data && data.flux) || '',
+      nano_banana: (data && data.nano_banana) || ''
+    };
+  }
+
   function convertSingleFile(file) {
     var fd = new FormData();
     fd.append('image', file);
@@ -496,12 +509,7 @@
           return;
         }
 
-        var prompts = (res.data && res.data.prompts) || {
-          general: (res.data && res.data.prompt) || '',
-          midjourney: (res.data && res.data.midjourney) || '',
-          flux: (res.data && res.data.flux) || '',
-          nano_banana: (res.data && res.data.nano_banana) || ''
-        };
+        var prompts = extractPrompts(res.data);
         state.batchResults = [];
         state.results = prompts;
         state.resultsPaid = wasPaid;
@@ -546,7 +554,7 @@
       var proLimitHit = null;
       outcomes.forEach(function (o) {
         if (o.res.ok) {
-          var prompts = (o.res.data && o.res.data.prompts) || { general: (o.res.data && o.res.data.prompt) || '' };
+          var prompts = extractPrompts(o.res.data);
           succeeded.push({ fileName: o.fileName, prompts: prompts });
           if (typeof o.res.data.remaining === 'number') {
             state.creditsRemaining = o.res.data.remaining;
