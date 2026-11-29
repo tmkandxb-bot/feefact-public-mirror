@@ -101,8 +101,21 @@
     } catch (e) {}
   }
 
+  function hashCreditCode(code) {
+    var h1 = 0x811c9dc5;
+    var h2 = 0x9e3779b9;
+    for (var i = 0; i < code.length; i++) {
+      var c = code.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= c;
+      h2 = Math.imul(h2, 0x85ebca6b);
+    }
+    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+  }
+
   function historyKey() {
-    return state.creditCode ? (STORAGE_HISTORY + '.' + state.creditCode) : '';
+    return state.creditCode ? (STORAGE_HISTORY + '.' + hashCreditCode(state.creditCode)) : '';
   }
 
   function loadHistory() {
@@ -702,10 +715,14 @@
     });
 
     els.clearCodeBtn.addEventListener('click', function () {
+      var prevHistoryKey = historyKey();
       state.creditCode = '';
       state.creditsRemaining = 0;
       state.resultsPaid = false;
-      try { localStorage.removeItem(STORAGE_CODE); } catch (e) {}
+      try {
+        localStorage.removeItem(STORAGE_CODE);
+        if (prevHistoryKey) localStorage.removeItem(prevHistoryKey);
+      } catch (e) {}
       loadLocalUsage();
       els.creditCodeInput.value = '';
       els.restoreMsg.textContent = 'Credit code disconnected from this browser.';
