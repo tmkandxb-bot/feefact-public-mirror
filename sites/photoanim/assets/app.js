@@ -454,9 +454,11 @@
     };
   }
 
-  function convertSingleFile(file) {
+  function convertFiles(files) {
     var fd = new FormData();
-    fd.append('image', file);
+    files.forEach(function (file) {
+      fd.append(files.length > 1 ? 'images' : 'image', file);
+    });
     fd.append('format', isPaid() ? 'all' : 'general');
     var headers = {};
     if (state.creditCode && isPaid()) headers['X-Credit-Code'] = state.creditCode;
@@ -473,13 +475,19 @@
     if (!state.files.length) return;
     syncDailyReset();
 
-    if (!isPaid() && state.plan === 'free' && state.freeUsedToday >= FREE_DAILY_LIMIT) {
+    var wasPaid = isPaid();
+    if (state.files.length > 1 && !wasPaid) {
+      showToolMsg('Batch conversion (up to 10 images) requires active credits or a Pro subscription. Upgrade below or switch to Single Image mode for free conversions.', 'warn');
+      highlightPaywall('Batch conversion (up to 10 images) is a paid feature', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.');
+      return;
+    }
+
+    if (!wasPaid && state.plan === 'free' && state.freeUsedToday >= FREE_DAILY_LIMIT) {
       showToolMsg('You have used all 5 free conversions for today. Upgrade to $4.99 / 200 credits or $9.99/mo Pro to continue immediately.', 'warn');
       highlightPaywall('Daily free limit reached (5/5)', 'Get 200 never-expiring credits for $4.99 one-time or $9.99/month Pro via Dodo Payments.');
       return;
     }
 
-    var wasPaid = isPaid();
     els.convertBtn.disabled = true;
     els.convertBtn.textContent = state.files.length > 1 ? 'Converting batch…' : 'Analyzing image…';
     showToolMsg('', '');
@@ -487,7 +495,7 @@
     if (state.files.length === 1) {
       var targetFile = state.files[0];
       var targetFileName = targetFile.name;
-      convertSingleFile(targetFile).then(function (res) {
+      convertFiles([targetFile]).then(function (res) {
         els.convertBtn.disabled = false;
         els.convertBtn.textContent = 'Generate Prompt';
 
@@ -539,59 +547,76 @@
       return;
     }
 
-    // Batch mode (up to 10 images, paid users)
+    // Batch mode (up to 10 images, paid users): send as one atomic /api/convert request
     var batchFiles = state.files.slice();
-    Promise.all(batchFiles.map(function (f) {
-      return convertSingleFile(f).then(function (res) {
-        return { fileName: f.name, res: res };
-      }).catch(function () {
-        return { fileName: f.name, res: { ok: false, data: { error: 'Network error' } } };
-      });
-    })).then(function (outcomes) {
+    convertFiles(batchFiles).then(function (res) {
       els.convertBtn.disabled = false;
       els.convertBtn.textContent = 'Generate Prompt';
-      var succeeded = [];
-      var proLimitHit = null;
-      outcomes.forEach(function (o) {
-        if (o.res.ok) {
-          var prompts = extractPrompts(o.res.data);
-          succeeded.push({ fileName: o.fileName, prompts: prompts });
-          if (typeof o.res.data.remaining === 'number') {
-            state.creditsRemaining = o.res.data.remaining;
-          } else if (typeof o.res.data.creditsRemaining === 'number') {
-            state.creditsRemaining = o.res.data.creditsRemaining;
-          } else if (typeof o.res.data.creditsBalance === 'number') {
-            state.creditsRemaining = o.res.data.creditsBalance;
+
+      if (!res.ok) {
+        if (res.status === 402 || res.status === 429) {
+          if (res.data && typeof res.data.remaining === 'number') {
+            state.creditsRemaining = res.data.remaining;
+            updateQuotaUI();
           }
-          saveHistoryItem({
-            fileName: o.fileName,
-            format: state.activeFormat,
-            prompt: prompts[state.activeFormat] || prompts.general || '',
-            at: new Date().toLocaleString()
-          }, wasPaid);
-        } else if (o.res.data && (o.res.data.code === 'PRO_MONTHLY_LIMIT_REACHED' || o.res.data.upgradeRequired === false)) {
-          proLimitHit = o.res.data;
-          if (typeof o.res.data.remaining === 'number') {
-            state.creditsRemaining = o.res.data.remaining;
+          if ((res.data && (res.data.code === 'PRO_MONTHLY_LIMIT_REACHED' || res.data.upgradeRequired === false)) || state.plan === 'pro') {
+            var proMsg = (res.data && res.data.error) || 'You have reached your Pro monthly limit of 1,000 conversions for this billing period.';
+            if (proMsg.toLowerCase().indexOf('reset') === -1 && proMsg.toLowerCase().indexOf('renew') === -1) {
+              proMsg += ' Your allowance resets on your renewal date.';
+            }
+            showToolMsg(proMsg, 'warn');
+            return;
           }
+          showToolMsg((res.data && res.data.error) || 'Quota reached. Upgrade or restore a credit code to continue.', 'warn');
+          highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.');
+          return;
         }
+        showToolMsg((res.data && res.data.error) || 'Batch conversion failed: could not reach /api/convert or remaining allowance was insufficient.', 'err');
+        return;
+      }
+
+      var rawResults = (res.data && Array.isArray(res.data.results)) ? res.data.results : [];
+      var succeeded = rawResults.map(function (item, idx) {
+        var fileIdx = typeof item.index === 'number' ? item.index : idx;
+        var fName = (batchFiles[fileIdx] && batchFiles[fileIdx].name) || ('Image ' + (idx + 1));
+        var prompts = (item && item.prompts) ? item.prompts : extractPrompts(item);
+        return { fileName: fName, prompts: prompts };
       });
 
       if (!succeeded.length) {
-        if (proLimitHit) {
-          updateQuotaUI();
-          showToolMsg(proLimitHit.error || 'You have reached your Pro monthly limit of 1,000 conversions for this billing period. Your allowance resets on your renewal date.', 'warn');
-          return;
-        }
-        showToolMsg('Batch conversion failed: could not reach /api/convert or remaining allowance was insufficient.', 'err');
+        showToolMsg('Batch conversion returned no prompts. Please try again.', 'err');
         return;
       }
+
+      if (typeof res.data.remaining === 'number') {
+        state.creditsRemaining = res.data.remaining;
+      } else if (typeof res.data.creditsRemaining === 'number') {
+        state.creditsRemaining = res.data.creditsRemaining;
+      } else if (typeof res.data.creditsBalance === 'number') {
+        state.creditsRemaining = res.data.creditsBalance;
+      } else {
+        recordLocalConversion(succeeded.length);
+      }
+
+      succeeded.forEach(function (entry) {
+        saveHistoryItem({
+          fileName: entry.fileName,
+          format: state.activeFormat,
+          prompt: entry.prompts[state.activeFormat] || entry.prompts.general || '',
+          at: new Date().toLocaleString()
+        }, wasPaid);
+      });
+
       state.results = null;
       state.resultsPaid = wasPaid;
       state.batchResults = succeeded;
       updateQuotaUI();
       renderOutput();
       showToolMsg('Converted ' + succeeded.length + ' of ' + batchFiles.length + ' images in memory.', 'ok');
+    }).catch(function () {
+      els.convertBtn.disabled = false;
+      els.convertBtn.textContent = 'Generate Prompt';
+      showToolMsg('Could not reach /api/convert. If you are previewing static pages locally without the Worker, start photoanim-api to run live vision conversions.', 'err');
     });
   }
 
