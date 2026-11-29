@@ -2404,3 +2404,291 @@ test('QA round 4 subscription accounting regressions: concurrent 200+300=500 CAS
     .bind('ref_qa4_inc_1').first();
   assert.equal(incReceipt, null);
 });
+
+test('QA round 5 subscription accounting regressions: cross-currency never mixed (1000 EUR + 250 USD + 300 EUR), out-of-order late partial after 1099 full -> 409 & per-receipt is_partial', async () => {
+  const env = makeEnv();
+  const t0 = Date.now();
+  const okCancelFetch = async () => new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+
+  // -------------------------------------------------------------------------
+  // 1a) Cross-currency without settlement currency: 1000 EUR payment
+  //     - 250 USD refund -> 422 REFUND_CURRENCY_MISMATCH (accountingPending: true, access still terminated)
+  //     - 300 EUR refund -> 200 (refunded_amount_cents = 300 EUR, is_partial = 1)
+  //     - Amount-less explicit full -> 200 (incremental 700 EUR, total 1000 EUR, NEVER mixed with USD)
+  // -------------------------------------------------------------------------
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa5_eur_only',
+        product_id: 'prod_test_pro_monthly',
+        recurring_pre_tax_amount: 1000,
+        currency: 'EUR',
+        customer: { email: 'qa5-eur@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_eur_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa5_eur_1000',
+        subscription_id: 'sub_qa5_eur_only',
+        total_amount: 1000,
+        currency: 'EUR',
+        customer: { email: 'qa5-eur@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_eur_pay', nowMs: t0 }
+  );
+  const eurUsdMismatch = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa5_usd_250', payment_id: 'pay_qa5_eur_1000', amount: 250, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_eur_r1', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(eurUsdMismatch.status, 422);
+  const eurUsdMismatchBody = await eurUsdMismatch.json();
+  assert.equal(eurUsdMismatchBody.code, 'REFUND_CURRENCY_MISMATCH');
+  assert.equal(eurUsdMismatchBody.localTerminated, true);
+  assert.equal(eurUsdMismatchBody.accountingPending, true);
+
+  const eur300Res = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 3000).toISOString(),
+      data: { refund_id: 'ref_qa5_eur_300', payment_id: 'pay_qa5_eur_1000', amount: 300, currency: 'EUR', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_eur_r2', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(eur300Res.status, 200);
+
+  const eurFullRes = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 4000).toISOString(),
+      data: { refund_id: 'ref_qa5_eur_full', payment_id: 'pay_qa5_eur_1000', is_partial: false },
+    },
+    { webhookId: 'msg_qa5_eur_r3', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(eurFullRes.status, 200);
+  const eurPayRow = await env.DB.prepare(
+    'SELECT status, refunded_amount_cents, refunded_currency FROM subscription_payments WHERE dodo_payment_id = ?1'
+  ).bind('pay_qa5_eur_1000').first();
+  assert.equal(eurPayRow.status, 'refunded');
+  assert.equal(eurPayRow.refunded_amount_cents, 1000);
+  assert.equal(eurPayRow.refunded_currency, 'EUR');
+  const eurReceipts = await env.DB.prepare(
+    'SELECT refund_id, amount_cents, currency, is_partial FROM processed_refunds WHERE payment_id = ?1 ORDER BY created_at ASC'
+  ).bind('pay_qa5_eur_1000').all();
+  assert.equal(eurReceipts.results.length, 2);
+  assert.equal(eurReceipts.results[0].amount_cents, 300);
+  assert.equal(eurReceipts.results[0].currency, 'EUR');
+  assert.equal(eurReceipts.results[0].is_partial, 1);
+  assert.equal(eurReceipts.results[1].amount_cents, 700);
+  assert.equal(eurReceipts.results[1].currency, 'EUR');
+  assert.equal(eurReceipts.results[1].is_partial, 0);
+
+  // -------------------------------------------------------------------------
+  // 1b) Adaptive Currency subscription payment (1000 EUR / 1099 USD settlement):
+  //     - 250 USD partial -> accepted against 1099 USD settlement
+  //     - 300 EUR partial -> 422 REFUND_CURRENCY_MISMATCH (never adds 300 EUR to 250 USD)
+  //     - Amount-less explicit full -> records 849 USD (total 1099 USD, NOT 450 USD)
+  // -------------------------------------------------------------------------
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa5_ac',
+        product_id: 'prod_test_pro_monthly',
+        recurring_pre_tax_amount: 1000,
+        currency: 'EUR',
+        customer: { email: 'qa5-ac@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_ac_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa5_ac_1000',
+        subscription_id: 'sub_qa5_ac',
+        total_amount: 1000,
+        currency: 'EUR',
+        settlement_amount: 1099,
+        settlement_currency: 'USD',
+        customer: { email: 'qa5-ac@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_ac_pay', nowMs: t0 }
+  );
+  const acUsd250 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa5_ac_usd250', payment_id: 'pay_qa5_ac_1000', amount: 250, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_ac_r1', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(acUsd250.status, 200);
+  const acEur300 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 3000).toISOString(),
+      data: { refund_id: 'ref_qa5_ac_eur300', payment_id: 'pay_qa5_ac_1000', amount: 300, currency: 'EUR', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_ac_r2', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(acEur300.status, 422);
+  assert.equal((await acEur300.json()).code, 'REFUND_CURRENCY_MISMATCH');
+  const acFull = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 4000).toISOString(),
+      data: { refund_id: 'ref_qa5_ac_full', payment_id: 'pay_qa5_ac_1000', is_partial: false },
+    },
+    { webhookId: 'msg_qa5_ac_r3', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(acFull.status, 200);
+  const acPayRow = await env.DB.prepare(
+    'SELECT status, refunded_amount_cents, refunded_currency FROM subscription_payments WHERE dodo_payment_id = ?1'
+  ).bind('pay_qa5_ac_1000').first();
+  assert.equal(acPayRow.status, 'refunded');
+  assert.equal(acPayRow.refunded_amount_cents, 1099);
+  assert.equal(acPayRow.refunded_currency, 'USD');
+  const acFullRec = await env.DB.prepare('SELECT amount_cents, currency, is_partial FROM processed_refunds WHERE refund_id = ?1')
+    .bind('ref_qa5_ac_full').first();
+  assert.equal(acFullRec.amount_cents, 849);
+  assert.equal(acFullRec.currency, 'USD');
+  assert.equal(acFullRec.is_partial, 0);
+
+  // -------------------------------------------------------------------------
+  // 2) Out-of-order late partial refund arriving AFTER full refund on 1099 USD:
+  //    - Full refund arrives first -> 200 (1099 USD, is_partial = 0)
+  //    - Late 200 USD partial refund arrives second -> 409 REFUND_RECONCILIATION_REQUIRED
+  //      (receipt sum stays 1099, NOT 1299; no mislabeled is_partial = 0 receipt)
+  // -------------------------------------------------------------------------
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa5_ooo',
+        product_id: 'prod_test_pro_monthly',
+        recurring_pre_tax_amount: 1099,
+        currency: 'USD',
+        customer: { email: 'qa5-ooo@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_ooo_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa5_ooo_1099',
+        subscription_id: 'sub_qa5_ooo',
+        total_amount: 1099,
+        currency: 'USD',
+        customer: { email: 'qa5-ooo@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_ooo_pay', nowMs: t0 }
+  );
+  const oooFull = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa5_ooo_full', payment_id: 'pay_qa5_ooo_1099', is_partial: false },
+    },
+    { webhookId: 'msg_qa5_ooo_r1', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(oooFull.status, 200);
+  const oooLatePartial = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 3000).toISOString(),
+      data: { refund_id: 'ref_qa5_ooo_late200', payment_id: 'pay_qa5_ooo_1099', amount: 200, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_ooo_r2', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(oooLatePartial.status, 409);
+  const oooLateBody = await oooLatePartial.json();
+  assert.equal(oooLateBody.code, 'REFUND_RECONCILIATION_REQUIRED');
+  assert.equal(oooLateBody.reconciliationRequired, true);
+  assert.equal(oooLateBody.partial, true);
+  const oooReceipts = await env.DB.prepare(
+    'SELECT refund_id, amount_cents, is_partial FROM processed_refunds WHERE payment_id = ?1'
+  ).bind('pay_qa5_ooo_1099').all();
+  assert.equal(oooReceipts.results.length, 1);
+  assert.equal(oooReceipts.results[0].amount_cents, 1099);
+  assert.equal(oooReceipts.results[0].is_partial, 0);
+
+  // Also verify per-receipt is_partial stays 1 on a final partial refund (500 + 599 both is_partial: true)
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 4000).toISOString(),
+      data: {
+        payment_id: 'pay_qa5_split_1099',
+        subscription_id: 'sub_qa5_ooo',
+        total_amount: 1099,
+        currency: 'USD',
+        customer: { email: 'qa5-ooo@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_split_pay', nowMs: t0 }
+  );
+  const sp1 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 5000).toISOString(),
+      data: { refund_id: 'ref_qa5_sp1', payment_id: 'pay_qa5_split_1099', amount: 500, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_sp1', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(sp1.status, 200);
+  const sp2 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 6000).toISOString(),
+      data: { refund_id: 'ref_qa5_sp2', payment_id: 'pay_qa5_split_1099', amount: 599, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_sp2', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(sp2.status, 200);
+  const sp2Rec = await env.DB.prepare('SELECT amount_cents, is_partial FROM processed_refunds WHERE refund_id = ?1')
+    .bind('ref_qa5_sp2').first();
+  assert.equal(sp2Rec.amount_cents, 599);
+  assert.equal(sp2Rec.is_partial, 1);
+  const spPay = await env.DB.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?1')
+    .bind('pay_qa5_split_1099').first();
+  assert.equal(spPay.status, 'refunded');
+  assert.equal(spPay.refunded_amount_cents, 1099);
+});

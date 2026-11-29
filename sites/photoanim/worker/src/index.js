@@ -841,32 +841,43 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       const payId = data.payment_id ? String(data.payment_id).trim() : null;
       const payAmount = typeof data.total_amount === 'number' ? data.total_amount : null;
       const payCurr = String(data.currency || CURRENCY).toUpperCase();
+      const paySettleAmt = typeof data.settlement_amount === 'number' ? data.settlement_amount : null;
+      const paySettleCurr = data.settlement_currency ? String(data.settlement_currency).toUpperCase() : null;
       if (payId) {
         const subPayStmts = [
           env.DB.prepare(
             `INSERT INTO subscription_payments (
-               dodo_payment_id, dodo_subscription_id, order_id, amount_cents, currency, status, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, 'paid', ?6)
+               dodo_payment_id, dodo_subscription_id, order_id, amount_cents, currency,
+               settlement_amount_cents, settlement_currency, status, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'paid', ?8)
              ON CONFLICT(dodo_payment_id) DO NOTHING`
-          ).bind(payId, subId, orderRef || null, payAmount, payCurr, nowIso),
+          ).bind(payId, subId, orderRef || null, payAmount, payCurr, paySettleAmt, paySettleCurr, nowIso),
         ];
         if (orderRef) {
           subPayStmts.push(
             env.DB.prepare(
               `UPDATE orders
                SET dodo_payment_id = COALESCE(dodo_payment_id, ?2),
-                   dodo_subscription_id = COALESCE(dodo_subscription_id, ?3)
+                   dodo_subscription_id = COALESCE(dodo_subscription_id, ?3),
+                   paid_amount_cents = COALESCE(paid_amount_cents, ?5),
+                   paid_currency = COALESCE(paid_currency, ?6),
+                   settlement_amount_cents = COALESCE(settlement_amount_cents, ?7),
+                   settlement_currency = COALESCE(settlement_currency, ?8)
                WHERE id = ?1 AND mode = ?4`
-            ).bind(orderRef, payId, subId, mode)
+            ).bind(orderRef, payId, subId, mode, payAmount, payCurr, paySettleAmt, paySettleCurr)
           );
         } else if (data.checkout_session_id) {
           subPayStmts.push(
             env.DB.prepare(
               `UPDATE orders
                SET dodo_payment_id = COALESCE(dodo_payment_id, ?2),
-                   dodo_subscription_id = COALESCE(dodo_subscription_id, ?3)
+                   dodo_subscription_id = COALESCE(dodo_subscription_id, ?3),
+                   paid_amount_cents = COALESCE(paid_amount_cents, ?5),
+                   paid_currency = COALESCE(paid_currency, ?6),
+                   settlement_amount_cents = COALESCE(settlement_amount_cents, ?7),
+                   settlement_currency = COALESCE(settlement_currency, ?8)
                WHERE dodo_session_id = ?1 AND mode = ?4`
-            ).bind(String(data.checkout_session_id), payId, subId, mode)
+            ).bind(String(data.checkout_session_id), payId, subId, mode, payAmount, payCurr, paySettleAmt, paySettleCurr)
           );
         }
         await env.DB.batch(subPayStmts);
@@ -1358,11 +1369,114 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                 .bind(order.id, mode).first()
             : null;
 
-          const subBaseAmount = (curSubPay && curSubPay.amount_cents) ||
+          const payBillingCurrency = String(
+            (curSubPay && curSubPay.currency) ||
+            (curOrder && (curOrder.paid_currency || curOrder.currency)) || ''
+          ).toUpperCase();
+          const paySettlementCurrency = String(
+            (curSubPay && curSubPay.settlement_currency) ||
+            (curOrder && curOrder.settlement_currency) || ''
+          ).toUpperCase();
+          const payBillingAmount = (curSubPay && curSubPay.amount_cents) ||
             (curOrder && (curOrder.paid_amount_cents || curOrder.amount_cents)) || 0;
-          const subPrevRefunded = curSubPay
-            ? (curSubPay.refunded_amount_cents || 0)
-            : (curOrder ? (curOrder.refunded_amount_cents || 0) : 0);
+          const paySettlementAmount = (curSubPay && curSubPay.settlement_amount_cents) ||
+            (curOrder && curOrder.settlement_amount_cents) || 0;
+          const priorSubRefundCurrency = String(
+            (curSubPay && curSubPay.refunded_currency) ||
+            (curOrder && curOrder.refunded_currency) || ''
+          ).toUpperCase();
+
+          let subBaseAmount = 0;
+          let subReceiptCurrency = refundCurrency || CURRENCY;
+          if (curSubPay || curOrder) {
+            if (rawRefund !== null) {
+              if (priorSubRefundCurrency && refundCurrency !== priorSubRefundCurrency) {
+                return json({
+                  error: 'Subscription terminated, but refund currency differs from prior refunds on this payment; financial accounting left pending.',
+                  code: 'REFUND_CURRENCY_MISMATCH',
+                  localTerminated: true,
+                  dodoCancelled: Boolean(targetSubId),
+                  accountingPending: true,
+                  partial: data.is_partial === true,
+                }, 422);
+              }
+              if (payBillingCurrency && refundCurrency === payBillingCurrency) {
+                subBaseAmount = payBillingAmount;
+                subReceiptCurrency = payBillingCurrency;
+              } else if (paySettlementCurrency && refundCurrency === paySettlementCurrency && paySettlementAmount > 0) {
+                subBaseAmount = paySettlementAmount;
+                subReceiptCurrency = paySettlementCurrency;
+              } else {
+                return json({
+                  error: 'Subscription terminated, but refund currency does not match payment billing or settlement currency; financial accounting left pending.',
+                  code: 'REFUND_CURRENCY_MISMATCH',
+                  localTerminated: true,
+                  dodoCancelled: Boolean(targetSubId),
+                  accountingPending: true,
+                  partial: data.is_partial === true,
+                }, 422);
+              }
+            } else {
+              if (priorSubRefundCurrency && refundCurrency && refundCurrency !== priorSubRefundCurrency) {
+                return json({
+                  error: 'Subscription terminated, but full refund currency differs from prior refunds on this payment; financial accounting left pending.',
+                  code: 'REFUND_CURRENCY_MISMATCH',
+                  localTerminated: true,
+                  dodoCancelled: Boolean(targetSubId),
+                  accountingPending: true,
+                  partial: false,
+                }, 422);
+              }
+              const targetCurr = priorSubRefundCurrency || refundCurrency || payBillingCurrency;
+              if (paySettlementCurrency && paySettlementCurrency !== payBillingCurrency && targetCurr === paySettlementCurrency && paySettlementAmount > 0) {
+                subBaseAmount = paySettlementAmount;
+                subReceiptCurrency = paySettlementCurrency;
+              } else if (payBillingCurrency && targetCurr === payBillingCurrency) {
+                subBaseAmount = payBillingAmount;
+                subReceiptCurrency = payBillingCurrency;
+              } else {
+                return json({
+                  error: 'Subscription terminated, but full refund currency does not match payment billing or settlement currency; financial accounting left pending.',
+                  code: 'REFUND_CURRENCY_MISMATCH',
+                  localTerminated: true,
+                  dodoCancelled: Boolean(targetSubId),
+                  accountingPending: true,
+                  partial: false,
+                }, 422);
+              }
+            }
+          }
+
+          const subPrevRefunded = Math.max(
+            (curSubPay && curSubPay.refunded_amount_cents) || 0,
+            (curOrder && curOrder.refunded_amount_cents) || 0
+          );
+          const subReceiptIsPartial = subExplicitFull
+            ? false
+            : (data.is_partial === true
+              ? true
+              : (subBaseAmount > 0 && rawRefund !== null ? rawRefund < subBaseAmount : false));
+
+          // Guard against out-of-order late partial refunds arriving after a full refund
+          // (or refunds that would exceed the payment's base amount): never over-count receipts.
+          const alreadyFullyRefunded = Boolean(
+            (curSubPay && curSubPay.status === 'refunded') ||
+            (!curSubPay && curOrder && curOrder.status === 'refunded') ||
+            (subBaseAmount > 0 && subPrevRefunded >= subBaseAmount)
+          );
+          const wouldExceedBase = rawRefund !== null && subBaseAmount > 0 && (subPrevRefunded + rawRefund > subBaseAmount);
+          if (alreadyFullyRefunded || wouldExceedBase) {
+            return json({
+              error: 'Subscription payment is already fully refunded or refund exceeds payment total; manual reconciliation required.',
+              code: 'REFUND_RECONCILIATION_REQUIRED',
+              localTerminated: true,
+              dodoCancelled: Boolean(targetSubId),
+              reconciliationRequired: true,
+              partial: subReceiptIsPartial,
+              alreadyRefundedCents: subPrevRefunded,
+            }, 409);
+          }
+
           const subNextRefunded = subExplicitFull
             ? (subBaseAmount > 0 ? subBaseAmount : (rawRefund !== null ? subPrevRefunded + rawRefund : subPrevRefunded))
             : (subBaseAmount > 0 ? Math.min(subBaseAmount, subPrevRefunded + rawRefund) : subPrevRefunded + rawRefund);
@@ -1373,11 +1487,9 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           const subReceiptAmount = rawRefund !== null
             ? rawRefund
             : (subBaseAmount > 0 ? Math.max(0, subNextRefunded - subPrevRefunded) : null);
-          const subReceiptCurrency = refundCurrency ||
-            (curSubPay && (curSubPay.refunded_currency || curSubPay.currency)) ||
-            (curOrder && (curOrder.refunded_currency || curOrder.paid_currency || curOrder.currency)) || CURRENCY;
 
           if (curSubPay) {
+            const curSubPayPrev = curSubPay.refunded_amount_cents || 0;
             const accountingStmts = [
               env.DB.prepare(
                 `UPDATE subscription_payments
@@ -1389,7 +1501,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                    AND refunded_amount_cents = ?6
                    AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?7)
                    AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?8)`
-              ).bind(paymentId, subNextOrderStatus, subNextRefunded, subReceiptCurrency, nowIso, subPrevRefunded, verify.webhookId, refundId),
+              ).bind(paymentId, subNextOrderStatus, subNextRefunded, subReceiptCurrency, nowIso, curSubPayPrev, verify.webhookId, refundId),
               env.DB.prepare(
                 `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
                  SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
@@ -1403,7 +1515,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                 paymentId || null,
                 subReceiptAmount,
                 subReceiptCurrency,
-                subIsPartial ? 1 : 0,
+                subReceiptIsPartial ? 1 : 0,
                 nowIso
               ),
             ];
@@ -1426,7 +1538,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                 received: true,
                 duplicate: false,
                 refunded: true,
-                partial: subIsPartial,
+                partial: subReceiptIsPartial,
                 subscriptionTerminated: true,
                 dodoCancelled: Boolean(targetSubId),
               });
@@ -1435,6 +1547,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           }
 
           if (curOrder && (curOrder.status === 'pending' || curOrder.status === 'paid' || curOrder.status === 'partially_refunded')) {
+            const curOrderPrev = curOrder.refunded_amount_cents || 0;
             const batchRes = await env.DB.batch([
               env.DB.prepare(
                 `UPDATE orders
@@ -1446,7 +1559,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                    AND refunded_amount_cents = ?6
                    AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?7)
                    AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?8)`
-              ).bind(curOrder.id, subNextOrderStatus, subNextRefunded, subReceiptCurrency, nowIso, subPrevRefunded, verify.webhookId, refundId),
+              ).bind(curOrder.id, subNextOrderStatus, subNextRefunded, subReceiptCurrency, nowIso, curOrderPrev, verify.webhookId, refundId),
               env.DB.prepare(
                 `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
                  SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
@@ -1460,7 +1573,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                 paymentId || null,
                 subReceiptAmount,
                 subReceiptCurrency,
-                subIsPartial ? 1 : 0,
+                subReceiptIsPartial ? 1 : 0,
                 nowIso
               ),
             ]);
@@ -1469,7 +1582,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                 received: true,
                 duplicate: false,
                 refunded: true,
-                partial: subIsPartial,
+                partial: subReceiptIsPartial,
                 subscriptionTerminated: true,
                 dodoCancelled: Boolean(targetSubId),
               });
@@ -1488,13 +1601,13 @@ export async function handleDodoWebhook(request, env, deps = {}) {
               `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                ON CONFLICT(refund_id) DO NOTHING`
-            ).bind(refundId, (curOrder && curOrder.id) || null, paymentId || null, subReceiptAmount, subReceiptCurrency, subIsPartial ? 1 : 0, nowIso),
+            ).bind(refundId, (curOrder && curOrder.id) || null, paymentId || null, subReceiptAmount, subReceiptCurrency, subReceiptIsPartial ? 1 : 0, nowIso),
           ]);
           return json({
             received: true,
             duplicate: false,
             refunded: true,
-            partial: subIsPartial,
+            partial: subReceiptIsPartial,
             subscriptionTerminated: true,
             dodoCancelled: Boolean(targetSubId),
           });

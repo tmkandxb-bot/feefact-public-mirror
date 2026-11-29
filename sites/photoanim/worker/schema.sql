@@ -122,6 +122,8 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
   order_id TEXT,
   amount_cents INTEGER,
   currency TEXT,
+  settlement_amount_cents INTEGER,     -- Dodo Adaptive Currency settlement amount (optional)
+  settlement_currency TEXT,            -- Dodo Adaptive Currency settlement currency (optional)
   status TEXT NOT NULL DEFAULT 'paid', -- 'paid' | 'partially_refunded' | 'refunded'
   refunded_amount_cents INTEGER NOT NULL DEFAULT 0,
   refunded_currency TEXT,
