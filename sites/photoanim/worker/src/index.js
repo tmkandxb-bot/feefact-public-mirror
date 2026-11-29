@@ -1315,7 +1315,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           );
         }
         if (order && (order.status === 'pending' || order.status === 'paid' || order.status === 'partially_refunded')) {
-          const baseAmt = order.paid_amount_cents || order.amount_cents;
+          const baseAmt = rawRefund ?? (subPayment && subPayment.amount_cents) ?? order.paid_amount_cents ?? order.amount_cents;
           localStmts.push(
             env.DB.prepare(
               `UPDATE orders
@@ -1414,6 +1414,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         const targetFullCurrency = priorRefundCurrency || refundCurrency || orderBillingCurrency;
         if (
           orderSettlementCurrency &&
+          orderSettlementCurrency !== orderBillingCurrency &&
           targetFullCurrency === orderSettlementCurrency &&
           order.settlement_amount_cents > 0
         ) {
@@ -1486,7 +1487,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         env.DB.prepare(
           `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
            SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0`
-        ).bind(refundId, order.id, paymentId || null, rawRefund ?? baseAmount, refundCurrency || orderBillingCurrency, isPartial ? 1 : 0, nowIso),
+        ).bind(refundId, order.id, paymentId || null, rawRefund ?? baseAmount, refundCurrency || activeRefundCurrency, isPartial ? 1 : 0, nowIso),
       ];
       if (order.credit_code_id && (!isPartial || creditsToRevoke > 0)) {
         stmts.push(
