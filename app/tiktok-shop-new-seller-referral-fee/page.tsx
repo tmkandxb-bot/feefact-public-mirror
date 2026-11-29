@@ -5,7 +5,7 @@ import { euTiers, exampleOrders, extraSources, monthlyExample, newSellerSaving, 
 const description = "What new TikTok Shop sellers pay, from official pages only: EU new sellers pay 4% for 60 days or 2% for 90 days by country; the US table has no new-seller rate.";
 
 export const metadata: Metadata = {
-  title: "TikTok Shop New Seller Referral Fee: Official Rates | FeeFact",
+  title: "TikTok Shop New Seller Referral Fee: Official Rates",
   description,
   alternates: { canonical: "https://feefact.com/tiktok-shop-new-seller-referral-fee/" },
 };
