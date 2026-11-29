@@ -5,7 +5,7 @@ import { formatMoney } from "../../lib/fees";
 const description = "A dated log of TikTok Shop fee changes and reported changes, verified against official tables. US referral 6% vs reported 8%, UK/EU 9% — what changed and when.";
 
 export const metadata: Metadata = {
-  title: "TikTok Shop Fee Changes — Verified Change Log & Alerts | FeeFact",
+  title: "TikTok Shop Fee Changes: Verified Change Log | FeeFact",
   description,
   alternates: { canonical: "https://feefact.com/tiktok-shop-fee-changes/" },
 };
@@ -28,7 +28,8 @@ export default function FeeChangesPage() {
   const [usFee, usReportedFee] = feeAtRates(examples.usOrder, [us.standard, us.reported]);
   const usGap = Math.round((usReportedFee - usFee) * 100) / 100;
   const [auctionStandard, auctionNew, auctionExisting] = feeAtRates(examples.auctionOrder, [us.standard, auction.newSeller, auction.existingSellerHighValue]);
-  const [auctionPeak, auctionNov8to11] = feeAtRates(examples.auctionOrder, [bfcm.peakDay, bfcm.existingSellerNov8to11]);
+  const [auctionPeak] = feeAtRates(examples.auctionOrder, [bfcm.peakDay]);
+  const [smallStandard, smallNov8to11] = feeAtRates(examples.auctionSmallOrder, [us.standard, bfcm.existingSellerNov8to11]);
   const [euStandard, euTierOne, euTierTwo] = feeAtRates(examples.euOrder, [eu.standard, eu.newSellerTierOne, eu.newSellerTierTwo]);
   const usd0 = (amount: number) => `$${amount.toLocaleString("en-US")}`;
 
@@ -102,11 +103,11 @@ export default function FeeChangesPage() {
           <tr className="border-b"><th scope="row" className="py-2 font-normal">Standard rate (order does not qualify)</th><td className={num}>{percent(us.standard)}</td><td className={num}>{formatMoney(auctionStandard)}</td><td className={num}>—</td></tr>
           <tr className="border-b"><th scope="row" className="py-2 font-normal">Qualifying new auction seller</th><td className={num}>{percent(auction.newSeller)}</td><td className={num}>{formatMoney(auctionNew)}</td><td className={num}>{formatMoney(auctionStandard - auctionNew)}</td></tr>
           <tr className="border-b"><th scope="row" className="py-2 font-normal">Existing seller, high-value order in a targeted category other than jewelry</th><td className={num}>{percent(auction.existingSellerHighValue)}</td><td className={num}>{formatMoney(auctionExisting)}</td><td className={num}>{formatMoney(auctionStandard - auctionExisting)}</td></tr>
-          <tr className="border-b"><th scope="row" className="py-2 font-normal">Black Friday peak day (November 1 to December 1, 2026), new or existing auction seller</th><td className={num}>{percent(bfcm.peakDay)}</td><td className={num}>{formatMoney(auctionPeak)}</td><td className={num}>{formatMoney(auctionStandard - auctionPeak)}</td></tr>
-          <tr><th scope="row" className="py-2 font-normal">Black Friday, November 8–11, existing auction seller</th><td className={num}>{percent(bfcm.existingSellerNov8to11)}</td><td className={num}>{formatMoney(auctionNov8to11)}</td><td className={num}>{formatMoney(auctionStandard - auctionNov8to11)}</td></tr>
+          <tr><th scope="row" className="py-2 font-normal">Black Friday peak day (November 1 to December 1, 2026), new or existing auction seller</th><td className={num}>{percent(bfcm.peakDay)}</td><td className={num}>{formatMoney(auctionPeak)}</td><td className={num}>{formatMoney(auctionStandard - auctionPeak)}</td></tr>
         </tbody>
       </table></div>
       <p className={body}>The example assumes a category whose standard rate is {percent(us.standard)} and an auction that started at {formatMoney(auction.startingBid)}. The reduction applies automatically, is not retroactive, and stops at {usd0(auction.weeklyCap)} of qualified auction sales per week.</p>
+      <p className={body}>The {percent(bfcm.existingSellerNov8to11)} rate for existing auction sellers on November 8–11 only matters below the high-value minimums, because high-value orders pay {percent(bfcm.highValue)} throughout. On a {formatMoney(examples.auctionSmallOrder)} qualifying order it is <strong>{formatMoney(smallNov8to11)}</strong> instead of {formatMoney(smallStandard)}.</p>
 
       <h3 className="mt-6 font-semibold">3. EU new seller: a {euro(examples.euOrder)} order</h3>
       <p className={body}>At the standard {percent(eu.standard)} the commission is <strong>{euro(euStandard)}</strong>. An eligible new seller who completed the mission pays <strong>{euro(euTierOne)}</strong> at {percent(eu.newSellerTierOne)} (France, Germany, Spain, Italy, Ireland; {eu.newSellerTierOneDays} days) or <strong>{euro(euTierTwo)}</strong> at {percent(eu.newSellerTierTwo)} (the other eight eligible countries; {eu.newSellerTierTwoDays} days). After that period the rate goes back to {percent(eu.standard)}.</p>
