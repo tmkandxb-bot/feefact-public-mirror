@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amazonFba, amazonReferralCategories, calcAmazonReferralFee, calcAmazonRefundAdminFee, compareFeeStacks } from "./amazon";
+import { amazonFba, amazonReferralCategories, amazonStandardSizeTier, calcAmazonReferralFee, calcAmazonRefundAdminFee, compareFeeStacks } from "./amazon";
 
 const category = (name: string) => amazonReferralCategories.find(entry => entry.category === name)!;
 
@@ -38,6 +38,21 @@ describe("compareFeeStacks", () => {
     expect(difference).toBe(2.64);
   });
   it("uses the holiday peak FBA card", () => {
-    expect(amazonFba.current).toBe("peak2026");
+    expect(amazonFba.examplePeriod).toBe("peak2026");
+  });
+});
+
+describe("amazonStandardSizeTier", () => {
+  it("puts the worked example in large standard because its shortest side is over 0.75 inch", () => {
+    expect(amazonStandardSizeTier(12, [9, 6, 1])).toBe("Large standard");
+    expect(amazonStandardSizeTier(12, [9, 6, 0.75])).toBe("Small standard");
+  });
+
+  it("applies the weight and side limits of both tiers in any side order", () => {
+    expect(amazonStandardSizeTier(16, [0.75, 15, 12])).toBe("Small standard");
+    expect(amazonStandardSizeTier(16.1, [15, 12, 0.75])).toBe("Large standard");
+    expect(amazonStandardSizeTier(320, [18, 14, 8])).toBe("Large standard");
+    expect(amazonStandardSizeTier(12, [18.5, 6, 1])).toBeUndefined();
+    expect(amazonStandardSizeTier(321, [9, 6, 1])).toBeUndefined();
   });
 });

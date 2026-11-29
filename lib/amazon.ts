@@ -2,7 +2,7 @@
 // official Amazon page named in `amazonSources` and was checked on `amazonChecked`.
 // Do not edit a number without re-verifying it there.
 
-import { fbtFeePerUnit } from "./fbt";
+import { fbtBillableWeightLb, fbtFeePerUnit } from "./fbt";
 import { tiktokShopRefund } from "./fees";
 
 export type FeeSource = { title: string; url: string };
@@ -26,8 +26,11 @@ export const tiktokSources = {
 export const amazonPlans = { professionalPerMonth: 39.99, individualPerItem: 0.99 } as const;
 
 export const amazonMediaClosingFee = 1.8;
+export const amazonClosingFeeCategories = ["Books", "DVD", "Music", "Software & Computer/Video Games", "Video Game Consoles", "Video Game Accessories"] as const;
 
-export const amazonRefundAdmin = { adminShareOfReferral: 0.2, cap: 5 } as const;
+// Applies when 100% of the product charges are refunded on a product that is not a book,
+// music, video or DVD item. On those media items a full refund carries a $0.00 fee.
+export const amazonRefundAdmin = { adminShareOfReferral: 0.2, cap: 5, fullRefundMediaFee: 0 } as const;
 
 export type AmazonReferralCategory = { category: string; rule: string; rateAt: (price: number) => number; minimum: number };
 
@@ -51,7 +54,8 @@ export const amazonFba = {
     { key: "peak2026", label: "October 15, 2026 – January 14, 2027 (holiday peak)" },
     { key: "nonPeak2027", label: "January 15 – October 14, 2027" },
   ],
-  current: "peak2026",
+  // The period the worked example is priced in. It is not "today's rate" once the peak ends.
+  examplePeriod: "peak2026",
   tiers: [
     { sizeTier: "Small standard", weight: "10+ to 12 oz", nonPeak2026: 3.78, peak2026: 3.99, nonPeak2027: 4.16 },
     { sizeTier: "Large standard", weight: "8+ to 12 oz", nonPeak2026: 4.2, peak2026: 4.48, nonPeak2027: 4.26 },
@@ -59,11 +63,14 @@ export const amazonFba = {
     { sizeTier: "Large standard", weight: "1.75+ to 2 lb", nonPeak2026: 5.82, peak2026: 6.15, nonPeak2027: 5.98 },
   ],
   // Size-tier limits effective through January 14, 2027.
-  smallStandard: { maxWeightOz: 16, maxShortestSideIn: 0.75 },
+  // Sides are longest, median, shortest, in inches.
+  smallStandard: { maxWeightOz: 16, maxSidesIn: [15, 12, 0.75] },
+  largeStandard: { maxWeightLb: 20, maxSidesIn: [18, 14, 8] },
 } as const;
 
 // The item is an illustration; every rate applied to it is an official one.
-export const vsAmazonExample = { price: 29.99, weightOz: 12, amazonCategory: "Home and Kitchen", fbaTier: { sizeTier: "Large standard", weight: "8+ to 12 oz" } } as const;
+// The packaged size puts it in Amazon's large standard-size tier (shortest side over 0.75 inch).
+export const vsAmazonExample = { price: 29.99, weightOz: 12, packagedIn: [9, 6, 1], amazonCategory: "Home and Kitchen", fbaTier: { sizeTier: "Large standard", weight: "8+ to 12 oz" } } as const;
 
 const roundCents = (amount: number) => Math.round(Number((amount * 100).toPrecision(15))) / 100;
 
@@ -77,15 +84,27 @@ export function calcAmazonRefundAdminFee(referralFee: number, rule: { adminShare
   return Math.min(roundCents(referralFee * rule.adminShareOfReferral), rule.cap);
 }
 
+/** Standard-size tier of a packaged item by Amazon's published limits, or undefined when it is larger than large standard-size. */
+export function amazonStandardSizeTier(weightOz: number, sidesIn: readonly number[]) {
+  const sides = [...sidesIn].sort((a, b) => b - a);
+  const fits = (limits: readonly number[]) => sides.length === 3 && sides.every((side, index) => side > 0 && side <= limits[index]);
+  const { smallStandard, largeStandard } = amazonFba;
+  if (!(weightOz > 0)) return undefined;
+  if (weightOz <= smallStandard.maxWeightOz && fits(smallStandard.maxSidesIn)) return "Small standard";
+  if (weightOz <= largeStandard.maxWeightLb * 16 && fits(largeStandard.maxSidesIn)) return "Large standard";
+  return undefined;
+}
+
 /** One unit, platform-fulfilled, no buyer-paid shipping and no discount: what is left after the platform's referral and fulfillment fees. */
-export function compareFeeStacks({ price, weightOz, amazonCategory, fbaTier } = vsAmazonExample, tiktokReferralRate: number = tiktokShopRefund.standardReferralRate) {
+export function compareFeeStacks({ price, weightOz, packagedIn, amazonCategory, fbaTier } = vsAmazonExample, tiktokReferralRate: number = tiktokShopRefund.standardReferralRate) {
   const category = amazonReferralCategories.find(entry => entry.category === amazonCategory);
   const tier = amazonFba.tiers.find(entry => entry.sizeTier === fbaTier.sizeTier && entry.weight === fbaTier.weight);
-  const fbt = fbtFeePerUnit(weightOz / 16);
-  if (!category || !tier || fbt === undefined) throw new RangeError("No verified rate for this item.");
+  const [lengthIn, widthIn, heightIn] = packagedIn;
+  const fbt = fbtFeePerUnit(fbtBillableWeightLb(weightOz / 16, lengthIn, widthIn, heightIn));
+  if (!category || !tier || fbt === undefined || amazonStandardSizeTier(weightOz, packagedIn) !== fbaTier.sizeTier) throw new RangeError("No verified rate for this item.");
   const tiktokReferral = roundCents(price * tiktokReferralRate);
   const amazonReferral = calcAmazonReferralFee(price, category);
-  const fba = tier[amazonFba.current];
+  const fba = tier[amazonFba.examplePeriod];
   // Amazon does not publish how the surcharge is rounded per unit; this is rounded to the cent.
   const surcharge = roundCents(fba * amazonFba.surchargeRate);
   const tiktok = { referral: tiktokReferral, fulfillment: fbt, total: roundCents(tiktokReferral + fbt), kept: roundCents(price - tiktokReferral - fbt), refundAdmin: Math.min(roundCents(tiktokReferral * tiktokShopRefund.adminShareOfReferral), tiktokShopRefund.capPerSku) };

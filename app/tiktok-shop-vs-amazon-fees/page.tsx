@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { amazonChecked, amazonFba, amazonMediaClosingFee, amazonPlans, amazonReferralCategories, amazonRefundAdmin, amazonSources, calcAmazonReferralFee, compareFeeStacks, tiktokSources, vsAmazonExample, type FeeSource } from "../../lib/amazon";
-import { fbtRateCard } from "../../lib/fbt";
+import { amazonChecked, amazonClosingFeeCategories, amazonFba, amazonMediaClosingFee, amazonPlans, amazonReferralCategories, amazonRefundAdmin, amazonSources, calcAmazonReferralFee, compareFeeStacks, tiktokSources, vsAmazonExample, type FeeSource } from "../../lib/amazon";
+import { fbtFeePerUnit, fbtRateCard } from "../../lib/fbt";
 import { formatMoney, tiktokShopRefund as refund, tiktokShopUsReferral as referral } from "../../lib/fees";
 
 const percent = (rate: number) => `${Number((rate * 100).toFixed(2))}%`;
@@ -10,11 +10,14 @@ const whole = (amount: number) => money(amount).replace(".00", "");
 
 const tiktokRate = refund.standardReferralRate;
 const { preOwned, reducedJewelry } = referral;
-const { price, weightOz, amazonCategory, fbaTier } = vsAmazonExample;
+const { price, weightOz, packagedIn, amazonCategory, fbaTier } = vsAmazonExample;
+const packaged = `${packagedIn.join(" × ")} inches`;
 const { tiktok, amazon, difference } = compareFeeStacks();
 const exampleTier = amazonFba.tiers.find(tier => tier.sizeTier === fbaTier.sizeTier && tier.weight === fbaTier.weight)!;
 const surcharge = percent(amazonFba.surchargeRate);
-const peak = amazonFba.periods[1].label;
+const peakDates = amazonFba.periods.find(period => period.key === amazonFba.examplePeriod)!.label.replace(" (holiday peak)", "");
+const { smallStandard, largeStandard } = amazonFba;
+const sides = (limits: readonly number[]) => limits.join(" × ");
 const share = percent(refund.adminShareOfReferral);
 const cap = whole(refund.capPerSku);
 const amazonShare = percent(amazonRefundAdmin.adminShareOfReferral);
@@ -22,18 +25,18 @@ const amazonCap = whole(amazonRefundAdmin.cap);
 const [exemptA, exemptB] = refund.exemptions;
 
 export const metadata: Metadata = {
-  title: "TikTok Shop vs Amazon Fees: Which Platform Keeps More of Your Sale? (2026) | FeeFact",
+  title: "TikTok Shop vs Amazon Fees (2026) | FeeFact",
   description: `TikTok Shop's US referral fee is ${percent(tiktokRate)} for most categories; Amazon's depends on the category and is 15% in many popular ones, plus FBA fees. A side-by-side fee stack, a worked example and FAQ, from official rates.`,
   alternates: { canonical: "https://feefact.com/tiktok-shop-vs-amazon-fees/" },
 };
 
 const faqs = [
-  { question: "Is TikTok Shop cheaper than Amazon for sellers?", answer: `On the referral fee, usually yes. TikTok Shop's US table lists ${percent(tiktokRate)} for most categories, while Amazon's table lists 15% for categories such as ${amazonCategory} and Toys and Games, and 8% for Consumer Electronics. The total you pay also depends on fulfillment, advertising and any creator commission you choose to offer, so compare the full stack for your own product.` },
+  { question: "Is TikTok Shop cheaper than Amazon for sellers?", answer: `At the rates listed on this page, TikTok Shop's referral fee is lower: its US table lists ${percent(tiktokRate)} for most categories, while Amazon's table lists 15% for categories such as ${amazonCategory} and Toys and Games, and 8% for Consumer Electronics. That is not a verdict for every seller or category. Amazon's rate is lower in some price bands (Clothing and Accessories is 5% at $15.00 or less), and the total you pay also depends on fulfillment, advertising and any creator commission you choose to offer, so compare the full stack for your own product.` },
   { question: "Does Amazon charge a monthly fee to sell?", answer: `Amazon has two selling plans. The Professional plan is ${money(amazonPlans.professionalPerMonth)} per month when you have active listings, with no per-item fee. The Individual plan has no monthly subscription and charges ${money(amazonPlans.individualPerItem)} for each item sold. Referral fees apply on both plans.` },
-  { question: "Do TikTok Shop and Amazon keep a fee when an order is refunded?", answer: `Yes, both. TikTok Shop keeps a refund administration fee of ${share} of the referral fee, capped at ${cap} per SKU. Amazon returns the referral fee minus a refund administration fee that is the lesser of ${amazonCap} or ${amazonShare} of the referral fee. Because Amazon's referral fee is higher in most categories, its refund administration fee on the same item is higher too, until the ${amazonCap} ceiling.` },
+  { question: "Do TikTok Shop and Amazon keep a fee when an order is refunded?", answer: `In most cases, with exceptions on each side. TikTok Shop keeps a refund administration fee of ${share} of the referral fee, capped at ${cap} per SKU, except on two kinds of refund: ${exemptA}, and ${exemptB}. On Amazon, when 100% of the product charges are refunded on a product that is not a book, music, video or DVD item, the fee is the lesser of ${amazonCap} or ${amazonShare} of the referral fee. For book, music, video and DVD items a full refund has a ${money(amazonRefundAdmin.fullRefundMediaFee)} refund administration fee, and a partial refund follows a separate rule. On this page's ${money(price)} example the fee is ${money(tiktok.refundAdmin)} on TikTok Shop and ${money(amazon.refundAdmin)} on Amazon.` },
   { question: "Is the referral fee charged on shipping the buyer pays?", answer: "Yes, on both platforms. TikTok Shop's referral fee base is customer payment plus platform discount minus tax, and it includes the shipping fee paid by the customer. Amazon's referral fee is calculated on the total sales price, which includes the item price and any delivery or gift-wrapping charges, excluding tax." },
-  { question: "Are FBA fees higher during the holidays?", answer: `Yes. Amazon's holiday peak fulfillment fees apply from October 15, 2026 to January 14, 2027, and the fee is charged when the shipment leaves the fulfillment center. For a ${fbaTier.sizeTier.toLowerCase()} item of ${fbaTier.weight} priced ${amazonFba.priceBand}, the fee is ${money(exampleTier.peak2026)} during the peak, against ${money(exampleTier.nonPeak2026)} before it and ${money(exampleTier.nonPeak2027)} from January 15, 2027. A ${surcharge} fuel and logistics-related surcharge applies on top of each of these.` },
-  { question: "Does TikTok Shop's FBT fee depend on how many units are in the order?", answer: `Yes. Fulfilled by TikTok publishes a per-unit fee for orders of 1, 2, 3 and 4 or more units, and for lighter items the per-unit fee falls as the order gets larger. For items over 15 lb the card lists the same fee for every order size. The worked example on this page uses the 1 unit rate of ${money(tiktok.fulfillment)}.` },
+  { question: "Are FBA fees higher during the holidays?", answer: `Yes. Amazon's holiday peak fulfillment fees apply from October 15, 2026 to January 14, 2027, and the fee is charged when the shipment leaves the fulfillment center. For a ${fbaTier.sizeTier.toLowerCase()} item of ${fbaTier.weight} priced ${amazonFba.priceBand}, the fee is ${money(exampleTier.peak2026)} during the peak, against ${money(exampleTier.nonPeak2026)} before it and ${money(exampleTier.nonPeak2027)} from January 15, 2027. Since ${amazonFba.surchargeSince}, a ${surcharge} fuel and logistics-related surcharge is added. It is calculated on the FBA fulfillment fee, not on the sale price, so it applies to the peak and 2027 rates, and to the 2026 non-peak rate only from that date.` },
+  { question: "Does TikTok Shop's FBT fee depend on how many units are in the order?", answer: `Yes. You look up the Fulfilled by TikTok fee by billable weight and by the number of units in the order: 1, 2, 3, or 4 or more. The per-unit fee can fall or stay the same as the order gets larger. At ${fbaTier.weight} it is ${money(tiktok.fulfillment)} for 1 unit and ${money(fbtFeePerUnit(weightOz / 16, 4)!)} for 4 or more. At 4+ to 5 lb it is ${money(fbtFeePerUnit(5, 3)!)} for both 3 units and 4 or more, and for items over 15 lb the card lists the same fee for every order size. The worked example on this page uses the 1 unit rate.` },
   { question: "Which platform should I sell on?", answer: "The fee tables cannot answer that alone. They show what each platform takes from a sale; they do not show how many sales you will make or what you will spend on ads or creators to get them. Run your own price, weight and category through both stacks, then add your product, advertising and commission costs." },
 ];
 const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
@@ -51,11 +54,11 @@ const link = "text-indigo-700 underline";
 
 const stack: { layer: string; tiktok: string; amazon: string }[] = [
   { layer: "Selling plan", tiktok: "No subscription fee is listed on the TikTok Shop fee pages cited here", amazon: `Professional: ${money(amazonPlans.professionalPerMonth)} per month. Individual: ${money(amazonPlans.individualPerItem)} per item sold` },
-  { layer: "Referral fee", tiktok: `${percent(tiktokRate)} for most categories; ${percent(preOwned.rate)} for five jewelry sub-categories and pre-owned`, amazon: `Set by category: 15% in ${amazonCategory} and many others, 8% in Consumer Electronics, minimum ${money(0.3)} per item` },
+  { layer: "Referral fee", tiktok: `${percent(tiktokRate)} for most categories; ${percent(preOwned.rate)} for five jewelry sub-categories and pre-owned`, amazon: `Set by category: 15% in ${amazonCategory} and many others, 8% in Consumer Electronics. Minimum ${money(0.3)} per item in the five categories compared below` },
   { layer: "What the referral fee is charged on", tiktok: "Customer payment + platform discount − tax, including buyer-paid shipping", amazon: "Total sales price: item price plus delivery and gift-wrap charges, excluding tax" },
-  { layer: "Closing fee", tiktok: "None listed", amazon: `${money(amazonMediaClosingFee)} per item in media categories (books, DVD, music, software, video games)` },
+  { layer: "Closing fee", tiktok: "None listed", amazon: `${money(amazonMediaClosingFee)} per item in: ${amazonClosingFeeCategories.join(", ")}` },
   { layer: "Platform fulfillment", tiktok: "Fulfilled by TikTok (FBT): per-unit fee by billable weight and units in the order", amazon: `Fulfillment by Amazon (FBA): per-unit fee by size tier, shipping weight and price band, plus a ${surcharge} surcharge` },
-  { layer: "Refund administration fee", tiktok: `${share} of the referral fee, capped at ${cap} per SKU`, amazon: `Lesser of ${amazonCap} or ${amazonShare} of the referral fee` },
+  { layer: "Refund administration fee", tiktok: `${share} of the referral fee, capped at ${cap} per SKU; two kinds of refund are exempt`, amazon: `Full refund of a product that is not a book, music, video or DVD item: lesser of ${amazonCap} or ${amazonShare} of the referral fee. Full refund of those media items: ${money(amazonRefundAdmin.fullRefundMediaFee)}` },
   { layer: "Creator or affiliate commission", tiktok: "Optional; the seller sets the rate", amazon: "Not part of Amazon's selling fee schedule" },
 ];
 
@@ -65,7 +68,7 @@ export default function VsAmazonFeesPage() {
     <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">TikTok Shop vs Amazon Fees (2026)</h1>
     <p className="mt-5 max-w-2xl text-lg text-slate-600">Same product, two platforms: how much of the sale price does each one keep?</p>
     <p className="mt-3 text-sm text-slate-500">Rates last verified: {amazonChecked} · US marketplaces</p>
-    <p className="mt-8 max-w-3xl rounded-2xl border border-indigo-200 bg-indigo-50 p-6 leading-relaxed"><strong>The short answer:</strong> TikTok Shop charges a {percent(tiktokRate)} referral fee on its official US table for most categories, while Amazon&apos;s referral fee depends on the category and is 15% in many popular ones. On a {money(price)} {amazonCategory} item weighing {weightOz} oz and fulfilled by each platform, the referral and fulfillment fees come to {money(tiktok.total)} on TikTok Shop and about {money(amazon.total)} on Amazon.</p>
+    <p className="mt-8 max-w-3xl rounded-2xl border border-indigo-200 bg-indigo-50 p-6 leading-relaxed"><strong>The short answer:</strong> TikTok Shop charges a {percent(tiktokRate)} referral fee on its official US table for most categories, while Amazon&apos;s referral fee depends on the category and is 15% in many popular ones. On a {money(price)} {amazonCategory} item weighing {weightOz} oz and fulfilled by each platform, the referral and fulfillment fees come to {money(tiktok.total)} on TikTok Shop and about {money(amazon.total)} on Amazon. The Amazon figure uses the FBA holiday peak rate for shipments from {peakDates}.</p>
 
     <section className={card} aria-labelledby="stack-heading">
       <h2 id="stack-heading" className="text-2xl font-bold">The fee stack, side by side</h2>
@@ -93,7 +96,8 @@ export default function VsAmazonFeesPage() {
 
     <section className={card} aria-labelledby="example-heading">
       <h2 id="example-heading" className="text-2xl font-bold">Worked example: one {money(price)} item on both platforms</h2>
-      <p className={body}>The item is an illustration: a {amazonCategory} product sold for {money(price)}, weighing {weightOz} oz, one unit per order, no shipping charged to the buyer and no discount, stored and shipped by the platform (FBT on TikTok Shop, FBA on Amazon). Every rate applied to it is an official one.</p>
+      <p className={body}>The item is an illustration: a {amazonCategory} product sold for {money(price)}, not apparel, weighing {weightOz} oz and measuring {packaged} when packaged, one unit per order, no shipping charged to the buyer and no discount, stored and shipped by the platform (FBT on TikTok Shop, FBA on Amazon). Every rate applied to it is an official one.</p>
+      <p className={body}>The size decides which fulfillment row applies. FBT bills this package on its actual weight, {weightOz} oz, because it is under {fbtRateCard.actualWeightOnly.maxLb} lb and {fbtRateCard.actualWeightOnly.maxCubicInches} cubic inches. On Amazon the 1 inch side is over the {smallStandard.maxSidesIn[2]} inch limit for small standard-size, so the item is large standard-size. Amazon bills large standard-size items on the greater of unit weight and dimensional weight; this example assumes the dimensional weight is not above the {weightOz} oz unit weight, which FeeFact has not verified against Amazon&apos;s formula. Both fees therefore come from the {fbaTier.weight} row.</p>
       <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[36rem] text-left text-sm">
         <caption className="sr-only">Referral and fulfillment fees on a {money(price)}, {weightOz} oz item on TikTok Shop US and Amazon US</caption>
         <thead><tr className="border-b text-slate-500"><td className={th} /><th scope="col" className={`${th} text-right`}>TikTok Shop (FBT)</th><th scope="col" className={`${th} text-right`}>Amazon (FBA)</th></tr></thead>
@@ -103,7 +107,7 @@ export default function VsAmazonFeesPage() {
           <tr className="border-b"><th scope="row" className={th}>− Fulfillment fee, per unit</th><td className={`${td} text-right`}>{money(tiktok.fulfillment)}</td><td className={`${td} text-right`}>{money(amazon.fulfillment)}</td></tr>
           <tr className="border-b"><th scope="row" className={th}>− Fuel and logistics surcharge ({surcharge} of the FBA fee)</th><td className={`${td} text-right`}>—</td><td className={`${td} text-right`}>about {money(amazon.surcharge)}</td></tr>
           <tr className="border-b font-semibold"><th scope="row" className={th}>Left after these fees</th><td className={`${td} text-right`}>{money(tiktok.kept)}</td><td className={`${td} text-right`}>about {money(amazon.kept)}</td></tr>
-          <tr><th scope="row" className={th}>Refund administration fee if the order is refunded</th><td className={`${td} text-right`}>{money(tiktok.refundAdmin)}</td><td className={`${td} text-right`}>{money(amazon.refundAdmin)}</td></tr>
+          <tr><th scope="row" className={th}>Refund administration fee if the order is refunded in full (no TikTok Shop exemption applies)</th><td className={`${td} text-right`}>{money(tiktok.refundAdmin)}</td><td className={`${td} text-right`}>{money(amazon.refundAdmin)}</td></tr>
         </tbody>
       </table></div>
       <p className={body}>On this item TikTok Shop leaves about <strong className="text-slate-900">{money(difference)} more per unit</strong> after referral and fulfillment fees. Almost all of the gap is the referral fee: {money(tiktok.referral)} against {money(amazon.referral)}. The two fulfillment fees are close.</p>
@@ -112,7 +116,7 @@ export default function VsAmazonFeesPage() {
         <li><strong className="text-slate-900">Your own costs.</strong> Product cost, inbound freight, advertising, and any creator commission you set on TikTok Shop are not in the table.</li>
         <li><strong className="text-slate-900">Amazon&apos;s selling plan.</strong> The Professional plan&apos;s {money(amazonPlans.professionalPerMonth)} per month is not spread over the unit; on the Individual plan, subtract {money(amazonPlans.individualPerItem)} per item instead.</li>
         <li><strong className="text-slate-900">Other FBA charges.</strong> Amazon lists storage, returns processing, aged-inventory and inbound-placement fees separately. They depend on your inventory, so they are not in a per-unit example.</li>
-        <li><strong className="text-slate-900">The date.</strong> The FBA fee shown is the holiday peak rate for {peak.replace(" (holiday peak)", "")}. The next section shows the rate before and after.</li>
+        <li><strong className="text-slate-900">The date.</strong> The Amazon figures, about {money(amazon.total)} in fees and about {money(amazon.kept)} left, are a holiday peak example: they apply to units shipped from {peakDates}. The next section shows the rate before and after.</li>
         <li><strong className="text-slate-900">Surcharge rounding.</strong> Amazon publishes the {surcharge} rate but not how it rounds the surcharge per unit, so the Amazon totals are marked &quot;about&quot;.</li>
       </ul>
       <p className={note}>Sources: <Source source={tiktokSources.referral} /> ({percent(tiktokRate)}); <Source source={tiktokSources.fbt} /> ({fbaTier.weight}, 1 unit order, card effective November 1, 2026); <Source source={amazonSources.pricing} /> ({amazonCategory}, {percent(amazon.referralRate)}); <Source source={amazonSources.fbaFees} /> ({fbaTier.sizeTier.toLowerCase()}, {fbaTier.weight}, {amazonFba.priceBand}); <Source source={tiktokSources.refund} />; <Source source={amazonSources.refundAdmin} />.</p>
@@ -123,9 +127,9 @@ export default function VsAmazonFeesPage() {
       <p className={body}>Both programs charge a fee per unit shipped, but they measure the unit differently.</p>
       <ul className="mt-2 list-disc space-y-2 pl-5 leading-relaxed text-slate-600">
         <li><strong className="text-slate-900">FBT</strong> prices by billable weight and by how many units are in the order. TikTok Shop&apos;s card lists a per-unit fee for orders of 1, 2, 3 and 4 or more units. Items up to {fbtRateCard.maxItemLb} lb are eligible.</li>
-        <li><strong className="text-slate-900">FBA</strong> prices by size tier, shipping weight and the item&apos;s price band (under $10, {amazonFba.priceBand}, over $50), with separate cards for apparel and dangerous goods. A {surcharge} fuel and logistics-related surcharge has applied to FBA fulfillment fees since {amazonFba.surchargeSince}.</li>
+        <li><strong className="text-slate-900">FBA</strong> prices by size tier, shipping weight and the item&apos;s price band (under $10, {amazonFba.priceBand}, over $50), with separate cards for apparel and dangerous goods. Since {amazonFba.surchargeSince}, a {surcharge} fuel and logistics-related surcharge is added. It is calculated on the FBA fulfillment fee, not on the sale price.</li>
       </ul>
-      <p className={body}>Size tier changes the FBA fee at the same weight. A small standard-size item weighs up to {amazonFba.smallStandard.maxWeightOz} oz and its shortest side is at most {amazonFba.smallStandard.maxShortestSideIn} inch; a thicker item of the same weight is large standard-size. The FBA rates below are for non-apparel items priced {amazonFba.priceBand}, before the surcharge:</p>
+      <p className={body}>Size tier changes the FBA fee at the same weight. A small standard-size item weighs up to {smallStandard.maxWeightOz} oz and measures at most {sides(smallStandard.maxSidesIn)} inches. A thicker item of the same weight is large standard-size as long as it stays within that tier&apos;s limits of {largeStandard.maxWeightLb} lb and {sides(largeStandard.maxSidesIn)} inches. The FBA rates below are for non-apparel items priced {amazonFba.priceBand}, before the surcharge:</p>
       <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[40rem] text-left text-sm">
         <caption className="sr-only">FBA fulfillment fee per unit, non-apparel, item price {amazonFba.priceBand}, by period</caption>
         <thead><tr className="border-b text-slate-500"><th scope="col" className={th}>Size tier and shipping weight</th>{amazonFba.periods.map(period => <th key={period.key} scope="col" className={th}>{period.label}</th>)}</tr></thead>
@@ -137,8 +141,8 @@ export default function VsAmazonFeesPage() {
 
     <section className={card} aria-labelledby="refund-heading">
       <h2 id="refund-heading" className="text-2xl font-bold">Refunds: the same rule on a different referral fee</h2>
-      <p className={body}>When an order is refunded, neither platform returns the whole referral fee. TikTok Shop keeps a refund administration fee of {share} of the referral fee, capped at {cap} per SKU. Amazon keeps the lesser of {amazonCap} or {amazonShare} of the referral fee on non-media products.</p>
-      <p className={body}>The rules are nearly the same, so the difference comes from the referral fee underneath. On the {money(price)} example the fee is {money(tiktok.refundAdmin)} on TikTok Shop and {money(amazon.refundAdmin)} on Amazon.</p>
+      <p className={body}>When an order is refunded, the platform usually keeps part of the referral fee. TikTok Shop keeps a refund administration fee of {share} of the referral fee, capped at {cap} per SKU. Amazon&apos;s rate card depends on the product and on how much is refunded: when 100% of the product charges are refunded on a product that is not a book, music, video or DVD item, the fee is the lesser of {amazonCap} or {amazonShare} of the referral fee. For book, music, video and DVD items a full refund has a {money(amazonRefundAdmin.fullRefundMediaFee)} fee, and a partial refund follows a separate rule on Amazon&apos;s page.</p>
+      <p className={body}>For a full refund of a non-media product the two rules are nearly the same, so the difference comes from the referral fee underneath. On the {money(price)} example the fee is {money(tiktok.refundAdmin)} on TikTok Shop and {money(amazon.refundAdmin)} on Amazon.</p>
       <p className={body}>TikTok Shop lists two refunds with no administration fee: {exemptA}, and {exemptB}. For the cap, monthly cost and who pays for return shipping, see <Link className={link} href="/tiktok-shop-refund-fee">TikTok Shop refund fee</Link>.</p>
       <p className={note}>Sources: <Source source={tiktokSources.refund} />, section &quot;Refunds and Returns&quot;; <Source source={amazonSources.refundAdmin} />.</p>
     </section>
