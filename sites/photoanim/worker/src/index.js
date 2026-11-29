@@ -278,20 +278,12 @@ async function reserveQuota(env, caller, count, nowIso) {
 async function rollbackQuota(env, caller, count, nowIso) {
   if (caller.tier === 'pro_monthly') return;
   if (caller.tier === 'credits') {
+    // Pay down any unapplied refund revocation debt before restoring credits_balance,
+    // so in-flight failures during a partial refund never exceed granted - used - revoked.
     await env.DB.prepare(
       `UPDATE credit_codes
-       SET credits_balance = COALESCE(
-             (SELECT CASE
-                WHEN o.status = 'refunded' THEN 0
-                WHEN credit_codes.credits_balance + ?1 > MAX(0, o.credits_granted - o.credits_revoked)
-                  THEN MAX(0, o.credits_granted - o.credits_revoked)
-                ELSE credit_codes.credits_balance + ?1
-              END
-              FROM orders o
-              WHERE o.credit_code_id = credit_codes.id
-              ORDER BY o.paid_at DESC LIMIT 1),
-             credit_codes.credits_balance + ?1
-           ),
+       SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
+           credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
            updated_at = ?2
        WHERE id = ?3 AND NOT EXISTS (
          SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded'
@@ -876,14 +868,6 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                WHERE dodo_session_id = ?1 AND mode = ?4`
             ).bind(String(data.checkout_session_id), payId, subId, mode)
           );
-        } else {
-          subPayStmts.push(
-            env.DB.prepare(
-              `UPDATE orders
-               SET dodo_payment_id = COALESCE(dodo_payment_id, ?2)
-               WHERE dodo_subscription_id = ?1 AND mode = ?3`
-            ).bind(subId, payId, mode)
-          );
         }
         await env.DB.batch(subPayStmts);
       }
@@ -1262,7 +1246,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
               'SELECT * FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?2'
             ).bind(targetSubId, mode).first()
           : null;
-        if ((!order || order.status === 'pending') && !subRow) {
+        if ((!order || order.status === 'pending') && !subRow && !subPayment) {
           return json({
             error: 'Subscription payment not yet finalized; retry refund webhook.',
             code: 'ORDER_PENDING_PAYMENT',
@@ -1272,16 +1256,23 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         // Step 1: Immediately terminate local subscription access (idempotent on retries)
         // WITHOUT touching any other credit_codes/orders under the same email.
         const targetCodeId = (subRow && subRow.credit_code_id) || (order && order.credit_code_id) || null;
+        const targetEmail = (subRow && subRow.email) || (order && (order.buyer_email || order.email)) || '';
+        const targetProductId = (subRow && subRow.product_id) || (order && order.product_id) || (env.DODO_PRODUCT_ID_PRO_MONTHLY || '');
+        const targetAmount = (subRow && subRow.amount_cents) || (subPayment && subPayment.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.priceCents;
+        const targetCurrency = (subRow && subRow.currency) || (subPayment && subPayment.currency) || (order && (order.paid_currency || order.currency)) || CURRENCY;
         const localStmts = [];
         if (targetSubId) {
           localStmts.push(
             env.DB.prepare(
-              `UPDATE subscriptions
-               SET status = 'refunded', cancelled_at = COALESCE(cancelled_at, ?2),
-                   last_event_at = CASE WHEN last_event_at IS NULL OR last_event_at < ?3 THEN ?3 ELSE last_event_at END,
-                   updated_at = ?2
-               WHERE dodo_subscription_id = ?1 AND mode = ?4`
-            ).bind(targetSubId, nowIso, eventTsIso, mode)
+              `INSERT INTO subscriptions
+                (dodo_subscription_id, credit_code_id, email, product_id, mode, status, amount_cents, currency, next_billing_date, cancelled_at, last_event_at, created_at, updated_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, 'refunded', ?6, ?7, NULL, ?8, ?9, ?8, ?8)
+               ON CONFLICT(dodo_subscription_id) DO UPDATE SET
+                 status = 'refunded',
+                 cancelled_at = COALESCE(subscriptions.cancelled_at, excluded.cancelled_at),
+                 last_event_at = CASE WHEN subscriptions.last_event_at IS NULL OR subscriptions.last_event_at < excluded.last_event_at THEN excluded.last_event_at ELSE subscriptions.last_event_at END,
+                 updated_at = excluded.updated_at`
+            ).bind(targetSubId, targetCodeId, targetEmail, targetProductId, mode, targetAmount, targetCurrency, nowIso, eventTsIso)
           );
         }
         if (targetSubId) {
@@ -1305,31 +1296,13 @@ export async function handleDodoWebhook(request, env, deps = {}) {
             ).bind(nowIso, targetCodeId)
           );
         }
-        if (subPayment) {
-          localStmts.push(
-            env.DB.prepare(
-              `UPDATE subscription_payments
-               SET status = 'refunded', refunded_at = COALESCE(refunded_at, ?2)
-               WHERE dodo_payment_id = ?1`
-            ).bind(paymentId, nowIso)
-          );
-        }
-        if (order && (order.status === 'pending' || order.status === 'paid' || order.status === 'partially_refunded')) {
-          const baseAmt = rawRefund ?? (subPayment && subPayment.amount_cents) ?? order.paid_amount_cents ?? order.amount_cents;
-          localStmts.push(
-            env.DB.prepare(
-              `UPDATE orders
-               SET status = 'refunded', refunded_amount_cents = ?2, refunded_at = COALESCE(refunded_at, ?3)
-               WHERE id = ?1 AND status IN ('pending', 'paid', 'partially_refunded')`
-            ).bind(order.id, baseAmt, nowIso)
-          );
-        }
         if (localStmts.length > 0) {
           await env.DB.batch(localStmts);
         }
 
         // Step 2: Stop future renewals at Dodo Test Mode via PATCH /subscriptions/{id}.
-        // If Dodo cancel fails, return 502 without recording idempotency receipts so Dodo retries.
+        // If Dodo cancel fails (including unconfirmed 409/404), return 502 without recording
+        // financial refund totals or idempotency receipts so Dodo retries cleanly.
         if (targetSubId) {
           try {
             await cancelSubscription(env, targetSubId, deps.fetch);
@@ -1347,8 +1320,56 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           }
         }
 
-        // Step 3: Record idempotency receipts once Dodo cancellation succeeded.
-        await env.DB.batch([
+        // Step 3: Record financial refund accounting (distinguishing partial vs full refund
+        // from immediate subscription termination) and idempotency receipts atomically.
+        const subBaseAmount = (subPayment && subPayment.amount_cents) ||
+          (order && (order.paid_amount_cents || order.amount_cents)) || 0;
+        const subPrevRefunded = (order && order.refunded_amount_cents) || 0;
+        const subExplicitFull = data.is_partial === false;
+        const subNextRefunded = subExplicitFull
+          ? (subBaseAmount > 0 ? subBaseAmount : (rawRefund !== null ? subPrevRefunded + rawRefund : subPrevRefunded))
+          : (rawRefund !== null
+            ? (subBaseAmount > 0 ? Math.min(subBaseAmount, subPrevRefunded + rawRefund) : subPrevRefunded + rawRefund)
+            : subBaseAmount);
+        const subIsPartial = subExplicitFull
+          ? false
+          : (subBaseAmount > 0
+            ? subNextRefunded < subBaseAmount
+            : data.is_partial === true);
+        const subNextOrderStatus = subIsPartial ? 'partially_refunded' : 'refunded';
+        const subReceiptAmount = rawRefund !== null
+          ? rawRefund
+          : (subBaseAmount > 0 ? Math.max(0, subNextRefunded - subPrevRefunded) : null);
+        const subReceiptCurrency = refundCurrency ||
+          (subPayment && subPayment.currency) ||
+          (order && (order.paid_currency || order.currency)) || CURRENCY;
+
+        const accountingStmts = [];
+        if (subPayment) {
+          accountingStmts.push(
+            env.DB.prepare(
+              `UPDATE subscription_payments
+               SET status = ?2, refunded_at = COALESCE(refunded_at, ?3)
+               WHERE dodo_payment_id = ?1
+                 AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?4)
+                 AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?5)`
+            ).bind(paymentId, subNextOrderStatus, nowIso, verify.webhookId, refundId)
+          );
+        }
+        if (order && (order.status === 'pending' || order.status === 'paid' || order.status === 'partially_refunded')) {
+          accountingStmts.push(
+            env.DB.prepare(
+              `UPDATE orders
+               SET status = ?2, refunded_amount_cents = ?3,
+                   refunded_currency = COALESCE(refunded_currency, ?4),
+                   refunded_at = COALESCE(refunded_at, ?5)
+               WHERE id = ?1 AND status IN ('pending', 'paid', 'partially_refunded')
+                 AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?6)
+                 AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?7)`
+            ).bind(order.id, subNextOrderStatus, subNextRefunded, subReceiptCurrency, nowIso, verify.webhookId, refundId)
+          );
+        }
+        accountingStmts.push(
           env.DB.prepare(
             `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -1356,21 +1377,24 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso),
           env.DB.prepare(
             `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(refund_id) DO NOTHING`
           ).bind(
             refundId,
             (order && order.id) || (subPayment && subPayment.order_id) || null,
             paymentId || null,
-            rawRefund ?? (subPayment && subPayment.amount_cents) ?? (order && (order.paid_amount_cents || order.amount_cents)) ?? null,
-            refundCurrency || (subPayment && subPayment.currency) || (order && (order.paid_currency || order.currency)) || CURRENCY,
+            subReceiptAmount,
+            subReceiptCurrency,
+            subIsPartial ? 1 : 0,
             nowIso
-          ),
-        ]);
+          )
+        );
+        await env.DB.batch(accountingStmts);
         return json({
           received: true,
           duplicate: false,
           refunded: true,
+          partial: subIsPartial,
           subscriptionTerminated: true,
           dodoCancelled: Boolean(targetSubId),
         });
@@ -1487,20 +1511,30 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         env.DB.prepare(
           `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
            SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0`
-        ).bind(refundId, order.id, paymentId || null, rawRefund ?? baseAmount, refundCurrency || activeRefundCurrency, isPartial ? 1 : 0, nowIso),
+        ).bind(
+          refundId,
+          order.id,
+          paymentId || null,
+          rawRefund ?? Math.max(0, nextRefundedAmount - prevRefunded),
+          refundCurrency || activeRefundCurrency,
+          isPartial ? 1 : 0,
+          nowIso
+        ),
       ];
       if (order.credit_code_id && (!isPartial || creditsToRevoke > 0)) {
         stmts.push(
           isPartial
             ? env.DB.prepare(
               `UPDATE credit_codes
-               SET credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
+               SET credits_debt = credits_debt + CASE WHEN ?1 > credits_balance THEN ?1 - credits_balance ELSE 0 END,
+                   credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
                    updated_at = ?2
                WHERE id = ?3 AND changes() > 0`
             ).bind(creditsToRevoke, nowIso, order.credit_code_id)
             : env.DB.prepare(
               `UPDATE credit_codes
                SET credits_balance = 0,
+                   credits_debt = 0,
                    updated_at = ?1
                WHERE id = ?2 AND changes() > 0`
             ).bind(nowIso, order.credit_code_id)

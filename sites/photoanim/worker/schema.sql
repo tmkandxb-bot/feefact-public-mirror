@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS credit_codes (
   mode TEXT NOT NULL,                  -- 'test' or 'live'
   credits_balance INTEGER NOT NULL DEFAULT 0,
   credits_total_granted INTEGER NOT NULL DEFAULT 0,
+  credits_debt INTEGER NOT NULL DEFAULT 0, -- unapplied refund revocations owed from in-flight reservations
   subscription_id TEXT,                -- latest Dodo subscription_id if subscribed
   subscription_status TEXT,            -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded' | NULL
   subscription_expires_at TEXT,        -- ISO timestamp (next_billing_date / period end)

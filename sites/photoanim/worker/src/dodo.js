@@ -189,15 +189,32 @@ export async function cancelSubscription(env, subscriptionId, fetchFn = fetch) {
     },
     body: JSON.stringify({ status: 'cancelled' }),
   });
-  // Treat 404/409 as already-cancelled idempotently; any other non-2xx is retryable.
-  if (res.status === 404 || res.status === 409) {
-    return { cancelled: true, alreadyCancelled: true };
+  if (res.ok) {
+    return { cancelled: true, alreadyCancelled: false };
   }
-  if (!res.ok) {
-    const err = new Error(`Dodo subscription cancel failed (status=${res.status})`);
-    err.code = 'DODO_SUB_CANCEL_HTTP_ERROR';
-    err.status = res.status;
-    throw err;
+  // On 409 Conflict, verify remote subscription state via GET instead of assuming already cancelled.
+  if (res.status === 409) {
+    const checkRes = await fetchFn(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${env.DODO_PAYMENTS_API_KEY}`,
+      },
+    });
+    if (checkRes.ok) {
+      let subData = null;
+      try {
+        subData = await checkRes.json();
+      } catch {
+        subData = null;
+      }
+      const remoteStatus = String((subData && subData.status) || '').toLowerCase();
+      if (remoteStatus === 'cancelled' || remoteStatus === 'expired') {
+        return { cancelled: true, alreadyCancelled: true };
+      }
+    }
   }
-  return { cancelled: true, alreadyCancelled: false };
+  const err = new Error(`Dodo subscription cancel failed (status=${res.status})`);
+  err.code = 'DODO_SUB_CANCEL_HTTP_ERROR';
+  err.status = res.status;
+  throw err;
 }
