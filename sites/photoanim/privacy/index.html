@@ -54,7 +54,7 @@
 
       <h2>4. Data Retention and Deletion</h2>
       <p>Uploaded images are discarded immediately after each API response. Order and credit-code records are retained for as long as needed to support your active credits, subscription, tax/accounting obligations, and refund requests; you may request deletion or export of your order email record at any time by emailing <a href="mailto:admin@photoanim.net">admin@photoanim.net</a>.</p>
-      <p><strong>Email verification records (<code>email_verifications</code> in Cloudflare D1):</strong> Verification codes expire after 10 minutes (single-use), and verification records (canonicalized email, code hash, IP hash, attempt count, and timestamps) are deleted 24 hours after creation.</p>
+      <p><strong>Email verification records (<code>email_verifications</code> in Cloudflare D1):</strong> Verification codes expire after 10 minutes (single-use), and verification records (canonicalized email, code hash, IP hash, attempt count, and timestamps) are cleaned up once they are older than 24 hours.</p>
       <p><strong>Free-pass email records (<code>free_passes</code> in Cloudflare D1):</strong> The Worker currently has no automatic expiration, scheduled cleanup, or self-service deletion endpoint for verified free-pass records, so they remain stored in D1. A formal retention period and manual deletion process/contact for free-pass emails have not been finalized yet (status: unverified / pending operator confirmation). You can remove the local <code>photoanim.freePassToken</code> from your browser at any time by clearing site data.</p>
 
       <h2>5. Children's Privacy</h2>
