@@ -621,6 +621,16 @@ export async function handleConvert(request, env, deps = {}) {
 
   // Reserve quota/credits atomically BEFORE calling Gemini.
   const reservation = await reserveQuota(env, caller, images.length, nowIso);
+  // Pro: report the count as it stands after the reservation attempt, not the value read
+  // before it, so overlapping requests near the cap do not overstate what is left.
+  let proRemainingAfter = null;
+  if (caller.tier === 'pro_monthly') {
+    const usage = await env.DB.prepare(
+      'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+    ).bind(caller.subjectKey, caller.bucket).first();
+    proRemainingAfter = Math.max(0, caller.limit - (usage ? usage.used_count : 0));
+    if (!reservation.ok) caller.remaining = proRemainingAfter;
+  }
   if (!reservation.ok) {
     const messages = {
       GUEST_QUOTA_EXCEEDED: 'Guest trial used (1/1). Register your email for 5 free conversions/day or upgrade.',
@@ -699,7 +709,9 @@ export async function handleConvert(request, env, deps = {}) {
     }
   }
 
-  const remaining = Math.max(0, (caller.remaining ?? 0) - images.length);
+  const remaining = proRemainingAfter !== null
+    ? proRemainingAfter
+    : Math.max(0, (caller.remaining ?? 0) - images.length);
   const lockedFormats = caller.isPaid
     ? []
     : QUOTAS.ALL_FORMATS.filter(f => !requestedFormats.includes(f));

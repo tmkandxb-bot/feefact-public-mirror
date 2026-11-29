@@ -2790,4 +2790,28 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
   const afterRenewal = await convert(1, t1);
   assert.equal(afterRenewal.status, 200);
   assert.equal((await afterRenewal.json()).remaining, 999);
+
+  // A competing request takes the last conversion between this request's quota read and its
+  // reservation: the rejection must report the count as it is now (0), not the stale read (1).
+  const bucket2 = 'period:' + period2End;
+  await env.DB.prepare("UPDATE quota_usage SET used_count = 999 WHERE subject_key LIKE 'pro:%' AND bucket = ?1")
+    .bind(bucket2).run();
+  assert.equal((await quota(t1)).remaining, 1);
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  let raced = false;
+  env.DB.prepare = (sql) => {
+    const stmt = realPrepare(sql);
+    if (raced || !/^\s*INSERT OR IGNORE INTO quota_usage/.test(sql)) return stmt;
+    raced = true;
+    realPrepare("UPDATE quota_usage SET used_count = 1000 WHERE subject_key LIKE 'pro:%' AND bucket = ?1")
+      .bind(bucket2).run();
+    return stmt;
+  };
+  const lost = await convert(1, t1);
+  env.DB.prepare = realPrepare;
+  assert.equal(raced, true);
+  assert.equal(lost.status, 402);
+  const lostBody = await lost.json();
+  assert.equal(lostBody.remaining, 0);
+  assert.match(lostBody.error, /remaining 0\./);
 });
