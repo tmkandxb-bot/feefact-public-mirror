@@ -3563,3 +3563,368 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   assert.notEqual(quotaAfterRefund.tier, 'pro_monthly');
   assert.notEqual((await convert('sep_gap_refund', 1, end1 + 8 * MIN)).status, 200);
 });
+
+test('client disconnect during analysis: reservation is settled inside ctx.waitUntil and given back for guest, free, credits and Pro; a failed give-back is logged and answered with normal JSON', async () => {
+  const env = makeEnv();
+  const nowMs = Date.parse('2026-11-29T12:00:00Z');
+  const deps = { now: () => nowMs };
+
+  // Free pass.
+  const fp = await (await handleFreePass(
+    new Request('https://photoanim.net/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.20' },
+      body: JSON.stringify({ email: 'abort-free@example.com' }),
+    }),
+    env, deps
+  )).json();
+
+  // Credit pack (200 credits).
+  const co = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'abort-credits@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      ...deps,
+      fetch: async () => new Response(
+        JSON.stringify({ session_id: 'cks_abort', checkout_url: 'https://test.checkout.dodopayments.com/session/cks_abort' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      ),
+    }
+  )).json();
+  const pay = await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    timestamp: new Date(nowMs).toISOString(),
+    data: {
+      payment_id: 'pay_abort_001',
+      checkout_session_id: 'cks_abort',
+      total_amount: 499,
+      currency: 'USD',
+      customer: { customer_id: 'cus_abort_c', email: 'abort-credits@example.com', name: 'Abort Credits' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: co.orderId, plan: 'credits_200' },
+    },
+  }, { webhookId: 'msg_abort_pay', nowMs });
+  assert.equal(pay.status, 200);
+  const creditsCode = (await env.DB.prepare("SELECT code FROM credit_codes WHERE email = 'abort-credits@example.com'").first()).code;
+
+  // Pro Monthly.
+  const sub = await sendSignedWebhook(env, {
+    type: 'subscription.active',
+    timestamp: new Date(nowMs).toISOString(),
+    data: {
+      subscription_id: 'sub_abort_001',
+      product_id: 'pdt_test_pro_monthly',
+      status: 'active',
+      recurring_pre_tax_amount: 999,
+      currency: 'USD',
+      next_billing_date: '2026-12-29T12:00:00Z',
+      customer: { customer_id: 'cus_abort_p', email: 'abort-pro@example.com', name: 'Abort Pro' },
+    },
+  }, { webhookId: 'msg_abort_sub', nowMs });
+  assert.equal(sub.status, 200);
+  const proCode = (await env.DB.prepare("SELECT code FROM credit_codes WHERE email = 'abort-pro@example.com'").first()).code;
+
+  const quotaOf = async (headers) => (await (await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers }), env, deps
+  )).json()).remaining;
+  const historyCount = async () =>
+    (await env.DB.prepare('SELECT COUNT(*) AS n FROM prompt_history').first()).n;
+
+  const cases = [
+    { name: 'guest', headers: { 'CF-Connecting-IP': '203.0.113.10' }, images: 1, before: 1 },
+    { name: 'free', headers: { 'X-Client-Token': fp.token, 'CF-Connecting-IP': '203.0.113.20' }, images: 1, before: 5 },
+    { name: 'credits', headers: { 'X-Credit-Code': creditsCode }, images: 3, before: 200 },
+    { name: 'pro', headers: { 'X-Credit-Code': proCode }, images: 3, before: 1000 },
+  ];
+
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  const RESERVE_RE = /^\s*(UPDATE quota_usage\s+SET used_count = used_count \+|UPDATE credit_codes\s+SET credits_balance = credits_balance - |INSERT INTO pro_usage)/;
+
+  for (const c of cases) {
+    assert.equal(await quotaOf(c.headers), c.before, c.name + ' starts full');
+
+    // Gemini call that only ends when its signal aborts, like a real fetch.
+    let geminiCalls = 0;
+    let markStarted;
+    const started = new Promise(resolve => { markStarted = resolve; });
+    const hangingFetch = (url, init) => new Promise((resolve, reject) => {
+      geminiCalls++;
+      assert.ok(init.signal, c.name + ': request signal is passed to the Gemini call');
+      init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      markStarted();
+    });
+
+    const controller = new AbortController();
+    const waited = [];
+    const ctx = { waitUntil: p => waited.push(p) };
+    // How many promises the runtime was already holding when the count was taken.
+    let waitedAtReservation = null;
+    env.DB.prepare = (sql) => {
+      if (waitedAtReservation === null && RESERVE_RE.test(sql)) waitedAtReservation = waited.length;
+      return realPrepare(sql);
+    };
+    const responsePromise = handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...c.headers },
+        body: JSON.stringify({ images: Array.from({ length: c.images }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 })) }),
+        signal: controller.signal,
+      }),
+      env,
+      { ...deps, fetch: hangingFetch, ctx }
+    );
+    // The handler's own promise is what the runtime may drop on disconnect; what must
+    // finish is the promise given to ctx.waitUntil.
+    responsePromise.catch(() => {});
+
+    await started;
+    env.DB.prepare = realPrepare;
+    assert.equal(waited.length, 1, c.name + ': settlement handed to ctx.waitUntil');
+    assert.equal(waitedAtReservation, 1, c.name + ': handed to ctx.waitUntil before the count is taken');
+    assert.equal(await quotaOf(c.headers), c.before - c.images, c.name + ' reserved while in flight');
+
+    controller.abort();
+    await Promise.all(waited);
+    assert.equal(await quotaOf(c.headers), c.before, c.name + ' refunded after disconnect');
+    assert.ok(geminiCalls <= 2, c.name + ': no further Gemini calls after disconnect');
+    assert.equal(await historyCount(), 0, c.name + ': nothing saved to history');
+
+    const res = await responsePromise;
+    assert.equal(res.status, 499);
+    assert.equal((await res.json()).code, 'CLIENT_DISCONNECTED');
+  }
+
+  // Disconnect noticed only after Gemini has answered: still refunded, nothing delivered.
+  {
+    const controller = new AbortController();
+    const waited = [];
+    const ok = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
+    const res = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Credit-Code': creditsCode },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+        signal: controller.signal,
+      }),
+      env,
+      { ...deps, fetch: async (url, init) => { const r = await ok(url, init); controller.abort(); return r; }, ctx: { waitUntil: p => waited.push(p) } }
+    );
+    assert.equal(res.status, 499);
+    assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 200);
+    assert.equal(await historyCount(), 0);
+  }
+
+  // No disconnect: unchanged behaviour, and the history write is part of the waitUntil promise.
+  {
+    const waited = [];
+    const res = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Credit-Code': creditsCode },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }, { mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+      }),
+      env,
+      { ...deps, fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), ctx: { waitUntil: p => waited.push(p) } }
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.remaining, 198);
+    assert.equal(body.historySaved, true);
+    assert.equal(waited.length, 1);
+    assert.equal((await waited[0]).historyId, body.historyId);
+    assert.equal(await historyCount(), 1);
+  }
+
+  // The Worker entry point forwards ctx to /api/convert.
+  {
+    const waited = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fakeGeminiFetch(['general']);
+    try {
+      const res = await worker.fetch(
+        new Request('https://photoanim.net/api/convert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.30' },
+          body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+        }),
+        env,
+        { waitUntil: p => waited.push(p) }
+      );
+      assert.equal(res.status, 200);
+      assert.equal(waited.length, 1);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+
+  const convertWith = (headers, count, { controller, fetchFn, waited = [] }) => handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ images: Array.from({ length: count }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 })) }),
+      signal: controller.signal,
+    }),
+    env,
+    { ...deps, fetch: fetchFn, ctx: { waitUntil: p => waited.push(p) } }
+  );
+  let geminiCalls = 0;
+  const okAll = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
+  const countingFetch = async (url, init) => { geminiCalls++; return okAll(url, init); };
+  // Runs `onMatch` once, when the first statement matching `re` is prepared.
+  const onPrepare = (re, onMatch) => {
+    let fired = false;
+    env.DB.prepare = (sql) => {
+      if (!fired && re.test(sql)) { fired = true; return onMatch(sql); }
+      return realPrepare(sql);
+    };
+    return () => fired;
+  };
+
+  try {
+    // Pro: disconnect while the count is being re-read, right after it was taken.
+    {
+      const controller = new AbortController();
+      let reserved = false;
+      let aborted = false;
+      env.DB.prepare = (sql) => {
+        if (RESERVE_RE.test(sql)) reserved = true;
+        else if (reserved && !aborted && /^\s*SELECT COALESCE\(SUM\(p\.count\), 0\) AS used/.test(sql)) { aborted = true; controller.abort(); }
+        return realPrepare(sql);
+      };
+      const res = await convertWith({ 'X-Credit-Code': proCode }, 2, { controller, fetchFn: countingFetch });
+      env.DB.prepare = realPrepare;
+      assert.equal(aborted, true);
+      assert.equal(res.status, 499);
+      assert.equal(geminiCalls, 0);
+      assert.equal(await quotaOf({ 'X-Credit-Code': proCode }), 1000);
+    }
+
+    // Guest: already gone before the count is taken: nothing is reserved at all.
+    {
+      const controller = new AbortController();
+      let reserveStatements = 0;
+      let aborted = false;
+      env.DB.prepare = (sql) => {
+        if (RESERVE_RE.test(sql)) reserveStatements++;
+        else if (!aborted && /^\s*SELECT used_count FROM quota_usage/.test(sql)) { aborted = true; controller.abort(); }
+        return realPrepare(sql);
+      };
+      const res = await convertWith({ 'CF-Connecting-IP': '203.0.113.40' }, 1, { controller, fetchFn: countingFetch });
+      env.DB.prepare = realPrepare;
+      assert.equal(aborted, true);
+      assert.equal(res.status, 499);
+      assert.equal(reserveStatements, 0);
+      assert.equal(geminiCalls, 0);
+      assert.equal(await quotaOf({ 'CF-Connecting-IP': '203.0.113.40' }), 1);
+    }
+
+    // Credits: disconnect while the result is being saved to history, and the save works:
+    // the prompts are in the user's history, so the conversion stays charged.
+    {
+      const controller = new AbortController();
+      const fired = onPrepare(/^\s*INSERT INTO prompt_history/, (sql) => { controller.abort(); return realPrepare(sql); });
+      const res = await convertWith({ 'X-Credit-Code': creditsCode }, 1, { controller, fetchFn: countingFetch });
+      env.DB.prepare = realPrepare;
+      assert.equal(fired(), true);
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).historySaved, true);
+      assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 197);
+      assert.equal(await historyCount(), 2);
+    }
+
+    // Credits: disconnect while saving to history and the save fails: the result can reach
+    // nobody, so the credits come back.
+    {
+      const controller = new AbortController();
+      const fired = onPrepare(/^\s*INSERT INTO prompt_history/, () => { controller.abort(); throw new Error('D1 write failed'); });
+      const res = await convertWith({ 'X-Credit-Code': creditsCode }, 2, { controller, fetchFn: countingFetch });
+      env.DB.prepare = realPrepare;
+      assert.equal(fired(), true);
+      assert.equal(res.status, 499);
+      assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 197);
+      assert.equal(await historyCount(), 2);
+    }
+
+    // The write that gives the reservation back fails once. Neither the request nor the promise
+    // held by ctx.waitUntil rejects: the failure is logged with a fixed code and the answer is
+    // normal JSON that does not claim the credits came back. Nothing is retried here, so the
+    // reservation stays charged (reconciled from the log).
+    const ROLLBACK_SECRET = 'd1-internal rollback-leak@example.com';
+    const failRollbackOnce = () => onPrepare(/^\s*UPDATE credit_codes\s+SET credits_balance = credits_balance \+/, (sql) => {
+      const stmt = realPrepare(sql);
+      const bind = stmt.bind.bind(stmt);
+      stmt.bind = (...args) => { bind(...args); stmt.run = async () => { throw new Error(ROLLBACK_SECRET); }; return stmt; };
+      return stmt;
+    });
+    const logged = [];
+    const realConsoleError = console.error;
+    console.error = (...args) => { logged.push(JSON.stringify(args)); };
+    try {
+      // Disconnect during the Gemini call.
+      {
+        const controller = new AbortController();
+        const waited = [];
+        const fired = failRollbackOnce();
+        const res = await convertWith({ 'X-Credit-Code': creditsCode }, 1, {
+          controller,
+          waited,
+          fetchFn: async () => { controller.abort(); throw new DOMException('aborted', 'AbortError'); },
+        });
+        env.DB.prepare = realPrepare;
+        assert.equal(fired(), true);
+        assert.equal(res.status, 499);
+        const body = await res.json();
+        assert.equal(body.code, 'CLIENT_DISCONNECTED');
+        assert.equal(body.quotaReturned, false);
+        assert.doesNotMatch(body.error, /not charged/);
+        assert.deepEqual(await waited[0], { ok: false, aborted: true, returned: false });
+        assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 196);
+      }
+      // Still connected, Gemini fails: same handling, 502.
+      {
+        const controller = new AbortController();
+        const fired = failRollbackOnce();
+        const res = await convertWith({ 'X-Credit-Code': creditsCode }, 1, {
+          controller,
+          fetchFn: async () => new Response('boom', { status: 500 }),
+        });
+        env.DB.prepare = realPrepare;
+        assert.equal(fired(), true);
+        assert.equal(res.status, 502);
+        const body = await res.json();
+        assert.equal(body.code, 'UPSTREAM_ERROR');
+        assert.equal(body.quotaReturned, false);
+        assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 195);
+      }
+      // And when the write works, the answers say so.
+      {
+        const controller = new AbortController();
+        const res = await convertWith({ 'X-Credit-Code': creditsCode }, 1, {
+          controller,
+          fetchFn: async () => new Response('boom', { status: 500 }),
+        });
+        assert.equal(res.status, 502);
+        const body = await res.json();
+        assert.equal(body.quotaReturned, true);
+        assert.match(body.error, /not charged/);
+        assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 195);
+      }
+    } finally {
+      console.error = realConsoleError;
+    }
+    const rollbackLogs = logged.filter(l => l.includes('Quota rollback failed'));
+    assert.equal(rollbackLogs.length, 2);
+    for (const l of rollbackLogs) {
+      assert.match(l, /QUOTA_ROLLBACK_FAILED/);
+      assert.match(l, /"tier":"credits"/);
+      assert.match(l, /"count":1/);
+    }
+    for (const l of logged) assert.doesNotMatch(l, /rollback-leak@example\.com|d1-internal/);
+  } finally {
+    env.DB.prepare = realPrepare;
+  }
+});
