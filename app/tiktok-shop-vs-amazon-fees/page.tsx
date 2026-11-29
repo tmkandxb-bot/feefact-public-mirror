@@ -158,7 +158,7 @@ export default function VsAmazonFeesPage() {
         <li><strong className="text-slate-900">Advertising.</strong> Ad spend on either platform is your own choice and is not a platform fee rate.</li>
         <li><strong className="text-slate-900">Sales volume.</strong> A lower fee does not help if the product does not sell there. Fee tables say nothing about demand.</li>
       </ul>
-      <p className={body}>To run TikTok Shop vs Amazon fees for a catalog rather than one item, use the <Link className={link} href="/tools/batch-sku-profit">batch SKU profit calculator</Link>, or start with the <Link className={link} href="/">TikTok Shop profit calculator</Link> using your real commission and ad numbers.</p>
+      <p className={body}>FeeFact has no batch tool for TikTok Shop vs Amazon fees. To estimate TikTok Shop profit for a catalog rather than one item, use the <Link className={link} href="/tools/batch-sku-profit">batch SKU profit calculator</Link>, or start with the <Link className={link} href="/">TikTok Shop profit calculator</Link> using your real commission and ad numbers. Both tools cover TikTok Shop only; work out Amazon fees separately from the tables above.</p>
     </section>
 
     <section className="mt-14 max-w-3xl" aria-labelledby="faq-heading"><h2 id="faq-heading" className="text-2xl font-bold">TikTok Shop vs Amazon fees: frequently asked questions</h2>{faqs.map(faq => <div key={faq.question} className="mt-6"><h3 className="font-semibold">{faq.question}</h3><p className="mt-2 leading-relaxed text-slate-600">{faq.answer}</p></div>)}</section>
