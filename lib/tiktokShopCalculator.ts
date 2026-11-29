@@ -24,7 +24,15 @@ export const ratesVerified = "November 29, 2026";
 /** Rate presets of the live TikTok Shop calculator (home, UK and EU pages share them). */
 export const ratePresets: Record<Region, RatePreset[]> = {
   US: [
-    { v: 6, label: "6% — official published table", source: US_TABLE },
+    { v: 6, label: "6% — official published table (for Collectibles, pick the Collectibles preset)", source: US_TABLE },
+    {
+      v: tiktokShopUsReferral.collectibles.rate * 100,
+      k: "6co",
+      over: tiktokShopUsReferral.collectibles.threshold,
+      overRate: tiktokShopUsReferral.collectibles.rateAboveThreshold * 100,
+      label: "6% — Collectibles (3% on the portion over $10,000)",
+      source: US_TABLE,
+    },
     { v: 8, label: "8% — reported from Aug 2026", source: null },
     { v: 5, label: `5% — ${tiktokShopUsReferral.reducedJewelry.slice(0, -1).join(", ")}, ${tiktokShopUsReferral.reducedJewelry.at(-1)} jewelry`, source: US_TABLE },
     {
