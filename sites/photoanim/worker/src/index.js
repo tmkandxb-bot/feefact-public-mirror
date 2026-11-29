@@ -78,66 +78,54 @@ function canonicalIso(value) {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
-// A Pro credit code holds separate facts about its subscription period:
-//   subscription_expires_at  until when access is confirmed (the paid-through time),
-//   usage_period_key         which usage period the 1,000 conversions are counted in, and
-//   usage_period_end         the period end reported by the renewal that opened that usage period.
-// They move independently. The access end only ever moves forward, to the latest end Dodo has
-// confirmed through any signal. The usage period changes only on a confirmed renewal, so an
-// extension of the current period (of any length) keeps the same count, and a renewal (of any
-// length) starts a new one. A renewal is ordered against usage_period_end, not against the
-// access end, so a payment that only extended access first cannot hide the renewal behind it.
+// A Pro credit code holds two separate facts about its subscription period:
+//   subscription_expires_at  until when access is confirmed (the paid-through time), and
+//   usage_period_start       when the usage period the 1,000 conversions are counted in began
+//                            (NULL: the first period, which counts everything).
+// They move independently, and each only ever moves forward. The access end follows the latest
+// end Dodo has confirmed through any signal. The usage period start follows the latest service
+// period start of a confirmed renewal. Conversions are stored with their time (pro_usage), and
+// the count of a period is the conversions made since its start. So a renewal is attributed by
+// the time Dodo says its period began, not by when its webhook arrived: conversions made after
+// that time and before the confirmation count against the new 1,000; an extension of the
+// current period, of any length, changes nothing about the count.
+//
+// Renewals are told apart by their period start alone. The two signals of one renewal
+// (subscription.renewed and its payment.succeeded) report the same start, so the second one
+// changes nothing; a later renewal has a later start, however short the period and whether or
+// not Dodo names its payment; an old renewal delivered late has an earlier start and is ignored.
 //
 // All of it is decided inside the UPDATE, against the row's current values, never against values
 // read earlier: signals handled at the same time, late or out of order cannot undo each other.
-// `end` and `key` are SQL parameters: the reported period end as canonical ISO time (or NULL),
-// and for a renewal the renewing payment as 'pay:<payment_id>' (or NULL when Dodo gives none).
-// A non-renewal statement does not reference `key`, so it must not be bound.
-function proPeriodSetSql({ end, key = null, renewal = false }) {
-  const expires = `CASE
+// `end` and `start` are SQL parameters holding canonical ISO times (or NULL). `start` is given
+// only for a confirmed renewal; a statement without it must not bind it.
+function proPeriodSetSql({ end, start = null }) {
+  const expires = `subscription_expires_at = CASE
       WHEN ${end} IS NULL THEN subscription_expires_at
       WHEN julianday(subscription_expires_at) IS NULL
         OR julianday(${end}) > julianday(subscription_expires_at) THEN ${end}
       ELSE subscription_expires_at
     END`;
-  if (!renewal) {
-    // Activation, a restated date, or a payment that is not a renewal: open the first usage
-    // period if there is none (a row from before this column existed counts as the first
-    // period), otherwise leave the usage period alone.
-    return `usage_period_key = COALESCE(usage_period_key, 'initial'),
-            usage_period_end = CASE
-              WHEN COALESCE(usage_period_key, 'initial') = 'initial' AND usage_period_end IS NULL
-                THEN COALESCE(subscription_expires_at, ${end})
-              ELSE usage_period_end
-            END,
-            subscription_expires_at = ${expires}`;
-  }
-  // The same renewal can be reported twice (subscription.renewed and its payment.succeeded).
-  // It is the same usage period when the payment id matches; when one of the two signals has no
-  // payment id, when its end is within a day of the end that opened the current usage period.
-  const current = `COALESCE(usage_period_key, 'initial')`;
-  const samePeriod = `(
-      (${key} IS NOT NULL AND ${current} = ${key})
-      OR (
-        ((${key} IS NULL AND ${current} != 'initial')
-          OR (${key} IS NOT NULL AND ${current} LIKE 'noid:%'))
-        AND julianday(usage_period_end) IS NOT NULL
-        AND ABS(julianday(${end}) - julianday(usage_period_end)) < 1.0
-      )
-    )`;
-  // A renewal that is not newer than the one that opened the current usage period is an old one
-  // delivered late: it never moves the usage period back. For a first period with no recorded
-  // end (a row from before these columns), the access end stands in for it.
-  const openedEnd = `COALESCE(usage_period_end, subscription_expires_at)`;
-  const newer = `(julianday(${openedEnd}) IS NULL OR julianday(${end}) > julianday(${openedEnd}))`;
-  const opens = `(NOT ${samePeriod} AND ${newer})`;
-  return `usage_period_key = CASE WHEN ${opens} THEN COALESCE(${key}, 'noid:' || ${end}) ELSE ${current} END,
-            usage_period_end = CASE
-              WHEN ${opens} THEN ${end}
-              WHEN ${samePeriod} AND julianday(${end}) > julianday(usage_period_end) THEN ${end}
-              ELSE COALESCE(usage_period_end, subscription_expires_at)
-            END,
-            subscription_expires_at = ${expires}`;
+  if (!start) return expires;
+  return `usage_period_start = CASE
+      WHEN ${start} IS NOT NULL
+        AND (usage_period_start IS NULL OR julianday(${start}) > julianday(usage_period_start)) THEN ${start}
+      ELSE usage_period_start
+    END,
+    ${expires}`;
+}
+
+// Conversions a Pro credit code has used in its current usage period, read against the row's
+// current period start.
+const PRO_USED_SQL = `SELECT COALESCE(SUM(p.count), 0) AS used
+  FROM pro_usage p
+  WHERE p.credit_code_id = ?1
+    AND julianday(p.used_at) >= COALESCE(
+      (SELECT julianday(c.usage_period_start) FROM credit_codes c WHERE c.id = ?1), 0)`;
+
+async function proUsed(env, creditCodeId) {
+  const row = await env.DB.prepare(PRO_USED_SQL).bind(creditCodeId).first();
+  return row ? Number(row.used) : 0;
 }
 
 // Keeps subscriptions.next_billing_date equal to the access end the credit code now holds, so
@@ -153,13 +141,11 @@ function syncNextBillingDateSql() {
 
 // Pro Monthly usage is counted per confirmed billing period. There is no calendar-month
 // fallback: without an access end that is still in the future, the period is unconfirmed and
-// nothing can be converted against it. A row from before usage_period_key existed is in its
-// first usage period.
+// nothing can be converted against it.
 function proPeriod(cc, nowMs = Date.now()) {
   const end = canonicalIso(cc.subscription_expires_at);
   if (!end || Date.parse(end) <= nowMs) return null;
-  const key = cc.usage_period_key || 'initial';
-  return { end, key, bucket: 'period:' + key };
+  return { end, start: canonicalIso(cc.usage_period_start) };
 }
 
 function isSubActive(cc, nowMs = Date.now()) {
@@ -235,7 +221,6 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
           isPaid: true,
           creditCodeRow: cc,
           subjectKey,
-          bucket: null,
           periodConfirmed: false,
           limit: QUOTAS.PRO_MONTHLY_LIMIT,
           used: null,
@@ -245,18 +230,12 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
           subscriptionExpiresAt: cc.subscription_expires_at,
         };
       }
-      const bucket = period.bucket;
-      const usage = await env.DB.prepare(
-        'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
-      ).bind(subjectKey, bucket).first();
-      const used = usage ? usage.used_count : 0;
+      const used = await proUsed(env, cc.id);
       return {
         tier: 'pro_monthly',
         isPaid: true,
         creditCodeRow: cc,
         subjectKey,
-        bucket,
-        periodKey: period.key,
         periodConfirmed: true,
         limit: QUOTAS.PRO_MONTHLY_LIMIT,
         used,
@@ -361,36 +340,40 @@ async function reserveQuota(env, caller, count, nowIso) {
 
   if (caller.tier === 'pro_monthly') {
     if (!caller.periodConfirmed) return { ok: false, code: 'PRO_PERIOD_UNCONFIRMED' };
-    // Pro Monthly (1,000 per billing period): the increment only applies while the credit code
-    // still holds the same usage period that was read for this request and its access has not
-    // ended, checked in the same statement, so a refund or a new period landing in between
-    // cannot be spent against. An extension of the same period does not get in the way.
+    // Pro Monthly (1,000 per billing period): one statement records the conversions with their
+    // time only if the credit code is still subscribed with access that has not ended and the
+    // current usage period has room for them, all read from the row as it is now. A refund
+    // landing in between cannot be spent against; a renewal landing in between is simply the
+    // period the conversions count in.
     const cc = caller.creditCodeRow;
-    await env.DB.prepare(
-      `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
-       VALUES (?1, ?2, 0, ?3)`
-    ).bind(caller.subjectKey, caller.bucket, nowIso).run();
-    const upd = await env.DB.prepare(
-      `UPDATE quota_usage
-       SET used_count = used_count + ?1, updated_at = ?2
-       WHERE subject_key = ?3 AND bucket = ?4 AND used_count + ?1 <= ?5
-         AND EXISTS (
-           SELECT 1 FROM credit_codes
-           WHERE id = ?6 AND subscription_status IN ('active', 'cancelled')
-             AND COALESCE(usage_period_key, 'initial') = ?7
-             AND julianday(subscription_expires_at) > julianday(?2)
-         )`
-    ).bind(count, nowIso, caller.subjectKey, caller.bucket, caller.limit, cc.id, caller.periodKey).run();
-    if (upd.meta && upd.meta.changes > 0) return { ok: true };
+    const reservationId = crypto.randomUUID();
+    const ins = await env.DB.prepare(
+      `INSERT INTO pro_usage (id, credit_code_id, used_at, count)
+       SELECT ?1, ?2, ?3, ?4
+       WHERE EXISTS (
+           SELECT 1 FROM credit_codes c
+           WHERE c.id = ?2 AND c.subscription_status IN ('active', 'cancelled')
+             AND julianday(c.subscription_expires_at) > julianday(?3)
+         )
+         AND (
+           SELECT COALESCE(SUM(p.count), 0) FROM pro_usage p
+           WHERE p.credit_code_id = ?2
+             AND julianday(p.used_at) >= COALESCE(
+               (SELECT julianday(c.usage_period_start) FROM credit_codes c WHERE c.id = ?2), 0)
+         ) + ?4 <= ?5`
+    ).bind(reservationId, cc.id, nowIso, count, caller.limit).run();
+    if (ins.meta && ins.meta.changes > 0) {
+      caller.proReservationId = reservationId;
+      return { ok: true };
+    }
     const current = await env.DB.prepare(
-      'SELECT subscription_status, subscription_expires_at, usage_period_key FROM credit_codes WHERE id = ?1'
+      'SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1'
     ).bind(cc.id).first();
     const currentEnd = current ? canonicalIso(current.subscription_expires_at) : null;
-    const stillSamePeriod = current &&
+    const stillEntitled = current &&
       (current.subscription_status === 'active' || current.subscription_status === 'cancelled') &&
-      (current.usage_period_key || 'initial') === caller.periodKey &&
       currentEnd !== null && Date.parse(currentEnd) > Date.parse(nowIso);
-    return { ok: false, code: stillSamePeriod ? 'PRO_MONTHLY_LIMIT_REACHED' : 'PRO_SUBSCRIPTION_CHANGED' };
+    return { ok: false, code: stillEntitled ? 'PRO_MONTHLY_LIMIT_REACHED' : 'PRO_SUBSCRIPTION_CHANGED' };
   }
 
   // Guest (lifetime limit 1) or Free (daily limit 5): atomic conditional increment.
@@ -441,6 +424,13 @@ async function rollbackQuota(env, caller, count, nowIso) {
          SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded'
        )`
     ).bind(count, nowIso, caller.creditCodeRow.id).run();
+    return;
+  }
+  if (caller.tier === 'pro_monthly') {
+    // Removing the reservation's own row gives exactly its conversions back, once.
+    if (caller.proReservationId) {
+      await env.DB.prepare('DELETE FROM pro_usage WHERE id = ?1').bind(caller.proReservationId).run();
+    }
     return;
   }
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
@@ -766,19 +756,34 @@ export async function handleConvert(request, env, deps = {}) {
   const isPro = caller.tier === 'pro_monthly';
   const signal = request.signal || null;
   let proRemainingAfter = null;
+  // Gives the reservation back. A failed write must not turn into an unhandled rejection of the
+  // request and of the waitUntil promise: it is logged with a fixed code and enough to reconcile
+  // by hand (tier, count, credit code id; no email, no exception text), and the caller answers
+  // with normal JSON. It is not retried here.
+  const giveBack = async () => {
+    try {
+      await rollbackQuota(env, caller, images.length, new Date().toISOString());
+      return true;
+    } catch {
+      console.error('Quota rollback failed:', {
+        code: 'QUOTA_ROLLBACK_FAILED',
+        tier: caller.tier,
+        count: images.length,
+        creditCodeId: caller.creditCodeRow ? caller.creditCodeRow.id : null,
+      });
+      return false;
+    }
+  };
   // Deferred by one microtask so that waitUntil below is registered before any of it runs.
   const settle = Promise.resolve().then(async () => {
-    if (signal && signal.aborted) return { ok: false, aborted: true };
+    if (signal && signal.aborted) return { ok: false, aborted: true, returned: true };
     const reservation = await reserveQuota(env, caller, images.length, nowIso);
     // Pro: report the count as it stands after the reservation attempt, never the value read
     // before it. If that read fails the count is unknown: `remaining` is null and no number
     // is quoted, while the reservation, the conversion and its rollback carry on unchanged.
     if (isPro && (reservation.ok || reservation.code === 'PRO_MONTHLY_LIMIT_REACHED')) {
       try {
-        const usage = await env.DB.prepare(
-          'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
-        ).bind(caller.subjectKey, caller.bucket).first();
-        proRemainingAfter = Math.max(0, caller.limit - (usage ? usage.used_count : 0));
+        proRemainingAfter = Math.max(0, caller.limit - await proUsed(env, caller.creditCodeRow.id));
       } catch {
         console.error('Pro usage re-read failed:', { code: 'PRO_USAGE_REREAD_FAILED' });
       }
@@ -812,13 +817,13 @@ export async function handleConvert(request, env, deps = {}) {
       if (signal && signal.aborted) throw clientAbortError();
       results = out;
     } catch (err) {
-      await rollbackQuota(env, caller, images.length, new Date().toISOString());
+      const returned = await giveBack();
       const aborted = !!(signal && signal.aborted);
       console.error(aborted ? 'Convert abandoned by client:' : 'Gemini convert error:', {
         code: aborted ? 'CLIENT_DISCONNECTED' : ((err && err.code) || 'GEMINI_UNKNOWN_ERROR'),
         status: (err && err.status) || null,
       });
-      return { ok: false, aborted };
+      return { ok: false, aborted, returned };
     }
 
     // Persist text-only prompt history for paid users (NEVER image data).
@@ -848,9 +853,9 @@ export async function handleConvert(request, env, deps = {}) {
     // A request stays charged only if its result can still reach the user: the client is still
     // connected, or the prompts are in their history. Gone and nothing saved: give it back.
     if (signal && signal.aborted && !historySaved) {
-      await rollbackQuota(env, caller, images.length, new Date().toISOString());
+      const returned = await giveBack();
       console.error('Convert abandoned by client:', { code: 'CLIENT_DISCONNECTED', status: null });
-      return { ok: false, aborted: true };
+      return { ok: false, aborted: true, returned };
     }
     return { ok: true, results, modelUsed, historyId, historySaved };
   });
@@ -876,16 +881,23 @@ export async function handleConvert(request, env, deps = {}) {
     }, outcome.rejected === 'PRO_SUBSCRIPTION_CHANGED' ? 409 : 402, request, env);
   }
   if (!outcome.ok) {
+    // `quotaReturned: false` means the write that gives the reservation back failed (logged as
+    // QUOTA_ROLLBACK_FAILED); the text then makes no claim that nothing was charged.
+    const charge = outcome.returned
+      ? 'Your quota/credits were not charged.'
+      : 'Your quota/credits could not be returned automatically; please contact support.';
     if (outcome.aborted) {
       // Nobody is listening any more; 499 is the conventional "client closed request" status.
       return json({
-        error: 'Request cancelled. Your quota/credits were not charged.',
+        error: 'Request cancelled. ' + charge,
         code: 'CLIENT_DISCONNECTED',
+        quotaReturned: outcome.returned,
       }, 499, request, env);
     }
     return json({
-      error: 'Could not analyze image right now. Your quota/credits were not charged.',
+      error: 'Could not analyze image right now. ' + charge,
       code: 'UPSTREAM_ERROR',
+      quotaReturned: outcome.returned,
     }, 502, request, env);
   }
   const { results, modelUsed, historyId, historySaved } = outcome;
@@ -1097,28 +1109,28 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       }
       // A subscription payment names the service period it pays for. Any such payment confirms
       // access through that period's end. Only a renewal charge also starts a new usage period,
-      // so a subscriber is not held at the old count until subscription.renewed arrives; a first
-      // charge or a (prorated) plan change keeps the current count. Only for a subscription that
-      // is already known and active.
-      const paidThrough = (Array.isArray(data.service_periods) ? data.service_periods : [])
+      // at the start of the service period it pays for, so a subscriber is not held at the old
+      // count until subscription.renewed arrives; a first charge or a (prorated) plan change
+      // keeps the current count. Only for a subscription that is already known and active.
+      const paidPeriod = (Array.isArray(data.service_periods) ? data.service_periods : [])
         .filter(sp => sp && String(sp.subscription_id || '').trim() === subId)
-        .map(sp => canonicalIso(sp.ends_at))
-        .filter(Boolean)
-        .sort()
+        .map(sp => ({ start: canonicalIso(sp.starts_at), end: canonicalIso(sp.ends_at) }))
+        .filter(sp => sp.end)
+        .sort((a, b) => (a.end < b.end ? -1 : a.end > b.end ? 1 : 0))
         .pop() || null;
-      if (paidThrough) {
-        const isRenewal = String(data.charge_type || '') === 'renewal';
+      if (paidPeriod) {
+        const renewalStart = String(data.charge_type || '') === 'renewal' ? paidPeriod.start : null;
         await env.DB.batch([
           env.DB.prepare(
             `UPDATE credit_codes
-             SET ${proPeriodSetSql({ end: '?3', key: '?5', renewal: isRenewal })},
+             SET ${proPeriodSetSql({ end: '?3', start: renewalStart ? '?5' : null })},
                  updated_at = ?4
              WHERE id = (
                  SELECT credit_code_id FROM subscriptions
                  WHERE dodo_subscription_id = ?1 AND mode = ?2 AND status = 'active'
                )
                AND subscription_status = 'active'`
-          ).bind(...[subId, mode, paidThrough, nowIso], ...(isRenewal ? [payId ? 'pay:' + payId : null] : [])),
+          ).bind(...[subId, mode, paidPeriod.end, nowIso], ...(renewalStart ? [renewalStart] : [])),
           env.DB.prepare(syncNextBillingDateSql()).bind(subId, mode),
         ]);
       }
@@ -1262,9 +1274,12 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     // Canonical ISO time of the period end this event reports, or null when it reports none.
     const periodEnd = canonicalIso(nextBilling);
     // subscription.renewed fires when a renewal charge is taken: with a period end it starts a
-    // new usage period, identified by the renewing payment when Dodo names it.
-    const isRenewal = eventType === 'subscription.renewed' && periodEnd !== null;
-    const renewalKey = isRenewal && data.payment_id ? 'pay:' + String(data.payment_id).trim() : null;
+    // new usage period at the start of the billing period it reports (previous_billing_date,
+    // "the start of current billing period" in Dodo's subscription object). If Dodo sends none,
+    // the time of the event stands in for it.
+    const renewalStart = eventType === 'subscription.renewed' && periodEnd !== null
+      ? (canonicalIso(data.previous_billing_date) || eventTsIso)
+      : null;
 
     // If a termination event (e.g. subscription.cancelled) arrived before subscription.active
     // and created a tombstone with credit_code_id IS NULL, preserve its newer status and
@@ -1352,11 +1367,11 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       env.DB.prepare(
         `UPDATE credit_codes
          SET subscription_id = ?1, subscription_status = 'active',
-             ${proPeriodSetSql({ end: '?2', key: '?5', renewal: isRenewal })},
+             ${proPeriodSetSql({ end: '?2', start: renewalStart ? '?5' : null })},
              updated_at = ?3
          WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
            AND changes() > 0`
-      ).bind(...[subId, periodEnd, nowIso, mode], ...(isRenewal ? [renewalKey] : [])),
+      ).bind(...[subId, periodEnd, nowIso, mode], ...(renewalStart ? [renewalStart] : [])),
       env.DB.prepare(syncNextBillingDateSql()).bind(subId, mode),
     ];
     if (order && order.status === 'pending') {

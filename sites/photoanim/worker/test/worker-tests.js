@@ -2793,18 +2793,22 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
 
   // A competing request takes the last conversion between this request's quota read and its
   // reservation: the rejection must report the count as it is now (0), not the stale read (1).
-  const bucket2 = 'period:' + (await env.DB.prepare("SELECT usage_period_key AS k FROM credit_codes WHERE email = 'cap@example.com'").first()).k;
-  await env.DB.prepare("UPDATE quota_usage SET used_count = 999 WHERE subject_key LIKE 'pro:%' AND bucket = ?1")
-    .bind(bucket2).run();
+  // Sets the conversions used in the current usage period (one row at the renewal time).
+  const ccId = (await env.DB.prepare("SELECT id FROM credit_codes WHERE email = 'cap@example.com'").first()).id;
+  const setUsed = n => {
+    env.DB._db.prepare('DELETE FROM pro_usage WHERE credit_code_id = ? AND used_at >= ?').run(ccId, new Date(t1).toISOString());
+    env.DB._db.prepare('INSERT INTO pro_usage (id, credit_code_id, used_at, count) VALUES (?, ?, ?, ?)')
+      .run('set_' + Math.random(), ccId, new Date(t1).toISOString(), n);
+  };
+  setUsed(999);
   assert.equal((await quota(t1)).remaining, 1);
   const realPrepare = env.DB.prepare.bind(env.DB);
   let raced = false;
   env.DB.prepare = (sql) => {
     const stmt = realPrepare(sql);
-    if (raced || !/^\s*INSERT OR IGNORE INTO quota_usage/.test(sql)) return stmt;
+    if (raced || !/^\s*INSERT INTO pro_usage/.test(sql)) return stmt;
     raced = true;
-    realPrepare("UPDATE quota_usage SET used_count = 1000 WHERE subject_key LIKE 'pro:%' AND bucket = ?1")
-      .bind(bucket2).run();
+    setUsed(1000);
     return stmt;
   };
   const lost = await convert(1, t1);
@@ -2818,18 +2822,16 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
   // If the re-read of the count fails after the reservation attempt, the count is unknown:
   // `remaining` is null (never a stale number), the conversion still runs, a Gemini failure
   // still refunds, and the log carries a fixed code instead of the raw exception text.
-  const setUsed = n => env.DB.prepare("UPDATE quota_usage SET used_count = ?2 WHERE subject_key LIKE 'pro:%' AND bucket = ?1")
-    .bind(bucket2, n).run();
   const SECRET_TEXT = 'leak-me@example.com IMAGE_MARKER_123';
-  // Fails the first usage read that follows a reservation UPDATE; `beforeUpdate` runs once just
-  // before that UPDATE executes (a competing request landing between read and reservation).
+  // Fails the first usage read that follows a reservation statement; `beforeUpdate` runs once just
+  // before that statement executes (a competing request landing between read and reservation).
   const failReread = ({ beforeUpdate } = {}) => {
     let seenUpdate = false;
     env.DB.prepare = (sql) => {
-      if (/^\s*UPDATE quota_usage\s+SET used_count = used_count \+/.test(sql)) {
+      if (/^\s*INSERT INTO pro_usage/.test(sql)) {
         if (!seenUpdate && beforeUpdate) beforeUpdate();
         seenUpdate = true;
-      } else if (seenUpdate && /^\s*SELECT used_count FROM quota_usage/.test(sql)) {
+      } else if (seenUpdate && /^\s*SELECT COALESCE\(SUM\(p\.count\), 0\) AS used/.test(sql)) {
         env.DB.prepare = realPrepare;
         throw new Error(SECRET_TEXT);
       }
@@ -2840,7 +2842,7 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
   const realConsoleError = console.error;
   console.error = (...args) => { logged.push(JSON.stringify(args)); };
   try {
-    await setUsed(990);
+    setUsed(990);
     failReread();
     const rereadFail = await convert(2, t1);
     assert.equal(env.DB.prepare, realPrepare);
@@ -2857,10 +2859,10 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
     assert.equal((await quota(t1)).remaining, 8);
 
     // 1 left, this request read 1, a competitor takes it, and the re-read fails: 402 with no number.
-    await setUsed(999);
+    setUsed(999);
     let geminiCalls = 0;
     const countingFetch = async (url, init) => { geminiCalls++; return okFetch(url, init); };
-    failReread({ beforeUpdate: () => realPrepare("UPDATE quota_usage SET used_count = 1000 WHERE subject_key LIKE 'pro:%' AND bucket = ?1").bind(bucket2).run() });
+    failReread({ beforeUpdate: () => setUsed(1000) });
     const loser = await convert(1, t1, countingFetch);
     assert.equal(env.DB.prepare, realPrepare);
     assert.equal(loser.status, 402);
@@ -2872,8 +2874,8 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
 
     // 2 left, this request read 2, a competitor takes 1 first, and the re-read fails: 200 with
     // remaining null (the pre-read minus this request would have said 1; the truth is 0).
-    await setUsed(998);
-    failReread({ beforeUpdate: () => realPrepare("UPDATE quota_usage SET used_count = 999 WHERE subject_key LIKE 'pro:%' AND bucket = ?1").bind(bucket2).run() });
+    setUsed(998);
+    failReread({ beforeUpdate: () => setUsed(999) });
     const winner = await convert(1, t1, countingFetch);
     assert.equal(winner.status, 200);
     assert.equal((await winner.json()).remaining, null);
@@ -2895,7 +2897,7 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
 test('Pro billing period: no calendar-month fallback, same period end never resets, renewal payment confirms the period before a late subscription.renewed, an unrenewed past period cannot be spent', async () => {
   const env = makeEnv();
   const okFetch = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
-  const subEvent = (subId, email, type, tsMs, nextBilling) => ({
+  const subEvent = (subId, email, type, tsMs, nextBilling, previousBilling = null) => ({
     type,
     timestamp: new Date(tsMs).toISOString(),
     data: {
@@ -2905,6 +2907,7 @@ test('Pro billing period: no calendar-month fallback, same period end never rese
       recurring_pre_tax_amount: 999,
       currency: 'USD',
       ...(nextBilling ? { next_billing_date: nextBilling } : {}),
+      ...(previousBilling ? { previous_billing_date: previousBilling } : {}),
       customer: { customer_id: 'cus_' + subId, email, name: 'Period User' },
     },
   });
@@ -2942,10 +2945,13 @@ test('Pro billing period: no calendar-month fallback, same period end never rese
     env,
     { now: () => nowMs }
   )).json();
-  const useUp = (email, used) => env.DB.prepare(
-    `UPDATE quota_usage SET used_count = ?2
-     WHERE subject_key = 'pro:' || (SELECT id FROM credit_codes WHERE email = ?1)`
-  ).bind(email, used).run();
+  // Replaces the subscriber's recorded conversions with `used`, made at `atMs`.
+  const useUp = async (email, used, atMs) => {
+    const id = (await env.DB.prepare('SELECT id FROM credit_codes WHERE email = ?1').bind(email).first()).id;
+    env.DB._db.prepare('DELETE FROM pro_usage WHERE credit_code_id = ?').run(id);
+    env.DB._db.prepare('INSERT INTO pro_usage (id, credit_code_id, used_at, count) VALUES (?, ?, ?, ?)')
+      .run('useup_' + email + atMs, id, new Date(atMs).toISOString(), used);
+  };
 
   const t0 = Date.parse('2026-11-29T12:00:00Z');
   const end1 = '2026-12-29T12:00:00Z';
@@ -2995,19 +3001,19 @@ test('Pro billing period: no calendar-month fallback, same period end never rese
   assert.equal(rLate.status, 402);
   assert.equal((await rLate.json()).code, 'PRO_PERIOD_UNCONFIRMED');
   assert.equal((await env.DB.prepare(
-    "SELECT used_count FROM quota_usage WHERE subject_key = 'pro:' || (SELECT id FROM credit_codes WHERE email = 'period-b@example.com')"
-  ).first()).used_count, 1);
+    "SELECT COALESCE(SUM(count), 0) AS used FROM pro_usage WHERE credit_code_id = (SELECT id FROM credit_codes WHERE email = 'period-b@example.com')"
+  ).first()).used, 1);
 
   // D. Order 1: renewal payment first, subscription.renewed late. The allowance is used up;
   //    the payment's service period opens the new period at once, and the late renewed event
   //    for that same period does not start the count again.
-  await useUp('period-b@example.com', 1000);
+  await useUp('period-b@example.com', 1000, t0);
   await hook(renewalPayment('sub_period_b', 'period-b@example.com', 'pay_period_b_2', late, end1, end2), late);
   assert.equal((await quota(codeB, late)).remaining, 1000);
   const afterPay = await convert(codeB, 10, late);
   assert.equal(afterPay.status, 200);
   assert.equal((await afterPay.json()).remaining, 990);
-  await hook(subEvent('sub_period_b', 'period-b@example.com', 'subscription.renewed', late + 5000, '2027-01-29T12:00:00.000Z'), late + 600000);
+  await hook(subEvent('sub_period_b', 'period-b@example.com', 'subscription.renewed', late + 5000, '2027-01-29T12:00:00.000Z', end1), late + 600000);
   assert.equal((await quota(codeB, late + 600000)).remaining, 990);
   // The same payment delivered again changes nothing.
   await hook(renewalPayment('sub_period_b', 'period-b@example.com', 'pay_period_b_2', late, end1, end2), late + 700000);
@@ -3017,9 +3023,9 @@ test('Pro billing period: no calendar-month fallback, same period end never rese
   await hook(subEvent('sub_period_e', 'period-e@example.com', 'subscription.active', t0, end1), t0);
   const codeE = await codeOf('period-e@example.com');
   assert.equal((await convert(codeE, 10, t0)).status, 200);
-  await useUp('period-e@example.com', 1000);
+  await useUp('period-e@example.com', 1000, t0);
   assert.equal((await convert(codeE, 1, tEnd1 - 1000)).status, 402);
-  await hook(subEvent('sub_period_e', 'period-e@example.com', 'subscription.renewed', tEnd1, end2), tEnd1);
+  await hook(subEvent('sub_period_e', 'period-e@example.com', 'subscription.renewed', tEnd1, end2, end1), tEnd1);
   assert.equal((await (await convert(codeE, 10, tEnd1 + 1000)).json()).remaining, 990);
   await hook(renewalPayment('sub_period_e', 'period-e@example.com', 'pay_period_e_2', tEnd1, end1, end2), tEnd1 + 300000);
   assert.equal((await quota(codeE, tEnd1 + 300000)).remaining, 990);
@@ -3084,7 +3090,7 @@ test('Pro billing period: no calendar-month fallback, same period end never rese
   assert.equal((await quota(codeG, tEnd1 + 3000)).remaining, 1000);
 });
 
-test('Pro reservation is tied to the subscription and its period: a refund or a period change landing before the count is taken is not spent against', async () => {
+test('Pro reservation is tied to the subscription: a refund landing before the count is taken is not spent against; a renewal or an extension landing first is served and counted in the current period', async () => {
   const env = makeEnv();
   const t0 = Date.parse('2026-11-29T12:00:00Z');
   const end1 = '2026-12-29T12:00:00Z';
@@ -3107,7 +3113,7 @@ test('Pro reservation is tied to the subscription and its period: a refund or a 
   const codeOf = async email => (await env.DB.prepare('SELECT code FROM credit_codes WHERE email = ?1').bind(email).first()).code;
   const usedOf = async email => {
     const row = await env.DB.prepare(
-      "SELECT COALESCE(SUM(used_count), 0) AS n FROM quota_usage WHERE subject_key = 'pro:' || (SELECT id FROM credit_codes WHERE email = ?1)"
+      "SELECT COALESCE(SUM(count), 0) AS n FROM pro_usage WHERE credit_code_id = (SELECT id FROM credit_codes WHERE email = ?1)"
     ).bind(email).first();
     return row.n;
   };
@@ -3115,12 +3121,12 @@ test('Pro reservation is tied to the subscription and its period: a refund or a 
   const ok = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
   const countingFetch = async (url, init) => { geminiCalls++; return ok(url, init); };
   const realPrepare = env.DB.prepare.bind(env.DB);
-  // Runs `between` to completion just before this request's reservation UPDATE executes.
+  // Runs `between` to completion just before this request's reservation statement executes.
   const convertWithEventBeforeReservation = async (code, nowMs, between) => {
     let done = false;
     env.DB.prepare = (sql) => {
       const stmt = realPrepare(sql);
-      if (done || !/^\s*UPDATE quota_usage\s+SET used_count = used_count \+/.test(sql)) return stmt;
+      if (done || !/^\s*INSERT INTO pro_usage/.test(sql)) return stmt;
       done = true;
       const run = stmt.run.bind(stmt);
       stmt.run = async () => {
@@ -3177,37 +3183,24 @@ test('Pro reservation is tied to the subscription and its period: a refund or a 
   )).json();
   assert.notEqual(afterRefund.tier, 'pro_monthly');
 
-  // 2. A renewal moves the period after the request read the old one: nothing is counted in
-  //    either period, and a retry is counted in the new period only.
+  // 2. A renewal lands after the request read the old period (2 left of it) and before its
+  //    count is taken: the request is served and counted in the period that is current when the
+  //    count is taken, the new one, not refused and not charged to the old one.
   assert.equal((await hook(subEvent('sub_race_period', 'race-period@example.com', 'subscription.active', t0, end1), t0)).status, 200);
   const periodCode = await codeOf('race-period@example.com');
+  const periodCcId = (await env.DB.prepare("SELECT id FROM credit_codes WHERE email = 'race-period@example.com'").first()).id;
+  env.DB._db.prepare('INSERT INTO pro_usage (id, credit_code_id, used_at, count) VALUES (?, ?, ?, ?)')
+    .run('race_old_period', periodCcId, new Date(t0).toISOString(), 999);
   const justBeforeEnd = Date.parse(end1) - 1000;
+  const callsBeforeSwitch = geminiCalls;
   const switched = await convertWithEventBeforeReservation(periodCode, justBeforeEnd, async () => {
     const res = await hook(subEvent('sub_race_period', 'race-period@example.com', 'subscription.renewed', justBeforeEnd, end2), justBeforeEnd);
     assert.equal(res.status, 200);
   });
-  assert.equal(switched.status, 409);
-  assert.equal((await switched.json()).code, 'PRO_SUBSCRIPTION_CHANGED');
-  assert.equal(geminiCalls, 0);
-  assert.equal(await usedOf('race-period@example.com'), 0);
-  const retry = await handleConvert(
-    new Request('https://photoanim.net/api/convert', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': periodCode },
-      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
-    }),
-    env,
-    { fetch: countingFetch, now: () => justBeforeEnd + 500 }
-  );
-  assert.equal(retry.status, 200);
-  assert.equal((await retry.json()).remaining, 999);
-  const rows = await env.DB.prepare(
-    "SELECT bucket, used_count FROM quota_usage WHERE subject_key = 'pro:' || (SELECT id FROM credit_codes WHERE email = 'race-period@example.com') ORDER BY bucket"
-  ).all();
-  assert.deepEqual(rows.results.map(r => [r.bucket, r.used_count]), [
-    ['period:initial', 0],
-    ['period:noid:2027-01-29T12:00:00.000Z', 1],
-  ]);
+  assert.equal(switched.status, 200);
+  assert.equal((await switched.json()).remaining, 998);
+  assert.equal(geminiCalls, callsBeforeSwitch + 2);
+  assert.equal(await usedOf('race-period@example.com'), 999 + 2);
 
   // 3. The same period is extended (its end moves 5 minutes later) after the request read it:
   //    it is still the same usage period, so the request is counted and served, not refused.
@@ -3224,7 +3217,7 @@ test('Pro reservation is tied to the subscription and its period: a refund or a 
   assert.equal(await usedOf('race-ext@example.com'), 2);
 });
 
-test('Pro usage period is separate from the access end: extensions keep the count, only a renewal starts a new one, and late or reordered signals never move a confirmed period back', async () => {
+test('Pro usage period is separate from the access end: extensions keep the count, only a renewal starts a new one at the start of its service period, usage is attributed by that time, and late or reordered signals never move a confirmed period back', async () => {
   const env = makeEnv();
   const okFetch = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
   const MIN = 60 * 1000;
@@ -3236,7 +3229,7 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   const end2 = Date.parse('2027-01-29T12:00:00Z');
   const end3 = Date.parse('2027-03-01T12:00:00Z');
 
-  const subEvent = (subId, type, tsMs, nextBillingMs, paymentId = null) => ({
+  const subEvent = (subId, type, tsMs, nextBillingMs, paymentId = null, previousBillingMs = null) => ({
     type,
     timestamp: iso(tsMs),
     data: {
@@ -3246,6 +3239,7 @@ test('Pro usage period is separate from the access end: extensions keep the coun
       recurring_pre_tax_amount: 999,
       currency: 'USD',
       next_billing_date: iso(nextBillingMs),
+      ...(previousBillingMs ? { previous_billing_date: iso(previousBillingMs) } : {}),
       payment_id: paymentId,
       customer: { customer_id: 'cus_' + subId, email: subId + '@example.com', name: 'Sep User' },
     },
@@ -3270,7 +3264,7 @@ test('Pro usage period is separate from the access end: extensions keep the coun
     return res.json();
   };
   const state = async subId => env.DB.prepare(
-    `SELECT c.code, c.subscription_expires_at AS expires, c.usage_period_key AS period, s.next_billing_date AS next
+    `SELECT c.code, c.subscription_expires_at AS expires, c.usage_period_start AS periodStart, c.id AS id, s.next_billing_date AS next
      FROM credit_codes c JOIN subscriptions s ON s.credit_code_id = c.id
      WHERE s.dodo_subscription_id = ?1`
   ).bind(subId).first();
@@ -3294,8 +3288,13 @@ test('Pro usage period is separate from the access end: extensions keep the coun
     const r = await convert(subId, 9, t0 + MIN);
     assert.equal(r.status, 200);
     assert.equal(await remaining(subId, t0 + 2 * MIN), 991);
-    assert.equal((await state(subId)).period, 'initial');
+    assert.equal((await state(subId)).periodStart, null);
   };
+  const periodStarts = async (subId, ms) => assert.equal(Date.parse((await state(subId)).periodStart), ms);
+  // Records `count` conversions made at `atMs`, as earlier requests would have.
+  const used = async (subId, count, atMs) => env.DB._db
+    .prepare('INSERT INTO pro_usage (id, credit_code_id, used_at, count) VALUES (?, ?, ?, ?)')
+    .run('seed_' + subId + '_' + atMs + '_' + count, (await state(subId)).id, iso(atMs), count);
   const sameTime = (a, b) => assert.equal(Date.parse(a), b);
 
   // 1. A short renewal (23h59m) of a period that has ended is a renewal: access is confirmed
@@ -3306,12 +3305,12 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   await hook(payment('sep_short_pay', 'pay_short_2', 'renewal', end1 + MIN, end1, shortEnd), end1 + MIN);
   assert.equal(await remaining('sep_short_pay', end1 + 2 * MIN), 1000);
   assert.equal((await (await convert('sep_short_pay', 10, end1 + 2 * MIN)).json()).remaining, 990);
-  await hook(subEvent('sep_short_pay', 'subscription.renewed', end1 + MIN, shortEnd, 'pay_short_2'), end1 + 3 * MIN);
+  await hook(subEvent('sep_short_pay', 'subscription.renewed', end1 + MIN, shortEnd, 'pay_short_2', end1), end1 + 3 * MIN);
   assert.equal(await remaining('sep_short_pay', end1 + 4 * MIN), 990);
-  assert.equal((await state('sep_short_pay')).period, 'pay:pay_short_2');
+  await periodStarts('sep_short_pay', end1);
 
   await start('sep_short_ren');
-  await hook(subEvent('sep_short_ren', 'subscription.renewed', end1 + MIN, shortEnd, 'pay_short_r2'), end1 + MIN);
+  await hook(subEvent('sep_short_ren', 'subscription.renewed', end1 + MIN, shortEnd, 'pay_short_r2', end1), end1 + MIN);
   assert.equal(await remaining('sep_short_ren', end1 + 2 * MIN), 1000);
   await hook(payment('sep_short_ren', 'pay_short_r2', 'renewal', end1 + MIN, end1, shortEnd), end1 + 3 * MIN);
   assert.equal(await remaining('sep_short_ren', end1 + 4 * MIN), 1000);
@@ -3319,6 +3318,31 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   assert.equal((await convert('sep_short_ren', 4, end1 + 5 * MIN)).status, 200);
   await hook(payment('sep_short_ren', 'pay_short_r3', 'renewal', shortEnd, shortEnd, shortEnd + DAY - MIN), shortEnd);
   assert.equal(await remaining('sep_short_ren', shortEnd + MIN), 1000);
+  // The first short renewal is used up. The second one, 23h59m later, is first seen as a
+  // subscription.renewed that names no payment, then as its payment with a different id: it is
+  // a renewal of its own (a later period start), not a restatement of the first one.
+  await start('sep_short_noid');
+  await hook(payment('sep_short_noid', 'pay_a1', 'renewal', end1, end1, shortEnd), end1);
+  await used('sep_short_noid', 1000, end1 + MIN);
+  assert.equal((await convert('sep_short_noid', 1, end1 + 2 * MIN)).status, 402);
+  const shortEnd2 = shortEnd + DAY - MIN;
+  await hook(subEvent('sep_short_noid', 'subscription.renewed', shortEnd, shortEnd2, null, shortEnd), shortEnd);
+  assert.equal(await remaining('sep_short_noid', shortEnd + MIN), 1000);
+  await hook(payment('sep_short_noid', 'pay_a2', 'renewal', shortEnd, shortEnd, shortEnd2), shortEnd + MIN);
+  assert.equal(await remaining('sep_short_noid', shortEnd + 2 * MIN), 1000);
+  const afterSecond = await convert('sep_short_noid', 1, shortEnd + 3 * MIN);
+  assert.equal(afterSecond.status, 200);
+  assert.equal((await afterSecond.json()).remaining, 999);
+  await periodStarts('sep_short_noid', shortEnd);
+  // The same when the first short renewal was itself opened by an event that named no payment.
+  await start('sep_short_noid2');
+  await hook(subEvent('sep_short_noid2', 'subscription.renewed', end1, shortEnd, null, end1), end1);
+  await hook(payment('sep_short_noid2', 'pay_b1', 'renewal', end1, end1, shortEnd), end1 + MIN);
+  await used('sep_short_noid2', 1000, end1 + 2 * MIN);
+  await hook(payment('sep_short_noid2', 'pay_b2', 'renewal', shortEnd, shortEnd, shortEnd2), shortEnd);
+  assert.equal(await remaining('sep_short_noid2', shortEnd + MIN), 1000);
+  await hook(subEvent('sep_short_noid2', 'subscription.renewed', shortEnd, shortEnd2, null, shortEnd), shortEnd + 2 * MIN);
+  assert.equal(await remaining('sep_short_noid2', shortEnd + 3 * MIN), 1000);
 
   // 2. The end of the current period is moved 5 minutes later: no new count, and the leftover
   //    of the same period can be used during the extension.
@@ -3329,7 +3353,7 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   assert.equal(inExtension.status, 200);
   assert.equal((await inExtension.json()).remaining, 990);
   assert.equal((await convert('sep_ext_5m', 1, end1 + 6 * MIN)).status, 402);
-  assert.equal((await state('sep_ext_5m')).period, 'initial');
+  assert.equal((await state('sep_ext_5m')).periodStart, null);
 
   // 3. The end is moved 3 days later with no new payment: access follows, the count does not
   //    start again.
@@ -3337,7 +3361,7 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   await hook(subEvent('sep_ext_3d', 'subscription.active', t0 + HOUR, end1 + 3 * DAY), t0 + HOUR);
   assert.equal(await remaining('sep_ext_3d', end1 + DAY), 991);
   assert.equal((await (await convert('sep_ext_3d', 1, end1 + 2 * DAY)).json()).remaining, 990);
-  assert.equal((await state('sep_ext_3d')).period, 'initial');
+  assert.equal((await state('sep_ext_3d')).periodStart, null);
 
   // 4. Payments that are not renewals never start a new count: a prorated plan change that
   //    moves the end 2 days later, a first charge, and a payment with no charge type. Each still
@@ -3349,7 +3373,7 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   await hook(payment('sep_plan', 'pay_plan_new', 'new', t0 + 2 * HOUR, t0, end1 + 4 * DAY), t0 + 2 * HOUR);
   await hook(payment('sep_plan', 'pay_plan_untyped', null, t0 + 3 * HOUR, t0, end1 + 6 * DAY), t0 + 3 * HOUR);
   assert.equal(await remaining('sep_plan', end1 + 5 * DAY), 991);
-  assert.equal((await state('sep_plan')).period, 'initial');
+  assert.equal((await state('sep_plan')).periodStart, null);
   sameTime((await state('sep_plan')).expires, end1 + 6 * DAY);
   sameTime((await state('sep_plan')).next, end1 + 6 * DAY);
 
@@ -3362,18 +3386,18 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   let st = await state('sep_late_active');
   sameTime(st.expires, end2);
   sameTime(st.next, end2);
-  assert.equal(st.period, 'pay:pay_late_2');
+  assert.equal(Date.parse(st.periodStart), end1);
   const afterLate = await convert('sep_late_active', 1, end1 + 2 * MIN);
   assert.equal(afterLate.status, 200);
   assert.equal((await afterLate.json()).remaining, 999);
 
   // 6. The same, with a subscription.renewed that carries the old end plus 5 seconds: both
   //    tables keep January and agree with each other, and the count is not started again.
-  await hook(subEvent('sep_late_active', 'subscription.renewed', end1 + 2 * MIN, end1 + 5000, 'pay_late_2'), end1 + 3 * MIN);
+  await hook(subEvent('sep_late_active', 'subscription.renewed', end1 + 2 * MIN, end1 + 5000, 'pay_late_2', end1), end1 + 3 * MIN);
   st = await state('sep_late_active');
   sameTime(st.expires, end2);
   assert.equal(st.next, st.expires);
-  assert.equal(st.period, 'pay:pay_late_2');
+  assert.equal(Date.parse(st.periodStart), end1);
   assert.equal(await remaining('sep_late_active', end1 + 4 * MIN), 999);
 
   // 7. Two renewal payments, the later period delivered first: the later one is kept in both
@@ -3385,7 +3409,7 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   st = await state('sep_two_rev');
   sameTime(st.expires, end3);
   sameTime(st.next, end3);
-  assert.equal(st.period, 'pay:pay_rev_3');
+  assert.equal(Date.parse(st.periodStart), end2);
   assert.equal(await remaining('sep_two_rev', end2 + 3 * MIN), 995);
 
   await start('sep_two_fwd');
@@ -3395,16 +3419,21 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   st = await state('sep_two_fwd');
   sameTime(st.expires, end3);
   sameTime(st.next, end3);
-  assert.equal(st.period, 'pay:pay_fwd_3');
+  assert.equal(Date.parse(st.periodStart), end2);
   assert.equal(await remaining('sep_two_fwd', end2 + MIN), 1000);
 
   // 8. subscription.renewed without a payment id still starts a new count once, and the
   //    payment for that same renewal arriving later does not start it again.
   await start('sep_noid');
-  await hook(subEvent('sep_noid', 'subscription.renewed', end1, end2, null), end1);
+  await hook(subEvent('sep_noid', 'subscription.renewed', end1, end2, null, end1), end1);
   assert.equal((await (await convert('sep_noid', 3, end1 + MIN)).json()).remaining, 997);
   await hook(payment('sep_noid', 'pay_noid_2', 'renewal', end1, end1, end2 + 2000), end1 + 2 * MIN);
   assert.equal(await remaining('sep_noid', end1 + 3 * MIN), 997);
+  // A subscription.renewed that reports no period start: the time of the event stands in.
+  await start('sep_nostart');
+  await hook(subEvent('sep_nostart', 'subscription.renewed', end1 + MIN, end2, 'pay_nostart_2'), end1 + MIN);
+  assert.equal(await remaining('sep_nostart', end1 + 2 * MIN), 1000);
+  await periodStarts('sep_nostart', end1 + MIN);
 
   // 9. A payment with no charge type confirms the next period's end first (access only, same
   //    count). The subscription.renewed for that renewal still starts the new count, even
@@ -3412,21 +3441,21 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   await start('sep_untyped_first');
   await hook(payment('sep_untyped_first', 'pay_untyped_2', null, end1 - MIN, end1, end2), end1 - MIN);
   assert.equal(await remaining('sep_untyped_first', end1 + MIN), 991);
-  assert.equal((await state('sep_untyped_first')).period, 'initial');
-  await hook(subEvent('sep_untyped_first', 'subscription.renewed', end1, end2, 'pay_untyped_2'), end1 + 2 * MIN);
+  assert.equal((await state('sep_untyped_first')).periodStart, null);
+  await hook(subEvent('sep_untyped_first', 'subscription.renewed', end1, end2, 'pay_untyped_2', end1), end1 + 2 * MIN);
   assert.equal(await remaining('sep_untyped_first', end1 + 3 * MIN), 1000);
-  assert.equal((await state('sep_untyped_first')).period, 'pay:pay_untyped_2');
+  await periodStarts('sep_untyped_first', end1);
   // The same after a prorated plan change moved the access end: the next real renewal resets.
   await hook(payment('sep_plan', 'pay_plan_renewal', 'renewal', end1 + 6 * DAY, end1 + 6 * DAY, end2 + 6 * DAY), end1 + 6 * DAY);
   assert.equal(await remaining('sep_plan', end1 + 6 * DAY + MIN), 1000);
 
-  // 10. A subscriber row from before the usage period columns existed (both NULL) with a valid
+  // 10. A subscriber row from before the usage period column existed (NULL) with a valid
   //     access end keeps working in its first period, also when cancelled, and its next renewal
   //     starts a new count.
   for (const subId of ['sep_legacy_active', 'sep_legacy_cancelled']) {
     await start(subId);
     await env.DB.prepare(
-      `UPDATE credit_codes SET usage_period_key = NULL, usage_period_end = NULL
+      `UPDATE credit_codes SET usage_period_start = NULL
        WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1)`
     ).bind(subId).run();
   }
@@ -3443,10 +3472,70 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   }
   await hook(payment('sep_legacy_active', 'pay_legacy_2', 'renewal', end1, end1, end2), end1 + MIN);
   assert.equal(await remaining('sep_legacy_active', end1 + 2 * MIN), 1000);
-  assert.equal((await state('sep_legacy_active')).period, 'pay:pay_legacy_2');
+  await periodStarts('sep_legacy_active', end1);
+
+  // 11. The gap between the start of a new service period and its confirmation as a renewal.
+  //     The old period has 2 left. A payment with no charge type has extended access past the
+  //     old end, so requests are served, but only against what is confirmed: the old leftover.
+  const gap = async subId => {
+    await start(subId);
+    await used(subId, 989, t0 + 2 * MIN);
+    await hook(payment(subId, 'pay_' + subId + '_untyped', null, end1 - MIN, end1, end2), end1 - MIN);
+    assert.equal(await remaining(subId, end1 + MIN), 2);
+    const three = await convert(subId, 3, end1 + MIN);
+    assert.equal(three.status, 402);
+    assert.equal((await three.json()).code, 'PRO_MONTHLY_LIMIT_REACHED');
+    const two = await convert(subId, 2, end1 + 2 * MIN);
+    assert.equal(two.status, 200);
+    assert.equal((await two.json()).remaining, 0);
+    assert.equal((await convert(subId, 1, end1 + 3 * MIN)).status, 402);
+  };
+  // Confirmed as a renewal whose service period began at end1: the 2 conversions made after
+  // end1 belong to the new period, so 998 are left, not 1,000. Either signal, either order.
+  await gap('sep_gap_pay');
+  await hook(payment('sep_gap_pay', 'pay_gap_2', 'renewal', end1 + 4 * MIN, end1, end2), end1 + 4 * MIN);
+  assert.equal(await remaining('sep_gap_pay', end1 + 5 * MIN), 998);
+  await hook(subEvent('sep_gap_pay', 'subscription.renewed', end1 + 4 * MIN, end2, 'pay_gap_2', end1), end1 + 6 * MIN);
+  assert.equal(await remaining('sep_gap_pay', end1 + 7 * MIN), 998);
+  await gap('sep_gap_ren');
+  await hook(subEvent('sep_gap_ren', 'subscription.renewed', end1 + 4 * MIN, end2, null, end1), end1 + 4 * MIN);
+  assert.equal(await remaining('sep_gap_ren', end1 + 5 * MIN), 998);
+  const afterGap = await convert('sep_gap_ren', 8, end1 + 6 * MIN);
+  assert.equal(afterGap.status, 200);
+  assert.equal((await afterGap.json()).remaining, 990);
+  // Confirmed as a prorated plan change instead: the usage stays in the old period, no new count.
+  await gap('sep_gap_plan');
+  await hook(payment('sep_gap_plan', 'pay_gap_plan', 'plan_change', end1 + 4 * MIN, end1 + 4 * MIN, end2 + 2 * DAY, '0.1'), end1 + 4 * MIN);
+  assert.equal(await remaining('sep_gap_plan', end1 + 5 * MIN), 0);
+  assert.equal((await state('sep_gap_plan')).periodStart, null);
+  // Never confirmed: no new allowance appears, however long the extended access lasts.
+  await gap('sep_gap_never');
+  assert.equal(await remaining('sep_gap_never', end2 - MIN), 0);
+  assert.equal((await convert('sep_gap_never', 1, end2 - MIN)).status, 402);
+  // Refunded during the gap: a renewal confirmation delivered afterwards does not restore access.
+  await gap('sep_gap_refund');
+  await hook(payment('sep_gap_refund', 'pay_gap_refund_2', 'renewal', end1 + 4 * MIN, end1, end2), end1 + 4 * MIN);
+  const refundRes = await sendSignedWebhook(env, {
+    type: 'refund.succeeded',
+    timestamp: iso(end1 + 5 * MIN),
+    data: { refund_id: 'ref_gap_1', payment_id: 'pay_gap_refund_2', amount: 999, currency: 'USD', is_partial: false },
+  }, {
+    webhookId: 'msg_sep_refund',
+    nowMs: end1 + 5 * MIN,
+    fetch: async () => new Response(JSON.stringify({ subscription_id: 'sep_gap_refund', status: 'cancelled' }), { status: 200 }),
+  });
+  assert.equal(refundRes.status, 200);
+  const refundedCode = (await state('sep_gap_refund')).code;
+  await hook(subEvent('sep_gap_refund', 'subscription.renewed', end1 + 6 * MIN, end2, 'pay_gap_refund_2', end1), end1 + 6 * MIN);
+  await hook(payment('sep_gap_refund', 'pay_gap_refund_3', 'renewal', end1 + 7 * MIN, end1, end2), end1 + 7 * MIN);
+  const quotaAfterRefund = await (await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers: { 'X-Credit-Code': refundedCode } }), env, { now: () => end1 + 8 * MIN }
+  )).json();
+  assert.notEqual(quotaAfterRefund.tier, 'pro_monthly');
+  assert.notEqual((await convert('sep_gap_refund', 1, end1 + 8 * MIN)).status, 200);
 });
 
-test('client disconnect during analysis: reservation is settled inside ctx.waitUntil and refunded for guest, free, credits and Pro', async () => {
+test('client disconnect during analysis: reservation is settled inside ctx.waitUntil and given back for guest, free, credits and Pro; a failed give-back is logged and answered with normal JSON', async () => {
   const env = makeEnv();
   const nowMs = Date.parse('2026-11-29T12:00:00Z');
   const deps = { now: () => nowMs };
@@ -3524,7 +3613,7 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
   ];
 
   const realPrepare = env.DB.prepare.bind(env.DB);
-  const RESERVE_RE = /^\s*UPDATE (quota_usage\s+SET used_count = used_count \+|credit_codes\s+SET credits_balance = credits_balance - )/;
+  const RESERVE_RE = /^\s*(UPDATE quota_usage\s+SET used_count = used_count \+|UPDATE credit_codes\s+SET credits_balance = credits_balance - |INSERT INTO pro_usage)/;
 
   for (const c of cases) {
     assert.equal(await quotaOf(c.headers), c.before, c.name + ' starts full');
@@ -3674,7 +3763,7 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
       let aborted = false;
       env.DB.prepare = (sql) => {
         if (RESERVE_RE.test(sql)) reserved = true;
-        else if (reserved && !aborted && /^\s*SELECT used_count FROM quota_usage/.test(sql)) { aborted = true; controller.abort(); }
+        else if (reserved && !aborted && /^\s*SELECT COALESCE\(SUM\(p\.count\), 0\) AS used/.test(sql)) { aborted = true; controller.abort(); }
         return realPrepare(sql);
       };
       const res = await convertWith({ 'X-Credit-Code': proCode }, 2, { controller, fetchFn: countingFetch });
@@ -3730,6 +3819,82 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
       assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 197);
       assert.equal(await historyCount(), 2);
     }
+
+    // The write that gives the reservation back fails once. Neither the request nor the promise
+    // held by ctx.waitUntil rejects: the failure is logged with a fixed code and the answer is
+    // normal JSON that does not claim the credits came back. Nothing is retried here, so the
+    // reservation stays charged (reconciled from the log).
+    const ROLLBACK_SECRET = 'd1-internal rollback-leak@example.com';
+    const failRollbackOnce = () => onPrepare(/^\s*UPDATE credit_codes\s+SET credits_balance = credits_balance \+/, (sql) => {
+      const stmt = realPrepare(sql);
+      const bind = stmt.bind.bind(stmt);
+      stmt.bind = (...args) => { bind(...args); stmt.run = async () => { throw new Error(ROLLBACK_SECRET); }; return stmt; };
+      return stmt;
+    });
+    const logged = [];
+    const realConsoleError = console.error;
+    console.error = (...args) => { logged.push(JSON.stringify(args)); };
+    try {
+      // Disconnect during the Gemini call.
+      {
+        const controller = new AbortController();
+        const waited = [];
+        const fired = failRollbackOnce();
+        const res = await convertWith({ 'X-Credit-Code': creditsCode }, 1, {
+          controller,
+          waited,
+          fetchFn: async () => { controller.abort(); throw new DOMException('aborted', 'AbortError'); },
+        });
+        env.DB.prepare = realPrepare;
+        assert.equal(fired(), true);
+        assert.equal(res.status, 499);
+        const body = await res.json();
+        assert.equal(body.code, 'CLIENT_DISCONNECTED');
+        assert.equal(body.quotaReturned, false);
+        assert.doesNotMatch(body.error, /not charged/);
+        assert.deepEqual(await waited[0], { ok: false, aborted: true, returned: false });
+        assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 196);
+      }
+      // Still connected, Gemini fails: same handling, 502.
+      {
+        const controller = new AbortController();
+        const fired = failRollbackOnce();
+        const res = await convertWith({ 'X-Credit-Code': creditsCode }, 1, {
+          controller,
+          fetchFn: async () => new Response('boom', { status: 500 }),
+        });
+        env.DB.prepare = realPrepare;
+        assert.equal(fired(), true);
+        assert.equal(res.status, 502);
+        const body = await res.json();
+        assert.equal(body.code, 'UPSTREAM_ERROR');
+        assert.equal(body.quotaReturned, false);
+        assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 195);
+      }
+      // And when the write works, the answers say so.
+      {
+        const controller = new AbortController();
+        const res = await convertWith({ 'X-Credit-Code': creditsCode }, 1, {
+          controller,
+          fetchFn: async () => new Response('boom', { status: 500 }),
+        });
+        assert.equal(res.status, 502);
+        const body = await res.json();
+        assert.equal(body.quotaReturned, true);
+        assert.match(body.error, /not charged/);
+        assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 195);
+      }
+    } finally {
+      console.error = realConsoleError;
+    }
+    const rollbackLogs = logged.filter(l => l.includes('Quota rollback failed'));
+    assert.equal(rollbackLogs.length, 2);
+    for (const l of rollbackLogs) {
+      assert.match(l, /QUOTA_ROLLBACK_FAILED/);
+      assert.match(l, /"tier":"credits"/);
+      assert.match(l, /"count":1/);
+    }
+    for (const l of logged) assert.doesNotMatch(l, /rollback-leak@example\.com|d1-internal/);
   } finally {
     env.DB.prepare = realPrepare;
   }
