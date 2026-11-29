@@ -1,0 +1,27 @@
+# PhotoAnim API Worker. Serves /api/* on photoanim.net; static pages stay on Cloudflare Pages.
+# DNS note: never touch MX/SPF records on photoanim.net (Tencent Exmail is active).
+name = "photoanim-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+routes = [
+  { pattern = "photoanim.net/api/*", zone_name = "photoanim.net" },
+]
+
+[vars]
+DODO_ENVIRONMENT = "test"             # Locked to Test Mode in this build.
+SITE_ORIGIN = "https://photoanim.net"
+GEMINI_MODEL = "gemini-2.5-flash"     # Vision model
+# Dodo Payments Test Mode product IDs (pdt_xxx). Created in Dodo dashboard; not secret.
+DODO_PRODUCT_ID_CREDITS_200 = ""      # $4.99 USD one-time (200 credits)
+DODO_PRODUCT_ID_PRO_MONTHLY = ""      # $9.99 USD / month subscription
+
+[[d1_databases]]
+binding = "DB"
+database_name = "photoanim"
+database_id = ""                      # from `wrangler d1 create photoanim`
+
+# Secrets (set with `wrangler secret put`, NEVER committed to git):
+#   GEMINI_API_KEY               Dedicated Google AI Studio key for photoanim.net
+#   DODO_PAYMENTS_API_KEY        Dodo Payments Test Mode API key
+#   DODO_PAYMENTS_WEBHOOK_KEY    Dodo Payments Test Mode webhook signing secret (whsec_...)

@@ -1,0 +1,133 @@
+-- D1 schema for photoanim-api Worker. Apply with:
+--   wrangler d1 execute photoanim --file=schema.sql
+--
+-- Privacy guarantee: uploaded images are processed strictly in memory and NEVER
+-- stored in D1 or any other persistent storage. prompt_history stores only text.
+
+CREATE TABLE IF NOT EXISTS credit_codes (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,           -- e.g. PA-XXXX-XXXX-XXXX
+  code_hash TEXT NOT NULL UNIQUE,      -- sha256(normalized code)
+  email TEXT NOT NULL,                 -- lowercased owner email
+  mode TEXT NOT NULL,                  -- 'test' or 'live'
+  credits_balance INTEGER NOT NULL DEFAULT 0,
+  credits_total_granted INTEGER NOT NULL DEFAULT 0,
+  credits_debt INTEGER NOT NULL DEFAULT 0, -- unapplied refund revocations owed from in-flight reservations
+  subscription_id TEXT,                -- latest Dodo subscription_id if subscribed
+  subscription_status TEXT,            -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded' | NULL
+  subscription_expires_at TEXT,        -- ISO timestamp (next_billing_date / period end)
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS credit_codes_email_mode ON credit_codes (email, mode);
+CREATE UNIQUE INDEX IF NOT EXISTS credit_codes_sub_id_unique ON credit_codes (subscription_id) WHERE subscription_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS orders (
+  id TEXT PRIMARY KEY,                 -- our reference (pa_ord_...), passed in Dodo metadata.order_id
+  email TEXT NOT NULL,                 -- email entered at checkout (lowercased)
+  token_hash TEXT NOT NULL,            -- sha256(browser order token) for /api/order-status polling
+  plan TEXT NOT NULL,                  -- 'credits_200' ($4.99) | 'pro_monthly' ($9.99/mo)
+  product_id TEXT NOT NULL,            -- Dodo product_id used for checkout
+  amount_cents INTEGER NOT NULL,       -- expected pre-tax price in cents (499 or 999)
+  currency TEXT NOT NULL,              -- 'USD'
+  mode TEXT NOT NULL,                  -- 'test' or 'live'
+  status TEXT NOT NULL,                -- 'pending' | 'paid' | 'partially_refunded' | 'refunded'
+  dodo_session_id TEXT,
+  dodo_payment_id TEXT,
+  dodo_subscription_id TEXT,
+  buyer_email TEXT,                    -- email reported by Dodo webhook
+  paid_amount_cents INTEGER,           -- total_amount reported by Dodo in paid_currency (may include MoR tax)
+  paid_currency TEXT,                  -- billing currency reported by Dodo
+  settlement_amount_cents INTEGER,     -- settlement_amount reported by Dodo in settlement_currency
+  settlement_currency TEXT,            -- settlement currency reported by Dodo (e.g. 'USD')
+  amount_check TEXT,                   -- 'ok' | 'mismatch' | 'unknown'
+  credit_code_id TEXT,                 -- FK -> credit_codes.id once fulfilled
+  credits_granted INTEGER NOT NULL DEFAULT 0,
+  credits_revoked INTEGER NOT NULL DEFAULT 0,
+  refunded_amount_cents INTEGER NOT NULL DEFAULT 0,
+  refunded_currency TEXT,
+  created_at TEXT NOT NULL,
+  paid_at TEXT,
+  refunded_at TEXT
+);
+CREATE INDEX IF NOT EXISTS orders_email_mode ON orders (email, mode);
+CREATE INDEX IF NOT EXISTS orders_dodo_session ON orders (dodo_session_id);
+CREATE INDEX IF NOT EXISTS orders_dodo_payment ON orders (dodo_payment_id);
+CREATE INDEX IF NOT EXISTS orders_dodo_sub ON orders (dodo_subscription_id);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+  dodo_subscription_id TEXT PRIMARY KEY,
+  credit_code_id TEXT,                 -- nullable when a termination event arrives before subscription.active
+  email TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  mode TEXT NOT NULL,                  -- 'test'
+  status TEXT NOT NULL,                -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded'
+  amount_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL,
+  next_billing_date TEXT,
+  cancelled_at TEXT,
+  last_event_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS subscriptions_email_mode ON subscriptions (email, mode);
+
+CREATE TABLE IF NOT EXISTS free_passes (
+  token_hash TEXT PRIMARY KEY,         -- sha256(free client token)
+  email TEXT NOT NULL,                 -- lowercased email registered for 5/day free quota
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS free_passes_email ON free_passes (email);
+
+CREATE TABLE IF NOT EXISTS quota_usage (
+  subject_key TEXT NOT NULL,           -- 'guest:<hash>' or 'free:<email_hash>'
+  bucket TEXT NOT NULL,                -- 'lifetime' for guest, 'YYYY-MM-DD' (UTC) for free daily
+  used_count INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (subject_key, bucket)
+);
+
+CREATE TABLE IF NOT EXISTS prompt_history (
+  id TEXT PRIMARY KEY,
+  credit_code_id TEXT NOT NULL,
+  formats_json TEXT NOT NULL,          -- JSON array of formats generated
+  prompts_json TEXT NOT NULL,          -- JSON array of generated prompt objects (text only, NO images)
+  image_count INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS prompt_history_code_created ON prompt_history (credit_code_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS webhook_events (
+  webhook_id TEXT PRIMARY KEY,         -- Standard Webhooks `webhook-id` header for idempotency
+  event_type TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  order_ref TEXT,
+  payload TEXT NOT NULL,
+  received_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS processed_refunds (
+  refund_id TEXT PRIMARY KEY,          -- Dodo refund_id (deduplicates across distinct webhook_id deliveries)
+  order_id TEXT,
+  payment_id TEXT,
+  amount_cents INTEGER,
+  currency TEXT,
+  is_partial INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS subscription_payments (
+  dodo_payment_id TEXT PRIMARY KEY,    -- Dodo payment_id for initial + renewal subscription charges
+  dodo_subscription_id TEXT NOT NULL,
+  order_id TEXT,
+  amount_cents INTEGER,
+  currency TEXT,
+  settlement_amount_cents INTEGER,     -- Dodo Adaptive Currency settlement amount (optional)
+  settlement_currency TEXT,            -- Dodo Adaptive Currency settlement currency (optional)
+  status TEXT NOT NULL DEFAULT 'paid', -- 'paid' | 'partially_refunded' | 'refunded'
+  refunded_amount_cents INTEGER NOT NULL DEFAULT 0,
+  refunded_currency TEXT,
+  created_at TEXT NOT NULL,
+  refunded_at TEXT
+);
+CREATE INDEX IF NOT EXISTS sub_payments_sub_idx ON subscription_payments (dodo_subscription_id);
