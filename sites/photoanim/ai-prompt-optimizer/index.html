@@ -19,26 +19,42 @@
   "mainEntity": [
     {
       "@type": "Question",
-      "name": "What does the AI Prompt Optimizer change in my draft prompt?",
+      "name": "Why isn't my AI-generated image accurate, and how does an AI prompt optimizer help?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "It strips conversational filler (such as 'please generate a picture of') and repetitive quality buzzwords, adds missing lighting, camera, or mood cues you select, and reformats the result for General, Midjourney, Flux, or Nano Banana syntax."
+        "text": "Draft prompts often bury the main subject under conversational requests (\"please create an image of...\") and conflicting buzzwords. This AI prompt optimizer strips filler and legacy tags first, then rebuilds the prompt in clean syntax for your chosen model."
       }
     },
     {
       "@type": "Question",
-      "name": "Does the AI Prompt Optimizer cost credits?",
+      "name": "Why does the AI prompt optimizer remove words like \"8k\", \"masterpiece\", and \"trending on artstation\"?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. The prompt optimizer runs locally in your browser at no cost. Credits are only used for vision-based photo-to-prompt conversions on the homepage."
+        "text": "Modern models such as Midjourney v6+, Flux, and Nano Banana already default to high resolution. Legacy quality tags often bias outputs toward generic CGI shine rather than natural photography or intentional illustration."
       }
     },
     {
       "@type": "Question",
-      "name": "Does PhotoAnim generate images from optimized prompts?",
+      "name": "How do prompts differ between Midjourney, Flux, and Nano Banana in the AI prompt optimizer?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. PhotoAnim does not generate images, videos or audio. Copy your optimized text prompt and paste it into Midjourney, Flux, Nano Banana, or any compatible AI image tool."
+        "text": "Selecting Midjourney adds clean --ar, --stylize, and --no flags without duplicating existing parameters; Flux rewrites the prompt into natural photographic prose; and Nano Banana structures the scene, camera, lighting, and exclusions clearly."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I send prompts from uploaded photos straight into the AI prompt optimizer?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. After generating a prompt on our Image to Prompt Generator, click \"Optimize prompt\" under the output box to carry the text privately into this AI prompt optimizer via browser session storage (never in the URL)."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does this AI prompt optimizer store my prompts or generate images?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. The AI prompt optimizer runs completely in your browser—nothing you paste is sent to a server. PhotoAnim does not generate images, videos or audio."
       }
     }
   ]
@@ -50,7 +66,7 @@
   <div class="header-in">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">P</span>PhotoAnim</a>
     <nav class="main-nav" aria-label="Primary navigation">
-      <a href="/">Image to Prompt</a>
+      <a href="/">Image to Prompt Generator</a>
       <a href="/image-prompt-generator/">Prompt Builder</a>
       <a href="/ai-prompt-optimizer/" aria-current="page">Prompt Optimizer</a>
       <a href="/pricing/">Pricing</a>

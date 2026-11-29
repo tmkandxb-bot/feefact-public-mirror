@@ -35,42 +35,58 @@
   "mainEntity": [
     {
       "@type": "Question",
-      "name": "What does PhotoAnim's image to prompt generator do?",
+      "name": "Is this image to prompt generator free? Is it unlimited?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "PhotoAnim analyzes an uploaded photo with a vision model and outputs a structured text prompt describing its subject, lighting, camera framing, color palette, and style. You can output General, Midjourney, Flux, and Nano Banana formats. PhotoAnim does not generate images, videos or audio."
+        "text": "You can test the image to prompt generator with 1 free guest try and 5 free General conversions per day—no signup or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro via Dodo Payments."
       }
     },
     {
       "@type": "Question",
-      "name": "Are my uploaded images stored on a server?",
+      "name": "Can I generate images, videos, or audio with PhotoAnim?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. Uploaded images are processed in memory only for vision analysis and are never written to disk or retained after your prompt is returned."
+        "text": "No. PhotoAnim does not generate images, videos or audio. It is a dedicated image to prompt generator and prompt optimization tool: you upload a reference photo, and PhotoAnim outputs text prompts for your own AI image tools."
       }
     },
     {
       "@type": "Question",
-      "name": "How many free conversions do I get?",
+      "name": "Does the image to prompt generator support batch conversion?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Guests get 1 free try without signing up, and free daily users get 5 single-image conversions per day in General format. Paid plans ($4.99 for 200 credits one-time or $9.99/month Pro) unlock all four formats, batch upload up to 10 images at once, and saved prompt history."
+        "text": "Yes. Single-image conversion is available on the free tier, and Batch mode lets you upload up to 10 images in one pass on the $4.99 Credit Pack or $9.99/month Pro plan."
       }
     },
     {
       "@type": "Question",
-      "name": "How do credit codes work across devices?",
+      "name": "Can AI recreate the same image from an extracted prompt?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "After you purchase the $4.99 / 200 credits pack or $9.99/month Pro subscription via Dodo Payments, you receive a personal credit code on the confirmation page. Paste that credit code into the Restore Credit Code box on any browser or device to sync your remaining balance and paid features."
+        "text": "No generative model creates an identical pixel copy from text alone, because image generators sample probabilistically. A detailed prompt from an image to prompt generator captures the subject, lighting, camera angle, and palette so your model produces a closely matched visual style."
       }
     },
     {
       "@type": "Question",
-      "name": "Which prompt formats are supported?",
+      "name": "How do prompts differ between Midjourney, Flux, Nano Banana, and General?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "PhotoAnim outputs four tailored formats: General (clean descriptive prompt for any model), Midjourney (concise visual clauses with parameters such as --ar and --stylize), Flux (natural-language photographic phrasing with lighting and lens cues), and Nano Banana (structured scene-first prompts tuned for Google's Nano Banana / Gemini image workflow)."
+        "text": "Midjourney favors concise comma-separated visual phrases with flags like --ar and --stylize; Flux responds best to natural-language photographic prose; Nano Banana prefers structured scene, camera, lighting, and palette cues; and General provides model-agnostic plain English."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can ChatGPT turn an image into a prompt, or why use a dedicated image to prompt generator?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "General chat models can describe photos, but they often add conversational filler and require manual reformatting for each generator. PhotoAnim's image to prompt generator returns clean, model-native syntax across all four formats in one step, processes files strictly in memory, and supports 10-image batches."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What happens to my uploaded images, and which formats are supported?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "PhotoAnim accepts JPG, PNG, and WebP files up to 2 MB per image. Every uploaded photo is processed strictly in memory and discarded immediately after your text prompt is returned—never saved to disk. Paid purchases issue a portable credit code you can restore on any device. See our Privacy Policy."
       }
     }
   ]
@@ -82,7 +98,7 @@
   <div class="header-in">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">P</span>PhotoAnim</a>
     <nav class="main-nav" aria-label="Primary navigation">
-      <a href="/" aria-current="page">Image to Prompt</a>
+      <a href="/" aria-current="page">Image to Prompt Generator</a>
       <a href="/image-prompt-generator/">Prompt Builder</a>
       <a href="/ai-prompt-optimizer/">Prompt Optimizer</a>
       <a href="/pricing/">Pricing</a>
@@ -147,7 +163,7 @@
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             </div>
             <div class="dropzone-title" id="dropzone-title">Drop an image, click to browse, or paste (Ctrl+V)</div>
-            <p class="dropzone-sub" id="dropzone-sub">JPG, PNG, or WebP · Max 5 MB per image · Processed in memory only</p>
+            <p class="dropzone-sub" id="dropzone-sub">JPG, PNG, or WebP · Max 2 MB per image · Processed in memory only</p>
           </div>
 
           <div id="preview-container"></div>
@@ -193,7 +209,7 @@
             <p id="paywall-copy">Guest gets 1 free try; Free tier includes 5 General conversions/day. Upgrade via Dodo Payments for Midjourney, Flux, Nano Banana, batch upload (up to 10 photos), and saved history.</p>
             <div class="paywall-plans">
               <div class="paywall-plan featured">
-                <div class="pill pill-accent" style="margin-bottom:6px">Most Popular · One-Time</div>
+                <div class="pill pill-accent" style="margin-bottom:6px">One-Time Pack</div>
                 <div class="paywall-price">$4.99 <span>/ 200 credits</span></div>
                 <p class="small" style="margin:6px 0 10px">Credits never expire. All 4 formats + batch 10 + history.</p>
                 <button type="button" class="btn btn-sm btn-full" data-checkout-plan="credits_200">Buy 200 Credits — $4.99</button>
@@ -208,7 +224,8 @@
 
             <!-- Inline Checkout Email Drawer -->
             <div id="checkout-drawer" hidden style="border-top:1px solid var(--line);padding-top:12px;margin-top:8px">
-              <p style="font-size:13.5px;margin:0 0 8px"><strong id="checkout-plan-label">Selected: 200 Credits Pack ($4.99 one-time)</strong></p>
+              <p style="font-size:13.5px;margin:0 0 6px"><strong id="checkout-plan-label">Selected: 200 Credits Pack ($4.99 one-time)</strong></p>
+              <p class="small" style="margin:0 0 8px">Dodo Payments checkout is currently running in <strong>Test Mode</strong> while live merchant review is pending.</p>
               <div class="restore-row" style="margin-top:0">
                 <input type="email" id="checkout-email" placeholder="you@example.com (for receipt &amp; credit code)" autocomplete="email" aria-label="Email for checkout">
                 <button type="button" class="btn btn-sm" id="checkout-submit-btn">Continue to Dodo Payments</button>
@@ -450,16 +467,16 @@
         </details>
         <details>
           <summary>What happens to my uploaded images, and which formats are supported?</summary>
-          <p>PhotoAnim accepts JPG, PNG, and WebP files up to 5 MB per image. Every uploaded photo is processed strictly in memory and discarded immediately after your text prompt is returned—never saved to disk. Paid purchases issue a portable credit code you can restore on any device. See our <a href="/privacy/">Privacy Policy</a>.</p>
+          <p>PhotoAnim accepts JPG, PNG, and WebP files up to 2 MB per image. Every uploaded photo is processed strictly in memory and discarded immediately after your text prompt is returned—never saved to disk. Paid purchases issue a portable credit code you can restore on any device. See our <a href="/privacy/">Privacy Policy</a>.</p>
         </details>
       </div>
     </div>
   </section>
 
-  <!-- Explore More & Read More -->
+  <!-- Explore More -->
   <section class="sec">
     <div class="wrap">
-      <h2>Explore more prompt tools &amp; guides</h2>
+      <h2>Explore more PhotoAnim tools</h2>
       <div class="grid-3">
         <div class="card">
           <h3><a href="/image-prompt-generator/">Image Prompt Generator</a></h3>

@@ -11,7 +11,7 @@
   var STORAGE_ORDERS = 'photoanim.orders';
   var STORAGE_PENDING_OPT = 'photoanim.pendingOptimize';
 
-  var MAX_FILE_BYTES = 5 * 1024 * 1024;
+  var MAX_FILE_BYTES = 2 * 1024 * 1024;
   var MAX_BATCH = 10;
   var FREE_DAILY_LIMIT = 5;
   var ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -310,7 +310,7 @@
     });
 
     if (rejected > 0) {
-      showToolMsg('Skipped ' + rejected + ' unsupported file(s). Please upload JPG, PNG, or WebP images under 5 MB.', 'err');
+      showToolMsg('Skipped ' + rejected + ' unsupported file(s). Please upload JPG, PNG, or WebP images under 2 MB.', 'err');
     }
     if (!valid.length) return;
 
@@ -479,7 +479,7 @@
         if (!res.ok) {
           if (res.status === 402 || res.status === 429) {
             showToolMsg((res.data && res.data.error) || 'Quota reached. Upgrade or restore a credit code to continue.', 'warn');
-            highlightPaywall('Continue converting without limits', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro via Dodo Payments.');
+            highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro via Dodo Payments.');
             return;
           }
           showToolMsg((res.data && res.data.error) || 'Conversion service unavailable right now. Please try again in a moment.', 'err');
@@ -637,7 +637,7 @@
         }
         try {
           var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
-          orders.unshift({ orderId: res.data.orderId || '', plan: plan, email: email, at: Date.now() });
+          orders.unshift({ orderId: res.data.orderId || '', plan: plan, at: Date.now() });
           localStorage.setItem(STORAGE_ORDERS, JSON.stringify(orders.slice(0, 10)));
         } catch (e) {}
         window.location.href = res.data.checkoutUrl;

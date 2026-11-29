@@ -19,34 +19,42 @@
   "mainEntity": [
     {
       "@type": "Question",
-      "name": "Do credits in the $4.99 / 200 credits pack expire?",
+      "name": "Is this image to prompt generator free? Is it unlimited?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. The $4.99 / 200 credits pack is a one-time purchase and unused credits do not expire."
+        "text": "You get 1 free guest try and 5 free General conversions per day with no signup or credit card. Paid plans ($4.99 / 200 credits one-time or $9.99/month Pro via Dodo Payments) unlock all four prompt formats, batch upload up to 10 images, and browser-saved prompt history."
       }
     },
     {
       "@type": "Question",
-      "name": "Who processes PhotoAnim payments?",
+      "name": "How is one credit counted?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Payments are processed securely through Dodo Payments. PhotoAnim never sees or stores your card number."
+        "text": "One credit equals one uploaded image analyzed by our vision worker. Receiving all four prompt formats (General, Midjourney, Flux, and Nano Banana) for that image counts as a single credit, not four."
       }
     },
     {
       "@type": "Question",
-      "name": "How do I use my credits on another browser or device?",
+      "name": "Do I need to create an account with a password?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "After checkout you receive a personal credit code on the confirmation page. Paste that code into the Restore Credit Code box on this page or on the homepage to sync your balance."
+        "text": "No. At checkout you enter an email address for your Dodo Payments receipt and credit code delivery. You can paste that credit code into any browser to restore your remaining credits without managing a password."
       }
     },
     {
       "@type": "Question",
-      "name": "Can I cancel the $9.99/month Pro subscription anytime?",
+      "name": "What if I lose my credit code?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. You can cancel anytime before the next renewal date and keep access through the end of your current billing period."
+        "text": "Email admin@photoanim.net from the email address you used at checkout (or include your Dodo Payments order ID) and we will resend your active credit code."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Are refunds available?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Unused $4.99 / 200 credits packs and unused $9.99/month charges can be reviewed for refund by emailing admin@photoanim.net. Read our full Refund Policy."
       }
     }
   ]
@@ -58,7 +66,7 @@
   <div class="header-in">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">P</span>PhotoAnim</a>
     <nav class="main-nav" aria-label="Primary navigation">
-      <a href="/">Image to Prompt</a>
+      <a href="/">Image to Prompt Generator</a>
       <a href="/image-prompt-generator/">Prompt Builder</a>
       <a href="/ai-prompt-optimizer/">Prompt Optimizer</a>
       <a href="/pricing/" aria-current="page">Pricing</a>
@@ -100,7 +108,7 @@
 
         <!-- 200 Credits One-Time (Primary) -->
         <div class="card card-featured">
-          <span class="pill pill-accent">Most Popular · One-Time</span>
+          <span class="pill pill-accent">One-Time Pack</span>
           <h2 style="margin:12px 0 4px;font-size:20px">200 Credits Pack</h2>
           <div class="price-amount">$4.99 <span class="price-unit">one-time</span></div>
           <p class="small">200 image-to-prompt credits. Never expire. No subscription.</p>
@@ -136,7 +144,7 @@
       <!-- Inline Dodo Payments Checkout Drawer -->
       <div class="panel" id="pricing-checkout-drawer" hidden style="margin-top:20px;border-color:var(--accent)">
         <h2 class="panel-title" id="pricing-plan-label" style="margin-bottom:8px">Selected: 200 Credits Pack — $4.99 one-time</h2>
-        <p class="small" style="margin-bottom:10px">Enter your email address to receive your Dodo Payments receipt and personal credit code.</p>
+        <p class="small" style="margin-bottom:10px">Enter your email address to receive your Dodo Payments receipt and personal credit code. Checkout is currently running in <strong>Test Mode</strong> while live merchant review is pending.</p>
         <div class="restore-row" style="margin-top:0">
           <input type="email" id="pricing-email" placeholder="you@example.com" autocomplete="email" aria-label="Email for checkout">
           <button type="button" class="btn" id="pricing-submit-btn">Continue to Dodo Payments</button>
@@ -165,7 +173,7 @@
       <h2>What is included—and what PhotoAnim does not do</h2>
       <p>Before you purchase credits or subscribe, it helps to know exactly what PhotoAnim covers. PhotoAnim is a dedicated image-to-prompt extraction and prompt formatting utility designed to save time when translating visual references into text prompts.</p>
       <ul>
-        <li><strong>Included:</strong> Vision analysis of uploaded JPG, PNG, and WebP photos (up to 5 MB each), returning structured text prompts tailored to General, Midjourney, Flux, and Nano Banana workflows. Paid tiers also unlock batch upload (up to 10 photos per pass) and browser-saved prompt history.</li>
+        <li><strong>Included:</strong> Vision analysis of uploaded JPG, PNG, and WebP photos (up to 2 MB each), returning structured text prompts tailored to General, Midjourney, Flux, and Nano Banana workflows. Paid tiers also unlock batch upload (up to 10 photos per pass) and browser-saved prompt history.</li>
         <li><strong>Not included:</strong> <strong>PhotoAnim does not generate images, videos or audio.</strong> You copy the generated text prompt and run it inside your own AI image generator.</li>
         <li><strong>Privacy by default:</strong> Uploaded photos are processed strictly in memory and discarded immediately after the text prompt is returned. We never store your uploaded images on disk.</li>
         <li><strong>Billing &amp; refunds:</strong> All checkouts are handled by Dodo Payments in U.S. dollars ($4.99 one-time for 200 credits, or $9.99/month for Pro). See our <a href="/refund/">Refund Policy</a> for full cancellation and refund details.</li>
@@ -231,6 +239,10 @@
 
       <h2>Pricing FAQ</h2>
       <div class="faq">
+        <details>
+          <summary>Is this image to prompt generator free? Is it unlimited?</summary>
+          <p>You get 1 free guest try and 5 free General conversions per day with no signup or credit card. Paid plans ($4.99 / 200 credits one-time or $9.99/month Pro via Dodo Payments) unlock all four prompt formats, batch upload up to 10 images, and browser-saved prompt history.</p>
+        </details>
         <details>
           <summary>How is one credit counted?</summary>
           <p>One credit equals one uploaded image analyzed by our vision worker. Receiving all four prompt formats (General, Midjourney, Flux, and Nano Banana) for that image counts as a single credit, not four.</p>

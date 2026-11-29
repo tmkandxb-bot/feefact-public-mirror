@@ -353,7 +353,7 @@
           }
           try {
             var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
-            orders.unshift({ orderId: res.data.orderId || '', plan: selectedPlan, email: email, at: Date.now() });
+            orders.unshift({ orderId: res.data.orderId || '', plan: selectedPlan, at: Date.now() });
             localStorage.setItem(STORAGE_ORDERS, JSON.stringify(orders.slice(0, 10)));
           } catch (e) {}
           window.location.href = res.data.checkoutUrl;

@@ -19,26 +19,42 @@
   "mainEntity": [
     {
       "@type": "Question",
-      "name": "How is the Image Prompt Generator different from Image to Prompt?",
+      "name": "What makes a good AI image prompt in an image prompt generator?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "The homepage Image to Prompt tool starts from a photo you upload and uses vision AI to describe it. This Image Prompt Generator starts from your own idea using structured fields for subject, setting, lighting, camera, and style—entirely in your browser with no credits used."
+        "text": "A reliable prompt covers five concrete elements in order: primary subject, physical setting, lighting direction, camera angle or lens, and color mood. This image prompt generator separates each field so you never forget framing or lighting cues."
       }
     },
     {
       "@type": "Question",
-      "name": "Does this builder support Midjourney, Flux, and Nano Banana syntax?",
+      "name": "How do prompts differ between Midjourney, Flux, Nano Banana, and General?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Switch between General, Midjourney, Flux, and Nano Banana tabs to see the same scene formatted with each model's preferred structure, including --ar and --no flags for Midjourney and photographic prose for Flux."
+        "text": "Midjourney works best with compact comma-separated visual phrases and parameters like --ar and --no; Flux follows natural-language photographic sentences; Nano Banana responds to labeled scene, camera, and lighting blocks; and General stays model-agnostic. Switching tabs in the image prompt generator reformats the same inputs automatically."
       }
     },
     {
       "@type": "Question",
-      "name": "Does PhotoAnim generate the final image?",
+      "name": "Why isn't my AI-generated image accurate even with a detailed prompt?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. PhotoAnim does not generate images, videos or audio. Copy the prompt you build here and paste it into Midjourney, Flux, Nano Banana, or any other generator you use."
+        "text": "Most mismatches come from vague subjects, conflicting style adjectives, or quality-tag clutter (\"8k, masterpiece\"). Tightening the subject and setting fields in the image prompt generator—and adding clear exclusions in the Avoid field—reduces random drift."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is this image prompt generator free, and does PhotoAnim generate images?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "This browser-side image prompt generator is 100% free and uses zero credits. PhotoAnim does not generate images, videos or audio—it outputs text prompts you copy into Midjourney, Flux, Nano Banana, or any text-to-image tool."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I combine this image prompt generator with a reference photo?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Upload your reference photo on our Image to Prompt Generator to extract its baseline prompt in memory, then refine it in the AI Prompt Optimizer or adapt its lighting and camera structure here."
       }
     }
   ]
@@ -50,7 +66,7 @@
   <div class="header-in">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">P</span>PhotoAnim</a>
     <nav class="main-nav" aria-label="Primary navigation">
-      <a href="/">Image to Prompt</a>
+      <a href="/">Image to Prompt Generator</a>
       <a href="/image-prompt-generator/" aria-current="page">Prompt Builder</a>
       <a href="/ai-prompt-optimizer/">Prompt Optimizer</a>
       <a href="/pricing/">Pricing</a>
