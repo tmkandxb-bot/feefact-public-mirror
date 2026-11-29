@@ -2793,7 +2793,7 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
 
   // A competing request takes the last conversion between this request's quota read and its
   // reservation: the rejection must report the count as it is now (0), not the stale read (1).
-  const bucket2 = 'period:' + new Date(period2End).toISOString();
+  const bucket2 = 'period:' + (await env.DB.prepare("SELECT usage_period_key AS k FROM credit_codes WHERE email = 'cap@example.com'").first()).k;
   await env.DB.prepare("UPDATE quota_usage SET used_count = 999 WHERE subject_key LIKE 'pro:%' AND bucket = ?1")
     .bind(bucket2).run();
   assert.equal((await quota(t1)).remaining, 1);
@@ -3002,8 +3002,7 @@ test('Pro billing period: no calendar-month fallback, same period end never rese
   //    the payment's service period opens the new period at once, and the late renewed event
   //    for that same period does not start the count again.
   await useUp('period-b@example.com', 1000);
-  const payD = await hook(renewalPayment('sub_period_b', 'period-b@example.com', 'pay_period_b_2', late, end1, end2), late);
-  assert.equal(payD.periodConfirmed, true);
+  await hook(renewalPayment('sub_period_b', 'period-b@example.com', 'pay_period_b_2', late, end1, end2), late);
   assert.equal((await quota(codeB, late)).remaining, 1000);
   const afterPay = await convert(codeB, 10, late);
   assert.equal(afterPay.status, 200);
@@ -3011,8 +3010,7 @@ test('Pro billing period: no calendar-month fallback, same period end never rese
   await hook(subEvent('sub_period_b', 'period-b@example.com', 'subscription.renewed', late + 5000, '2027-01-29T12:00:00.000Z'), late + 600000);
   assert.equal((await quota(codeB, late + 600000)).remaining, 990);
   // The same payment delivered again changes nothing.
-  const payDup = await hook(renewalPayment('sub_period_b', 'period-b@example.com', 'pay_period_b_2', late, end1, end2), late + 700000);
-  assert.equal(payDup.periodConfirmed, false);
+  await hook(renewalPayment('sub_period_b', 'period-b@example.com', 'pay_period_b_2', late, end1, end2), late + 700000);
   assert.equal((await quota(codeB, late + 700000)).remaining, 990);
 
   // E. Order 2: subscription.renewed first, renewal payment late. One reset only.
@@ -3023,8 +3021,7 @@ test('Pro billing period: no calendar-month fallback, same period end never rese
   assert.equal((await convert(codeE, 1, tEnd1 - 1000)).status, 402);
   await hook(subEvent('sub_period_e', 'period-e@example.com', 'subscription.renewed', tEnd1, end2), tEnd1);
   assert.equal((await (await convert(codeE, 10, tEnd1 + 1000)).json()).remaining, 990);
-  const payE = await hook(renewalPayment('sub_period_e', 'period-e@example.com', 'pay_period_e_2', tEnd1, end1, end2), tEnd1 + 300000);
-  assert.equal(payE.periodConfirmed, false);
+  await hook(renewalPayment('sub_period_e', 'period-e@example.com', 'pay_period_e_2', tEnd1, end1, end2), tEnd1 + 300000);
   assert.equal((await quota(codeE, tEnd1 + 300000)).remaining, 990);
 
   // F. Payments that must not move the period: an old period's payment delivered late, a
@@ -3038,7 +3035,7 @@ test('Pro billing period: no calendar-month fallback, same period end never rese
       data: { ...renewalPayment('sub_period_e', 'period-e@example.com', 'pay_period_e_other', tEnd1, end2, '2027-03-01T12:00:00Z').data,
         service_periods: [{ subscription_id: 'sub_someone_else', starts_at: end2, ends_at: '2027-03-01T12:00:00Z', proration_factor: '1' }] } },
   ]) {
-    assert.equal((await hook(ev, tEnd1 + 400000)).periodConfirmed, false);
+    await hook(ev, tEnd1 + 400000);
   }
   assert.equal((await env.DB.prepare("SELECT subscription_expires_at AS e FROM credit_codes WHERE email = 'period-e@example.com'").first()).e, expBefore);
   assert.equal((await quota(codeE, tEnd1 + 400000)).remaining, 990);
@@ -3208,7 +3205,204 @@ test('Pro reservation is tied to the subscription and its period: a refund or a 
     "SELECT bucket, used_count FROM quota_usage WHERE subject_key = 'pro:' || (SELECT id FROM credit_codes WHERE email = 'race-period@example.com') ORDER BY bucket"
   ).all();
   assert.deepEqual(rows.results.map(r => [r.bucket, r.used_count]), [
-    ['period:2026-12-29T12:00:00.000Z', 0],
-    ['period:2027-01-29T12:00:00.000Z', 1],
+    ['period:initial', 0],
+    ['period:noid:2027-01-29T12:00:00.000Z', 1],
   ]);
+
+  // 3. The same period is extended (its end moves 5 minutes later) after the request read it:
+  //    it is still the same usage period, so the request is counted and served, not refused.
+  assert.equal((await hook(subEvent('sub_race_ext', 'race-ext@example.com', 'subscription.active', t0, end1), t0)).status, 200);
+  const extCode = await codeOf('race-ext@example.com');
+  const callsBefore = geminiCalls;
+  const extended = await convertWithEventBeforeReservation(extCode, t0 + 1000, async () => {
+    const res = await hook(subEvent('sub_race_ext', 'race-ext@example.com', 'subscription.active', t0 + 500, '2026-12-29T12:05:00Z'), t0 + 500);
+    assert.equal(res.status, 200);
+  });
+  assert.equal(extended.status, 200);
+  assert.equal((await extended.json()).remaining, 998);
+  assert.equal(geminiCalls, callsBefore + 2);
+  assert.equal(await usedOf('race-ext@example.com'), 2);
+});
+
+test('Pro usage period is separate from the access end: extensions keep the count, only a renewal starts a new one, and late or reordered signals never move a confirmed period back', async () => {
+  const env = makeEnv();
+  const okFetch = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
+  const MIN = 60 * 1000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  const iso = ms => new Date(ms).toISOString();
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+  const end1 = Date.parse('2026-12-29T12:00:00Z');
+  const end2 = Date.parse('2027-01-29T12:00:00Z');
+  const end3 = Date.parse('2027-03-01T12:00:00Z');
+
+  const subEvent = (subId, type, tsMs, nextBillingMs, paymentId = null) => ({
+    type,
+    timestamp: iso(tsMs),
+    data: {
+      subscription_id: subId,
+      product_id: 'pdt_test_pro_monthly',
+      status: 'active',
+      recurring_pre_tax_amount: 999,
+      currency: 'USD',
+      next_billing_date: iso(nextBillingMs),
+      payment_id: paymentId,
+      customer: { customer_id: 'cus_' + subId, email: subId + '@example.com', name: 'Sep User' },
+    },
+  });
+  const payment = (subId, payId, chargeType, tsMs, startsMs, endsMs, prorationFactor = '1') => ({
+    type: 'payment.succeeded',
+    timestamp: iso(tsMs),
+    data: {
+      payment_id: payId,
+      subscription_id: subId,
+      total_amount: 999,
+      currency: 'USD',
+      ...(chargeType ? { charge_type: chargeType } : {}),
+      service_periods: [{ subscription_id: subId, starts_at: iso(startsMs), ends_at: iso(endsMs), proration_factor: prorationFactor }],
+      customer: { email: subId + '@example.com' },
+    },
+  });
+  let n = 0;
+  const hook = async (event, nowMs) => {
+    const res = await sendSignedWebhook(env, event, { webhookId: 'msg_sep_' + (++n), nowMs });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const state = async subId => env.DB.prepare(
+    `SELECT c.code, c.subscription_expires_at AS expires, c.usage_period_key AS period, s.next_billing_date AS next
+     FROM credit_codes c JOIN subscriptions s ON s.credit_code_id = c.id
+     WHERE s.dodo_subscription_id = ?1`
+  ).bind(subId).first();
+  const convert = async (subId, count, nowMs) => handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': (await state(subId)).code },
+      body: JSON.stringify({ images: Array.from({ length: count }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 })) }),
+    }),
+    env,
+    { fetch: okFetch, now: () => nowMs }
+  );
+  const remaining = async (subId, nowMs) => (await (await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers: { 'X-Credit-Code': (await state(subId)).code } }),
+    env,
+    { now: () => nowMs }
+  )).json()).remaining;
+  // Subscribes, then converts 9 images: 991 left in the first period, which ends at end1.
+  const start = async subId => {
+    await hook(subEvent(subId, 'subscription.active', t0, end1), t0);
+    const r = await convert(subId, 9, t0 + MIN);
+    assert.equal(r.status, 200);
+    assert.equal(await remaining(subId, t0 + 2 * MIN), 991);
+    assert.equal((await state(subId)).period, 'initial');
+  };
+  const sameTime = (a, b) => assert.equal(Date.parse(a), b);
+
+  // 1. A short renewal (23h59m) of a period that has ended is a renewal: access is confirmed
+  //    and a new count starts, whether it is first seen as the payment or as subscription.renewed.
+  await start('sep_short_pay');
+  const shortEnd = end1 + DAY - MIN;
+  assert.equal((await convert('sep_short_pay', 1, end1 + MIN)).status, 402);
+  await hook(payment('sep_short_pay', 'pay_short_2', 'renewal', end1 + MIN, end1, shortEnd), end1 + MIN);
+  assert.equal(await remaining('sep_short_pay', end1 + 2 * MIN), 1000);
+  assert.equal((await (await convert('sep_short_pay', 10, end1 + 2 * MIN)).json()).remaining, 990);
+  await hook(subEvent('sep_short_pay', 'subscription.renewed', end1 + MIN, shortEnd, 'pay_short_2'), end1 + 3 * MIN);
+  assert.equal(await remaining('sep_short_pay', end1 + 4 * MIN), 990);
+  assert.equal((await state('sep_short_pay')).period, 'pay:pay_short_2');
+
+  await start('sep_short_ren');
+  await hook(subEvent('sep_short_ren', 'subscription.renewed', end1 + MIN, shortEnd, 'pay_short_r2'), end1 + MIN);
+  assert.equal(await remaining('sep_short_ren', end1 + 2 * MIN), 1000);
+  await hook(payment('sep_short_ren', 'pay_short_r2', 'renewal', end1 + MIN, end1, shortEnd), end1 + 3 * MIN);
+  assert.equal(await remaining('sep_short_ren', end1 + 4 * MIN), 1000);
+  // Two short renewals in a row are two renewals: each has its own payment and its own count.
+  assert.equal((await convert('sep_short_ren', 4, end1 + 5 * MIN)).status, 200);
+  await hook(payment('sep_short_ren', 'pay_short_r3', 'renewal', shortEnd, shortEnd, shortEnd + DAY - MIN), shortEnd);
+  assert.equal(await remaining('sep_short_ren', shortEnd + MIN), 1000);
+
+  // 2. The end of the current period is moved 5 minutes later: no new count, and the leftover
+  //    of the same period can be used during the extension.
+  await start('sep_ext_5m');
+  await hook(subEvent('sep_ext_5m', 'subscription.active', t0 + HOUR, end1 + 5 * MIN), t0 + HOUR);
+  assert.equal(await remaining('sep_ext_5m', t0 + 2 * HOUR), 991);
+  const inExtension = await convert('sep_ext_5m', 1, end1 + 2 * MIN);
+  assert.equal(inExtension.status, 200);
+  assert.equal((await inExtension.json()).remaining, 990);
+  assert.equal((await convert('sep_ext_5m', 1, end1 + 6 * MIN)).status, 402);
+  assert.equal((await state('sep_ext_5m')).period, 'initial');
+
+  // 3. The end is moved 3 days later with no new payment: access follows, the count does not
+  //    start again.
+  await start('sep_ext_3d');
+  await hook(subEvent('sep_ext_3d', 'subscription.active', t0 + HOUR, end1 + 3 * DAY), t0 + HOUR);
+  assert.equal(await remaining('sep_ext_3d', end1 + DAY), 991);
+  assert.equal((await (await convert('sep_ext_3d', 1, end1 + 2 * DAY)).json()).remaining, 990);
+  assert.equal((await state('sep_ext_3d')).period, 'initial');
+
+  // 4. Payments that are not renewals never start a new count: a prorated plan change that
+  //    moves the end 2 days later, a first charge, and a payment with no charge type. Each still
+  //    confirms access through the period it pays for.
+  await start('sep_plan');
+  await hook(payment('sep_plan', 'pay_plan_change', 'plan_change', t0 + HOUR, t0 + HOUR, end1 + 2 * DAY, '0.1'), t0 + HOUR);
+  assert.equal(await remaining('sep_plan', t0 + 2 * HOUR), 991);
+  sameTime((await state('sep_plan')).expires, end1 + 2 * DAY);
+  await hook(payment('sep_plan', 'pay_plan_new', 'new', t0 + 2 * HOUR, t0, end1 + 4 * DAY), t0 + 2 * HOUR);
+  await hook(payment('sep_plan', 'pay_plan_untyped', null, t0 + 3 * HOUR, t0, end1 + 6 * DAY), t0 + 3 * HOUR);
+  assert.equal(await remaining('sep_plan', end1 + 5 * DAY), 991);
+  assert.equal((await state('sep_plan')).period, 'initial');
+  sameTime((await state('sep_plan')).expires, end1 + 6 * DAY);
+  sameTime((await state('sep_plan')).next, end1 + 6 * DAY);
+
+  // 5. A renewal payment confirms January. A subscription.active that arrives afterwards still
+  //    carrying the December end (newer than the last subscription event, older than the
+  //    payment) does not move either table back, and conversions keep working.
+  await start('sep_late_active');
+  await hook(payment('sep_late_active', 'pay_late_2', 'renewal', end1, end1, end2), end1);
+  await hook(subEvent('sep_late_active', 'subscription.active', end1 - HOUR, end1), end1 + MIN);
+  let st = await state('sep_late_active');
+  sameTime(st.expires, end2);
+  sameTime(st.next, end2);
+  assert.equal(st.period, 'pay:pay_late_2');
+  const afterLate = await convert('sep_late_active', 1, end1 + 2 * MIN);
+  assert.equal(afterLate.status, 200);
+  assert.equal((await afterLate.json()).remaining, 999);
+
+  // 6. The same, with a subscription.renewed that carries the old end plus 5 seconds: both
+  //    tables keep January and agree with each other, and the count is not started again.
+  await hook(subEvent('sep_late_active', 'subscription.renewed', end1 + 2 * MIN, end1 + 5000, 'pay_late_2'), end1 + 3 * MIN);
+  st = await state('sep_late_active');
+  sameTime(st.expires, end2);
+  assert.equal(st.next, st.expires);
+  assert.equal(st.period, 'pay:pay_late_2');
+  assert.equal(await remaining('sep_late_active', end1 + 4 * MIN), 999);
+
+  // 7. Two renewal payments, the later period delivered first: the later one is kept in both
+  //    tables and the earlier one changes nothing. Delivered in order, each opens its period.
+  await start('sep_two_rev');
+  await hook(payment('sep_two_rev', 'pay_rev_3', 'renewal', end2, end2, end3), end2);
+  assert.equal((await (await convert('sep_two_rev', 5, end2 + MIN)).json()).remaining, 995);
+  await hook(payment('sep_two_rev', 'pay_rev_2', 'renewal', end1, end1, end2), end2 + 2 * MIN);
+  st = await state('sep_two_rev');
+  sameTime(st.expires, end3);
+  sameTime(st.next, end3);
+  assert.equal(st.period, 'pay:pay_rev_3');
+  assert.equal(await remaining('sep_two_rev', end2 + 3 * MIN), 995);
+
+  await start('sep_two_fwd');
+  await hook(payment('sep_two_fwd', 'pay_fwd_2', 'renewal', end1, end1, end2), end1);
+  assert.equal((await (await convert('sep_two_fwd', 5, end1 + MIN)).json()).remaining, 995);
+  await hook(payment('sep_two_fwd', 'pay_fwd_3', 'renewal', end2, end2, end3), end2);
+  st = await state('sep_two_fwd');
+  sameTime(st.expires, end3);
+  sameTime(st.next, end3);
+  assert.equal(st.period, 'pay:pay_fwd_3');
+  assert.equal(await remaining('sep_two_fwd', end2 + MIN), 1000);
+
+  // 8. subscription.renewed without a payment id still starts a new count once, and the
+  //    payment for that same renewal arriving later does not start it again.
+  await start('sep_noid');
+  await hook(subEvent('sep_noid', 'subscription.renewed', end1, end2, null), end1);
+  assert.equal((await (await convert('sep_noid', 3, end1 + MIN)).json()).remaining, 997);
+  await hook(payment('sep_noid', 'pay_noid_2', 'renewal', end1, end1, end2 + 2000), end1 + 2 * MIN);
+  assert.equal(await remaining('sep_noid', end1 + 3 * MIN), 997);
 });

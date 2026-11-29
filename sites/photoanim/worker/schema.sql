@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS credit_codes (
   credits_debt INTEGER NOT NULL DEFAULT 0, -- unapplied refund revocations owed from in-flight reservations
   subscription_id TEXT,                -- latest Dodo subscription_id if subscribed
   subscription_status TEXT,            -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded' | NULL
-  subscription_expires_at TEXT,        -- ISO timestamp (next_billing_date / period end)
+  subscription_expires_at TEXT,        -- ISO timestamp: access confirmed until (latest period end Dodo confirmed; only moves forward)
+  usage_period_key TEXT,               -- Pro usage period the 1,000 are counted in: 'initial', 'pay:<renewing payment_id>' or 'noid:<period end>'; changes only on a confirmed renewal
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -82,7 +83,7 @@ CREATE INDEX IF NOT EXISTS free_passes_email ON free_passes (email);
 CREATE TABLE IF NOT EXISTS quota_usage (
   subject_key TEXT NOT NULL,           -- 'guest:<hash>', 'free:<email_hash>', 'free_ip:<ip_hash>' or 'pro:<credit_code_id>'
   bucket TEXT NOT NULL,                -- 'lifetime' for guest, 'YYYY-MM-DD' (UTC) for free daily,
-                                       -- 'period:<subscription period end, canonical ISO>' for Pro Monthly
+                                       -- 'period:<credit_codes.usage_period_key>' for Pro Monthly
   used_count INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (subject_key, bucket)
