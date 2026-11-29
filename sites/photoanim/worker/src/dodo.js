@@ -4,15 +4,31 @@
 
 const enc = new TextEncoder();
 const MAX_TIMESTAMP_SKEW_SEC = 300; // Standard Webhooks default: 5 minutes
+const DODO_TEST_BASE_URL = 'https://test.dodopayments.com';
+
+export function isDodoTestMode(env) {
+  const raw = env && env.DODO_ENVIRONMENT;
+  if (raw === undefined || raw === null || String(raw).trim() === '') return true;
+  return String(raw).trim().toLowerCase() === 'test';
+}
+
+export function assertDodoTestMode(env) {
+  if (!isDodoTestMode(env)) {
+    const err = new Error('Dodo Payments is locked to Test Mode; non-test DODO_ENVIRONMENT is forbidden.');
+    err.code = 'DODO_LIVE_MODE_FORBIDDEN';
+    err.status = 503;
+    throw err;
+  }
+}
 
 export function dodoMode(env) {
-  return env && env.DODO_ENVIRONMENT === 'live' ? 'live' : 'test';
+  assertDodoTestMode(env);
+  return 'test';
 }
 
 export function dodoBaseUrl(env) {
-  return dodoMode(env) === 'live'
-    ? 'https://live.dodopayments.com'
-    : 'https://test.dodopayments.com';
+  assertDodoTestMode(env);
+  return DODO_TEST_BASE_URL;
 }
 
 function base64ToBytes(b64) {
@@ -118,6 +134,7 @@ export async function verifyDodoWebhook(rawBody, headers, webhookKey, nowMs = Da
 }
 
 export async function createCheckoutSession(env, params, fetchFn = fetch) {
+  assertDodoTestMode(env);
   const { productId, email, returnUrl, metadata, billingCurrency } = params;
   const url = `${dodoBaseUrl(env)}/checkouts`;
   const payload = {
@@ -138,8 +155,10 @@ export async function createCheckoutSession(env, params, fetchFn = fetch) {
   });
 
   if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    throw new Error(`Dodo checkout failed (${res.status}): ${detail.slice(0, 200)}`);
+    const err = new Error(`Dodo checkout failed (status=${res.status})`);
+    err.code = 'DODO_CHECKOUT_HTTP_ERROR';
+    err.status = res.status;
+    throw err;
   }
 
   const data = await res.json();

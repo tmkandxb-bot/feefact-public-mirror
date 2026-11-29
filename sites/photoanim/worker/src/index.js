@@ -4,7 +4,7 @@
 //
 // Images are processed strictly in memory via Gemini Vision and NEVER persisted.
 import { CURRENCY, PLANS, QUOTAS, DISCLAIMER, getPlan, productIdForPlan, planForProductId } from './pricing.js';
-import { dodoMode, createCheckoutSession, verifyDodoWebhook } from './dodo.js';
+import { isDodoTestMode, dodoMode, createCheckoutSession, verifyDodoWebhook } from './dodo.js';
 import { convertImageToPrompts } from './gemini.js';
 
 const enc = new TextEncoder();
@@ -21,7 +21,7 @@ function allowedOrigin(request, env) {
   if (origin === configured) return origin;
   if (origin === 'https://photoanim.net' || origin === 'https://www.photoanim.net') return origin;
   if (/^https:\/\/(?:[a-z0-9-]+\.)?photoanim(?:-[a-z0-9-]+)?\.pages\.dev$/i.test(origin)) return origin;
-  if (dodoMode(env) === 'test' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+  if (isDodoTestMode(env) && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
     return origin;
   }
   return null;
@@ -112,6 +112,11 @@ function estimateBase64Bytes(b64) {
   return (cleaned.length * 3) / 4 - padding;
 }
 
+function clientIp(request) {
+  return request.headers.get('CF-Connecting-IP') ||
+    (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim() || '';
+}
+
 async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
   const mode = dodoMode(env);
   const rawCode = overrides.creditCode ||
@@ -172,8 +177,7 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
     ).bind(await sha256Hex(clientToken)).first();
     if (fp) {
       const subjectKey = 'free:' + await sha256Hex(fp.email);
-      const ip = request.headers.get('CF-Connecting-IP') ||
-        (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim() || '';
+      const ip = clientIp(request);
       const ipSubjectKey = ip ? 'free_ip:' + await sha256Hex(ip) : null;
       const bucket = utcDay(nowMs);
       const usage = await env.DB.prepare(
@@ -199,8 +203,7 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
     }
   }
 
-  const ip = request.headers.get('CF-Connecting-IP') ||
-    (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim() || '';
+  const ip = clientIp(request);
   const clientId = (request.headers.get('X-Client-Id') || '').trim();
   const guestSeed = ip || clientId || 'anonymous';
   const subjectKey = 'guest:' + await sha256Hex(guestSeed);
@@ -295,17 +298,50 @@ async function rollbackQuota(env, caller, count, nowIso) {
   }
 }
 
-async function parseConvertRequest(request) {
+async function readBodyWithLimit(request, maxBytes) {
   const contentLength = Number(request.headers.get('Content-Length') || '0');
-  if (Number.isFinite(contentLength) && contentLength > QUOTAS.MAX_REQUEST_BYTES) {
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     const err = new Error('Request payload exceeds maximum allowed size (75 MB).');
     err.status = 413;
     throw err;
   }
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        const err = new Error('Request payload exceeds maximum allowed size (75 MB).');
+        err.status = 413;
+        throw err;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
 
+async function parseConvertRequest(request) {
+  const rawBytes = await readBodyWithLimit(request, QUOTAS.MAX_REQUEST_BYTES);
   const ct = (request.headers.get('Content-Type') || '').toLowerCase();
   if (ct.includes('multipart/form-data')) {
-    const form = await request.formData();
+    const form = await new Response(rawBytes, {
+      headers: { 'Content-Type': request.headers.get('Content-Type') || '' },
+    }).formData();
     const files = [];
     for (const key of ['images', 'image', 'file', 'files']) {
       for (const entry of form.getAll(key)) {
@@ -361,12 +397,7 @@ async function parseConvertRequest(request) {
     };
   }
 
-  const rawText = await request.text();
-  if (rawText.length > QUOTAS.MAX_REQUEST_BYTES) {
-    const err = new Error('Request payload exceeds maximum allowed size (75 MB).');
-    err.status = 413;
-    throw err;
-  }
+  const rawText = new TextDecoder().decode(rawBytes);
   const body = JSON.parse(rawText);
   const rawImages = Array.isArray(body && body.images)
     ? body.images
@@ -399,7 +430,7 @@ export async function handleHealth(request, env) {
   return json({
     ok: true,
     service: 'photoanim-api',
-    mode: dodoMode(env),
+    mode: isDodoTestMode(env) ? 'test' : 'misconfigured',
     disclaimer: DISCLAIMER,
   }, 200, request, env);
 }
@@ -450,11 +481,18 @@ export async function handleFreePass(request, env, deps = {}) {
   }
 
   const subjectKey = 'free:' + await sha256Hex(email);
+  const ip = clientIp(request);
+  const ipSubjectKey = ip ? ('free_ip:' + await sha256Hex(ip)) : null;
   const bucket = utcDay(nowMs);
-  const usage = await env.DB.prepare(
+  const emailUsage = await env.DB.prepare(
     'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
   ).bind(subjectKey, bucket).first();
-  const used = usage ? usage.used_count : 0;
+  const ipUsage = ipSubjectKey
+    ? await env.DB.prepare(
+      'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+    ).bind(ipSubjectKey, bucket).first()
+    : null;
+  const used = Math.max(emailUsage ? emailUsage.used_count : 0, ipUsage ? ipUsage.used_count : 0);
 
   return json({
     tier: 'free',
@@ -572,25 +610,36 @@ export async function handleConvert(request, env, deps = {}) {
     }, 402, request, env);
   }
 
-  // Process images strictly in memory via Gemini Vision.
+  // Process images strictly in memory via Gemini Vision with bounded concurrency
+  // to limit peak Worker memory usage, releasing each base64 buffer once converted.
   let results;
   let modelUsed = '';
   try {
-    const out = await Promise.all(
-      images.map(async (img, index) => {
+    const out = new Array(images.length);
+    const maxConcurrency = Math.min(2, images.length);
+    let nextIdx = 0;
+    const worker = async () => {
+      while (nextIdx < images.length) {
+        const index = nextIdx++;
+        const img = images[index];
         const res = await convertImageToPrompts(
           env,
           { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats },
           deps.fetch
         );
+        img.base64Data = '';
         modelUsed = res.model;
-        return { index, prompts: res.prompts };
-      })
-    );
+        out[index] = { index, prompts: res.prompts };
+      }
+    };
+    await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
     results = out;
   } catch (err) {
     await rollbackQuota(env, caller, images.length, new Date().toISOString());
-    console.error('Gemini convert error:', err && err.message);
+    console.error('Gemini convert error:', {
+      code: (err && err.code) || 'GEMINI_UNKNOWN_ERROR',
+      status: (err && err.status) || null,
+    });
     return json({
       error: 'Could not analyze image right now. Your quota/credits were not charged.',
       code: 'UPSTREAM_ERROR',
@@ -643,6 +692,9 @@ export async function handleConvert(request, env, deps = {}) {
 }
 
 export async function handleCheckout(request, env, deps = {}) {
+  if (!isDodoTestMode(env)) {
+    return json({ error: 'Payments are locked to Test Mode only.' }, 503, request, env);
+  }
   if (!env.DB || !env.DODO_PAYMENTS_API_KEY || !env.SITE_ORIGIN) {
     return json({ error: 'Checkout is not configured.' }, 503, request, env);
   }
@@ -685,7 +737,10 @@ export async function handleCheckout(request, env, deps = {}) {
       },
     }, deps.fetch);
   } catch (err) {
-    console.error(err && err.message);
+    console.error('Dodo checkout error:', {
+      code: (err && err.code) || 'DODO_CHECKOUT_ERROR',
+      status: (err && err.status) || null,
+    });
     return json({ error: 'Could not start checkout. Please try again.' }, 502, request, env);
   }
 
@@ -735,6 +790,9 @@ async function createCreditCode(env, email, mode, nowIso) {
 }
 
 export async function handleDodoWebhook(request, env, deps = {}) {
+  if (!isDodoTestMode(env)) {
+    return json({ error: 'Payments are locked to Test Mode only.' }, 503);
+  }
   if (!env.DB || !env.DODO_PAYMENTS_WEBHOOK_KEY) {
     return json({ error: 'Webhook is not configured.' }, 503);
   }
@@ -804,16 +862,19 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     const usdSettlementOk = settlementCurrency === order.currency &&
       settlementAmount !== null && settlementAmount >= order.amount_cents;
     const amountOk = cartMatches && (usdTotalOk || usdSettlementOk);
-    const recordedAmount = usdSettlementOk ? settlementAmount : paidAmount;
+    // Record the billing-currency amount and currency so refunds (reported in billing currency)
+    // always divide against a same-currency denominator.
+    const recordedAmount = paidAmount !== null ? paidAmount : settlementAmount;
+    const recordedCurrency = paidCurrency || (usdSettlementOk ? settlementCurrency : order.currency);
     const amountCheck = recordedAmount === null ? 'unknown' : amountOk ? 'ok' : 'mismatch';
     const buyerEmail = String((data.customer && data.customer.email) || order.email).trim().toLowerCase();
 
     if (!amountOk) {
       await env.DB.prepare(
         `UPDATE orders
-         SET dodo_payment_id = ?2, buyer_email = ?3, paid_amount_cents = ?4, amount_check = ?5
+         SET dodo_payment_id = ?2, buyer_email = ?3, paid_amount_cents = ?4, paid_currency = ?5, amount_check = ?6
          WHERE id = ?1`
-      ).bind(order.id, data.payment_id || null, buyerEmail, recordedAmount, amountCheck).run();
+      ).bind(order.id, data.payment_id || null, buyerEmail, recordedAmount, recordedCurrency, amountCheck).run();
       console.error(`order ${order.id}: amount/product check ${amountCheck}, not fulfilled`);
       return json({ received: true, duplicate, fulfilled: false });
     }
@@ -825,9 +886,9 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       env.DB.prepare(
         `UPDATE orders
          SET status = 'paid', dodo_payment_id = ?2, buyer_email = ?3, paid_amount_cents = ?4,
-             amount_check = 'ok', credit_code_id = ?5, credits_granted = ?6, paid_at = ?7
+             paid_currency = ?5, amount_check = 'ok', credit_code_id = ?6, credits_granted = ?7, paid_at = ?8
          WHERE id = ?1 AND status = 'pending'`
-      ).bind(order.id, data.payment_id || null, buyerEmail, recordedAmount, cc.id, plan.credits, nowIso),
+      ).bind(order.id, data.payment_id || null, buyerEmail, recordedAmount, recordedCurrency, cc.id, plan.credits, nowIso),
       env.DB.prepare(
         `UPDATE credit_codes
          SET credits_balance = credits_balance + ?1,
@@ -886,14 +947,19 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       return json({ received: true, duplicate, ignored: 'stale_subscription_event' });
     }
     let cc = null;
+    let createdFreshCode = false;
     if (existingSub && existingSub.credit_code_id) {
       cc = await env.DB.prepare('SELECT * FROM credit_codes WHERE id = ?1')
         .bind(existingSub.credit_code_id).first();
     }
     if (!cc) {
       cc = await createCreditCode(env, buyerEmail, mode, nowIso);
+      createdFreshCode = true;
     }
 
+    // Atomically upsert subscription guarded by last_event_at in SQL so stale events
+    // cannot overwrite newer states (including pre-arrival termination tombstones),
+    // and concurrent first-activation deliveries bind only the single winning credit_code_id.
     const subStmts = [
       env.DB.prepare(
         `INSERT INTO subscriptions (
@@ -901,11 +967,17 @@ export async function handleDodoWebhook(request, env, deps = {}) {
            amount_cents, currency, next_billing_date, last_event_at, created_at, updated_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, 'active', ?6, ?7, ?8, ?9, ?10, ?10)
          ON CONFLICT(dodo_subscription_id) DO UPDATE SET
+           credit_code_id = COALESCE(NULLIF(subscriptions.credit_code_id, ''), excluded.credit_code_id),
+           email = CASE WHEN subscriptions.email = '' THEN excluded.email ELSE subscriptions.email END,
+           product_id = CASE WHEN subscriptions.product_id = '' THEN excluded.product_id ELSE subscriptions.product_id END,
            status = 'active',
+           amount_cents = excluded.amount_cents,
+           currency = excluded.currency,
            next_billing_date = excluded.next_billing_date,
            cancelled_at = NULL,
            last_event_at = excluded.last_event_at,
-           updated_at = excluded.updated_at`
+           updated_at = excluded.updated_at
+         WHERE subscriptions.last_event_at IS NULL OR subscriptions.last_event_at <= excluded.last_event_at`
       ).bind(
         subId, cc.id, buyerEmail, productId, mode,
         recurringAmount ?? PLANS.pro_monthly.amountCents, paidCurrency, nextBilling, eventTsIso, nowIso
@@ -914,21 +986,41 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         `UPDATE credit_codes
          SET subscription_id = ?1, subscription_status = 'active',
              subscription_expires_at = ?2, updated_at = ?3
-         WHERE id = ?4`
-      ).bind(subId, nextBilling, nowIso, cc.id),
+         WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
+           AND changes() > 0`
+      ).bind(subId, nextBilling, nowIso, mode),
     ];
     if (order && order.status === 'pending') {
       subStmts.push(
         env.DB.prepare(
           `UPDATE orders
            SET status = 'paid', dodo_subscription_id = ?2, buyer_email = ?3,
-               paid_amount_cents = ?4, amount_check = 'ok', credit_code_id = ?5, paid_at = ?6
-           WHERE id = ?1 AND status = 'pending'`
-        ).bind(order.id, subId, buyerEmail, recurringAmount ?? order.amount_cents, cc.id, nowIso)
+               paid_amount_cents = ?4, paid_currency = ?5, amount_check = 'ok',
+               credit_code_id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?2 AND mode = ?7),
+               paid_at = ?6
+           WHERE id = ?1 AND status = 'pending' AND EXISTS (
+             SELECT 1 FROM subscriptions WHERE dodo_subscription_id = ?2 AND mode = ?7 AND status = 'active'
+           )`
+        ).bind(order.id, subId, buyerEmail, recurringAmount ?? order.amount_cents, paidCurrency, nowIso, mode)
       );
     }
-    await env.DB.batch(subStmts);
+    const subBatchRes = await env.DB.batch(subStmts);
+    const subApplied = subBatchRes && subBatchRes[0] && subBatchRes[0].meta && subBatchRes[0].meta.changes > 0;
 
+    if (createdFreshCode) {
+      const boundSub = await env.DB.prepare(
+        'SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?2'
+      ).bind(subId, mode).first();
+      if (!boundSub || boundSub.credit_code_id !== cc.id) {
+        await env.DB.prepare(
+          'DELETE FROM credit_codes WHERE id = ?1 AND subscription_id IS NULL AND credits_total_granted = 0'
+        ).bind(cc.id).run();
+      }
+    }
+
+    if (!subApplied) {
+      return json({ received: true, duplicate, ignored: 'stale_subscription_event' });
+    }
     return json({ received: true, duplicate, fulfilled: true });
   }
 
@@ -949,44 +1041,59 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     const nextStatus = statusMap[eventType];
     const eventTsMs = event.timestamp ? Date.parse(String(event.timestamp)) : NaN;
     const eventTsIso = Number.isFinite(eventTsMs) ? new Date(eventTsMs).toISOString() : nowIso;
-    const existingSub = await env.DB.prepare(
-      'SELECT last_event_at FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?2'
-    ).bind(subId, mode).first();
-    if (existingSub && existingSub.last_event_at && Date.parse(existingSub.last_event_at) > Date.parse(eventTsIso)) {
-      return json({ received: true, duplicate, ignored: 'stale_subscription_event' });
-    }
-
     const cancelledAt = eventType === 'subscription.cancelled'
       ? String(data.cancelled_at || nowIso)
       : null;
+    const buyerEmail = String((data.customer && data.customer.email) || '').trim().toLowerCase();
+    const productId = String(data.product_id || '').trim();
 
-    await env.DB.batch([
+    // Upsert so a termination event arriving before subscription.active is preserved as a
+    // tombstone, and guard updates with last_event_at <= excluded.last_event_at in SQL.
+    const termRes = await env.DB.batch([
       env.DB.prepare(
-        `UPDATE subscriptions
-         SET status = ?2, cancelled_at = COALESCE(?3, cancelled_at),
-             last_event_at = ?4, updated_at = ?5
-         WHERE dodo_subscription_id = ?1 AND mode = ?6`
-      ).bind(subId, nextStatus, cancelledAt, eventTsIso, nowIso, mode),
+        `INSERT INTO subscriptions (
+           dodo_subscription_id, credit_code_id, email, product_id, mode, status,
+           amount_cents, currency, cancelled_at, last_event_at, created_at, updated_at
+         ) VALUES (?1, NULL, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9, ?9)
+         ON CONFLICT(dodo_subscription_id) DO UPDATE SET
+           status = excluded.status,
+           cancelled_at = COALESCE(excluded.cancelled_at, subscriptions.cancelled_at),
+           last_event_at = excluded.last_event_at,
+           updated_at = excluded.updated_at
+         WHERE subscriptions.last_event_at IS NULL OR subscriptions.last_event_at <= excluded.last_event_at`
+      ).bind(subId, buyerEmail, productId, mode, nextStatus, CURRENCY, cancelledAt, eventTsIso, nowIso),
       env.DB.prepare(
         `UPDATE credit_codes
          SET subscription_status = ?2, updated_at = ?3
-         WHERE subscription_id = ?1 AND mode = ?4`
+         WHERE subscription_id = ?1 AND mode = ?4 AND changes() > 0`
       ).bind(subId, nextStatus, nowIso, mode),
     ]);
+    const applied = termRes && termRes[0] && termRes[0].meta && termRes[0].meta.changes > 0;
+    if (!applied) {
+      return json({ received: true, duplicate, ignored: 'stale_subscription_event' });
+    }
 
     return json({ received: true, duplicate, status: nextStatus });
   }
 
   if (eventType === 'refund.succeeded') {
+    const refundId = String(data.refund_id || verify.webhookId).trim();
     const existingReceipt = await env.DB.prepare(
       'SELECT 1 FROM webhook_events WHERE webhook_id = ?1'
     ).bind(verify.webhookId).first();
-    if (existingReceipt) {
+    const existingRefund = await env.DB.prepare(
+      'SELECT 1 FROM processed_refunds WHERE refund_id = ?1'
+    ).bind(refundId).first();
+    if (existingReceipt || existingRefund) {
       return json({ received: true, duplicate: true, refunded: true });
     }
 
     const paymentId = String(data.payment_id || '').trim();
+    const subIdFromRefund = String(data.subscription_id || '').trim();
     const rawRefund = typeof data.amount === 'number' && data.amount > 0 ? data.amount : null;
+    const refundCurrency = String(data.currency || '').toUpperCase();
+    const eventTsMs = event.timestamp ? Date.parse(String(event.timestamp)) : NaN;
+    const eventTsIso = Number.isFinite(eventTsMs) ? new Date(eventTsMs).toISOString() : nowIso;
 
     for (let attempt = 0; attempt < 5; attempt++) {
       let order = null;
@@ -998,16 +1105,106 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?1 AND mode = ?2')
           .bind(orderRef, mode).first();
       }
-      if (!order || (order.status !== 'paid' && order.status !== 'partially_refunded')) {
+      if (!order && subIdFromRefund) {
+        order = await env.DB.prepare(
+          'SELECT * FROM orders WHERE dodo_subscription_id = ?1 AND mode = ?2 ORDER BY paid_at DESC LIMIT 1'
+        ).bind(subIdFromRefund, mode).first();
+      }
+
+      // Out-of-order refund arriving before payment.succeeded / subscription.active:
+      // return 409 without recording a receipt so Dodo retries once payment settles.
+      if (!order || order.status === 'pending') {
+        return json({
+          error: 'Order payment not yet finalized; retry refund webhook.',
+          code: 'ORDER_PENDING_PAYMENT',
+        }, 409);
+      }
+      if (order.status !== 'paid' && order.status !== 'partially_refunded') {
         return json({ received: true, duplicate: false, ignored: 'order_not_refundable' });
+      }
+
+      const isSubscriptionOrder = Boolean(order.dodo_subscription_id || order.plan === 'pro_monthly');
+      if (isSubscriptionOrder) {
+        // Subscription refund policy (default set by coordinator, configurable by owner):
+        // refund immediately terminates the subscription and reclaims any unused credits on the code.
+        const targetSubId = order.dodo_subscription_id || subIdFromRefund || null;
+        const baseAmount = order.paid_amount_cents || order.amount_cents;
+        const stmts = [
+          env.DB.prepare(
+            `UPDATE orders
+             SET status = 'refunded', refunded_amount_cents = ?2, refunded_at = ?3
+             WHERE id = ?1
+               AND status IN ('paid', 'partially_refunded')
+               AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?4)
+               AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?5)`
+          ).bind(order.id, baseAmount, nowIso, verify.webhookId, refundId),
+          env.DB.prepare(
+            `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
+          ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso),
+          env.DB.prepare(
+            `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, 0, ?6 WHERE changes() > 0`
+          ).bind(refundId, order.id, paymentId || null, rawRefund ?? baseAmount, refundCurrency || order.paid_currency || order.currency, nowIso),
+        ];
+        if (order.credit_code_id) {
+          stmts.push(
+            env.DB.prepare(
+              `UPDATE credit_codes
+               SET subscription_status = 'refunded',
+                   subscription_expires_at = ?1,
+                   credits_balance = 0,
+                   updated_at = ?1
+               WHERE id = ?2 AND changes() > 0`
+            ).bind(nowIso, order.credit_code_id)
+          );
+        }
+        if (targetSubId) {
+          stmts.push(
+            env.DB.prepare(
+              `UPDATE subscriptions
+               SET status = 'refunded', cancelled_at = COALESCE(cancelled_at, ?2),
+                   last_event_at = CASE WHEN last_event_at IS NULL OR last_event_at < ?3 THEN ?3 ELSE last_event_at END,
+                   updated_at = ?2
+               WHERE dodo_subscription_id = ?1 AND mode = ?4 AND changes() > 0`
+            ).bind(targetSubId, nowIso, eventTsIso, mode)
+          );
+        }
+        const batchRes = await env.DB.batch(stmts);
+        const updated = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
+        if (updated) {
+          return json({
+            received: true,
+            duplicate: false,
+            refunded: true,
+            subscriptionTerminated: true,
+          });
+        }
+        const raced = await env.DB.prepare(
+          'SELECT 1 FROM processed_refunds WHERE refund_id = ?1'
+        ).bind(refundId).first();
+        if (raced) return json({ received: true, duplicate: true, refunded: true });
+        continue;
+      }
+
+      // One-time credit pack refund: enforce same-currency denominator and Dodo's `is_partial` flag.
+      const orderBillingCurrency = String(order.paid_currency || order.currency || CURRENCY).toUpperCase();
+      if (data.is_partial !== false && rawRefund !== null && refundCurrency && refundCurrency !== orderBillingCurrency) {
+        return json({
+          error: 'Refund currency does not match order billing currency.',
+          code: 'REFUND_CURRENCY_MISMATCH',
+        }, 422);
       }
 
       const baseAmount = order.paid_amount_cents || order.amount_cents;
       const prevRefunded = order.refunded_amount_cents || 0;
-      const nextRefundedAmount = rawRefund !== null
-        ? Math.min(baseAmount, prevRefunded + rawRefund)
-        : baseAmount;
-      const isPartial = baseAmount > 0 && nextRefundedAmount < baseAmount;
+      const explicitFull = data.is_partial === false;
+      const nextRefundedAmount = (explicitFull || rawRefund === null)
+        ? baseAmount
+        : Math.min(baseAmount, prevRefunded + rawRefund);
+      const isPartial = explicitFull
+        ? false
+        : (rawRefund !== null && baseAmount > 0 && nextRefundedAmount < baseAmount);
       const nextStatus = isPartial ? 'partially_refunded' : 'refunded';
 
       // Compute credits to revoke from the cumulative refunded total so split
@@ -1023,7 +1220,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       const creditsToRevoke = Math.max(0, nextTargetRevoked - prevTargetRevoked);
 
       // Atomically update the order (with optimistic concurrency check on refunded_amount_cents),
-      // record the webhook receipt, and deduct credits in a single D1 batch transaction.
+      // record webhook_events and processed_refunds, and deduct/zero credits in one D1 batch.
       const stmts = [
         env.DB.prepare(
           `UPDATE orders
@@ -1031,12 +1228,17 @@ export async function handleDodoWebhook(request, env, deps = {}) {
            WHERE id = ?1
              AND status IN ('paid', 'partially_refunded')
              AND refunded_amount_cents = ?5
-             AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?6)`
-        ).bind(order.id, nextStatus, nextRefundedAmount, nowIso, prevRefunded, verify.webhookId),
+             AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?6)
+             AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?7)`
+        ).bind(order.id, nextStatus, nextRefundedAmount, nowIso, prevRefunded, verify.webhookId, refundId),
         env.DB.prepare(
           `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
            SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
         ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso),
+        env.DB.prepare(
+          `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
+           SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0`
+        ).bind(refundId, order.id, paymentId || null, rawRefund ?? baseAmount, refundCurrency || orderBillingCurrency, isPartial ? 1 : 0, nowIso),
       ];
       if (order.credit_code_id && (!isPartial || creditsToRevoke > 0)) {
         stmts.push(
@@ -1065,7 +1267,10 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       const racedReceipt = await env.DB.prepare(
         'SELECT 1 FROM webhook_events WHERE webhook_id = ?1'
       ).bind(verify.webhookId).first();
-      if (racedReceipt) {
+      const racedRefund = await env.DB.prepare(
+        'SELECT 1 FROM processed_refunds WHERE refund_id = ?1'
+      ).bind(refundId).first();
+      if (racedReceipt || racedRefund) {
         return json({ received: true, duplicate: true, refunded: true });
       }
     }

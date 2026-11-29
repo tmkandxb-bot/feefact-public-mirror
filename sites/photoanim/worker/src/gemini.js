@@ -68,8 +68,8 @@ export async function convertImageToPrompts(env, { mimeType, base64Data, formats
   });
 
   if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    const err = new Error(`Gemini API error (${res.status}): ${errText.slice(0, 200)}`);
+    const err = new Error(`Gemini API request failed (status=${res.status})`);
+    err.code = 'GEMINI_UPSTREAM_HTTP_ERROR';
     err.status = res.status;
     throw err;
   }
@@ -81,21 +81,27 @@ export async function convertImageToPrompts(env, { mimeType, base64Data, formats
     ? parts.map(p => (typeof p.text === 'string' ? p.text : '')).join('\n').trim()
     : '';
   if (!rawText) {
-    throw new Error('Gemini returned an empty response');
+    const err = new Error('Gemini returned an empty response');
+    err.code = 'GEMINI_EMPTY_RESPONSE';
+    throw err;
   }
 
   let parsed;
   try {
     parsed = extractJsonObject(rawText);
   } catch {
-    throw new Error('Gemini returned non-JSON prompt output');
+    const err = new Error('Gemini returned non-JSON prompt output');
+    err.code = 'GEMINI_INVALID_JSON';
+    throw err;
   }
 
   const prompts = {};
   for (const fmt of formats) {
     const val = parsed && typeof parsed[fmt] === 'string' ? parsed[fmt].trim() : '';
     if (!val) {
-      throw new Error(`Gemini output missing format: ${fmt}`);
+      const err = new Error(`Gemini output missing format: ${fmt}`);
+      err.code = 'GEMINI_MISSING_FORMAT';
+      throw err;
     }
     prompts[fmt] = val;
   }

@@ -9,9 +9,9 @@ routes = [
 ]
 
 [vars]
-DODO_ENVIRONMENT = "test"             # Test Mode only. Switching to "live" is the owner's step after Dodo review.
+DODO_ENVIRONMENT = "test"             # Locked to Test Mode in this build.
 SITE_ORIGIN = "https://photoanim.net"
-GEMINI_MODEL = "gemini-2.5-flash"     # Vision model (~$0.002/image)
+GEMINI_MODEL = "gemini-2.5-flash"     # Vision model
 # Dodo Payments Test Mode product IDs (pdt_xxx). Created in Dodo dashboard; not secret.
 DODO_PRODUCT_ID_CREDITS_200 = ""      # $4.99 USD one-time (200 credits)
 DODO_PRODUCT_ID_PRO_MONTHLY = ""      # $9.99 USD / month subscription

@@ -13,13 +13,13 @@ CREATE TABLE IF NOT EXISTS credit_codes (
   credits_balance INTEGER NOT NULL DEFAULT 0,
   credits_total_granted INTEGER NOT NULL DEFAULT 0,
   subscription_id TEXT,                -- latest Dodo subscription_id if subscribed
-  subscription_status TEXT,            -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | NULL
+  subscription_status TEXT,            -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded' | NULL
   subscription_expires_at TEXT,        -- ISO timestamp (next_billing_date / period end)
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS credit_codes_email_mode ON credit_codes (email, mode);
-CREATE INDEX IF NOT EXISTS credit_codes_sub_id ON credit_codes (subscription_id);
+CREATE UNIQUE INDEX IF NOT EXISTS credit_codes_sub_id_unique ON credit_codes (subscription_id) WHERE subscription_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY,                 -- our reference (pa_ord_...), passed in Dodo metadata.order_id
@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS orders (
   dodo_payment_id TEXT,
   dodo_subscription_id TEXT,
   buyer_email TEXT,                    -- email reported by Dodo webhook
-  paid_amount_cents INTEGER,           -- total_amount reported by Dodo (may include MoR tax)
+  paid_amount_cents INTEGER,           -- total_amount reported by Dodo in paid_currency (may include MoR tax)
+  paid_currency TEXT,                  -- billing currency reported by Dodo (matches refund.currency)
   amount_check TEXT,                   -- 'ok' | 'mismatch' | 'unknown'
   credit_code_id TEXT,                 -- FK -> credit_codes.id once fulfilled
   credits_granted INTEGER NOT NULL DEFAULT 0,
@@ -51,11 +52,11 @@ CREATE INDEX IF NOT EXISTS orders_dodo_sub ON orders (dodo_subscription_id);
 
 CREATE TABLE IF NOT EXISTS subscriptions (
   dodo_subscription_id TEXT PRIMARY KEY,
-  credit_code_id TEXT NOT NULL,
+  credit_code_id TEXT,                 -- nullable when a termination event arrives before subscription.active
   email TEXT NOT NULL,
   product_id TEXT NOT NULL,
-  mode TEXT NOT NULL,                  -- 'test' or 'live'
-  status TEXT NOT NULL,                -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold'
+  mode TEXT NOT NULL,                  -- 'test'
+  status TEXT NOT NULL,                -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded'
   amount_cents INTEGER NOT NULL,
   currency TEXT NOT NULL,
   next_billing_date TEXT,
@@ -98,4 +99,14 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   order_ref TEXT,
   payload TEXT NOT NULL,
   received_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS processed_refunds (
+  refund_id TEXT PRIMARY KEY,          -- Dodo refund_id (deduplicates across distinct webhook_id deliveries)
+  order_id TEXT,
+  payment_id TEXT,
+  amount_cents INTEGER,
+  currency TEXT,
+  is_partial INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
 );
