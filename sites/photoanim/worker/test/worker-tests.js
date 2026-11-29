@@ -795,3 +795,155 @@ test('review regressions: isolated codes, IP cap, partial refund, stale sub, ada
   assert.equal(convNoHistBody.historySaved, false);
   assert.ok(convNoHistBody.results[0].prompts.midjourney);
 });
+
+test('refund regressions: partial status/recovery, split rounding, failed batch retry, overlapping CAS', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+
+  // Create and pay a $4.99 (200 credits) order
+  const co = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'refund@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_ref_1',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_ref_1',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_ref_1',
+        total_amount: 499,
+        currency: 'USD',
+        customer: { email: 'refund@example.com' },
+        product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+        metadata: { order_id: co.orderId },
+      },
+    },
+    { webhookId: 'msg_pay_ref_1', nowMs: t0 }
+  );
+
+  // 1. Failed refund batch does NOT commit webhook_events, so retry succeeds (BUG_0002)
+  const origBatch = env.DB.batch.bind(env.DB);
+  let failOnce = true;
+  env.DB.batch = async (stmts) => {
+    if (failOnce) {
+      failOnce = false;
+      throw new Error('transient D1 error');
+    }
+    return origBatch(stmts);
+  };
+
+  await assert.rejects(
+    () => sendSignedWebhook(
+      env,
+      {
+        type: 'refund.succeeded',
+        timestamp: new Date(t0).toISOString(),
+        data: { payment_id: 'pay_ref_1', amount: 100 },
+      },
+      { webhookId: 'msg_ref_split_1', nowMs: t0 }
+    ),
+    /transient D1 error/
+  );
+  // Receipt must NOT have been committed
+  const receiptAfterFail = await env.DB.prepare(
+    'SELECT 1 FROM webhook_events WHERE webhook_id = ?1'
+  ).bind('msg_ref_split_1').first();
+  assert.equal(receiptAfterFail, null);
+
+  // Retry same webhook-id succeeds and revokes 41 credits (ceil(200 * 100 / 499))
+  const ref1 = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { payment_id: 'pay_ref_1', amount: 100 },
+    },
+    { webhookId: 'msg_ref_split_1', nowMs: t0 }
+  )).json();
+  assert.equal(ref1.refunded, true);
+  assert.equal(ref1.partial, true);
+  assert.equal(ref1.creditsRevoked, 41);
+
+  // 2. Partially refunded order still accessible via /api/order-status and /api/credits/recover (BUG_0001)
+  const stPartial = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.equal(stPartial.paid, true);
+  assert.equal(stPartial.status, 'partially_refunded');
+  assert.equal(stPartial.creditsBalance, 159);
+
+  const recPartial = await (await handleCreditsRecover(
+    new Request('https://photoanim.net/api/credits/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'refund@example.com', orderId: co.orderId }),
+    }),
+    env
+  )).json();
+  assert.equal(recPartial.recovered, true);
+  assert.equal(recPartial.creditCode, stPartial.creditCode);
+  assert.equal(recPartial.creditsBalance, 159);
+
+  // 3 & 4. Overlapping refund CAS retry + cumulative split rounding (BUG_0003 & BUG_0004)
+  // Simulate a concurrent $1.00 refund committing after the outer refund reads the order
+  let injectOverlap = true;
+  env.DB.batch = async (stmts) => {
+    if (injectOverlap) {
+      injectOverlap = false;
+      // Concurrent refund ($1.00, msg_ref_split_2) commits first while msg_ref_split_3 is mid-flight
+      env.DB.batch = origBatch;
+      const conc = await (await sendSignedWebhook(
+        env,
+        {
+          type: 'refund.succeeded',
+          timestamp: new Date(t0).toISOString(),
+          data: { payment_id: 'pay_ref_1', amount: 100 },
+        },
+        { webhookId: 'msg_ref_split_2', nowMs: t0 }
+      )).json();
+      assert.equal(conc.refunded, true);
+      // Cumulative 200 cents -> ceil(200 * 200 / 499) = 81; delta = 81 - 41 = 40 (not 41!)
+      assert.equal(conc.creditsRevoked, 40);
+    }
+    return origBatch(stmts);
+  };
+
+  // Outer refund ($1.00, msg_ref_split_3) hits CAS mismatch, retries, and applies on top of 200 cents -> 300 cents
+  const ref3 = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { payment_id: 'pay_ref_1', amount: 100 },
+    },
+    { webhookId: 'msg_ref_split_3', nowMs: t0 }
+  )).json();
+  assert.equal(ref3.refunded, true);
+  assert.equal(ref3.partial, true);
+  // Cumulative 300 cents -> ceil(200 * 300 / 499) = 121; delta = 121 - 81 = 40
+  assert.equal(ref3.creditsRevoked, 40);
+
+  const ordAfter = await env.DB.prepare('SELECT status, refunded_amount_cents FROM orders WHERE id = ?1')
+    .bind(co.orderId).first();
+  assert.equal(ordAfter.status, 'partially_refunded');
+  assert.equal(ordAfter.refunded_amount_cents, 300);
+
+  const ccAfter = await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?1')
+    .bind(stPartial.creditCode).first();
+  // 200 - 121 = 79 remaining (exact match with a single $3.00 refund)
+  assert.equal(ccAfter.credits_balance, 79);
+});
