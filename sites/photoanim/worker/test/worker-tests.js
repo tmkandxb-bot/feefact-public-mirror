@@ -2692,3 +2692,102 @@ test('QA round 5 subscription accounting regressions: cross-currency never mixed
   assert.equal(spPay.status, 'refunded');
   assert.equal(spPay.refunded_amount_cents, 1099);
 });
+
+test('Pro monthly cap: 1,000 conversions per billing period, batch counts per image, whole batch rejected over the cap, failure refunds, renewal resets', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+  const period1End = '2026-12-29T12:00:00Z';
+  const period2End = '2027-01-29T12:00:00Z';
+  const subEvent = (type, tsMs, nextBilling) => ({
+    type,
+    timestamp: new Date(tsMs).toISOString(),
+    data: {
+      subscription_id: 'sub_cap_001',
+      product_id: 'pdt_test_pro_monthly',
+      status: 'active',
+      recurring_pre_tax_amount: 999,
+      currency: 'USD',
+      next_billing_date: nextBilling,
+      customer: { customer_id: 'cus_cap', email: 'cap@example.com', name: 'Cap User' },
+    },
+  });
+  const act = await sendSignedWebhook(env, subEvent('subscription.active', t0, period1End), { webhookId: 'msg_cap_act', nowMs: t0 });
+  assert.equal(act.status, 200);
+  const cc = await env.DB.prepare("SELECT code FROM credit_codes WHERE email = 'cap@example.com'").first();
+  const code = cc.code;
+
+  const okFetch = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
+  const convert = (n, nowMs, fetchFn = okFetch) => handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': code },
+      body: JSON.stringify({ images: Array.from({ length: n }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 })) }),
+    }),
+    env,
+    { fetch: fetchFn, now: () => nowMs }
+  );
+  const quota = async (nowMs) => (await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers: { 'X-Credit-Code': code } }),
+    env,
+    { now: () => nowMs }
+  )).json();
+
+  const q0 = await quota(t0);
+  assert.equal(q0.tier, 'pro_monthly');
+  assert.equal(q0.limit, 1000);
+  assert.equal(q0.remaining, 1000);
+
+  // A batch of 10 images counts as 10.
+  const first = await convert(10, t0);
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).remaining, 990);
+
+  // A failed conversion gives the count back.
+  const failed = await convert(10, t0, async () => new Response('boom', { status: 500 }));
+  assert.equal(failed.status, 502);
+  assert.equal((await quota(t0)).remaining, 990);
+
+  // Use up to 995 in total.
+  for (let i = 0; i < 98; i++) assert.equal((await convert(10, t0)).status, 200);
+  assert.equal((await convert(5, t0)).status, 200);
+  assert.equal((await quota(t0)).remaining, 5);
+
+  // A batch larger than what is left is rejected whole and uses nothing.
+  const over = await convert(10, t0);
+  assert.equal(over.status, 402);
+  const overBody = await over.json();
+  assert.equal(overBody.code, 'PRO_MONTHLY_LIMIT_REACHED');
+  assert.equal(overBody.limit, 1000);
+  assert.equal(overBody.remaining, 5);
+  assert.equal(overBody.required, 10);
+  assert.equal((await quota(t0)).remaining, 5);
+
+  // The last 5 still work, then the 1,001st is refused.
+  const last = await convert(5, t0);
+  assert.equal(last.status, 200);
+  assert.equal((await last.json()).remaining, 0);
+  const capped = await convert(1, t0);
+  assert.equal(capped.status, 402);
+  assert.equal((await capped.json()).code, 'PRO_MONTHLY_LIMIT_REACHED');
+
+  // Still capped later in the same billing period (a new calendar month does not reset it).
+  const dec = Date.parse('2026-12-15T00:00:00Z');
+  assert.equal((await convert(1, dec)).status, 402);
+  const status = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': code } }),
+    env,
+    { now: () => dec }
+  )).json();
+  assert.equal(status.isPaid, true);
+  assert.equal(status.limit, 1000);
+  assert.equal(status.remaining, 0);
+
+  // Renewal moves the period end: the count starts again at 1,000.
+  const t1 = Date.parse(period1End);
+  const ren = await sendSignedWebhook(env, subEvent('subscription.renewed', t1, period2End), { webhookId: 'msg_cap_ren', nowMs: t1 });
+  assert.equal(ren.status, 200);
+  assert.equal((await quota(t1)).remaining, 1000);
+  const afterRenewal = await convert(1, t1);
+  assert.equal(afterRenewal.status, 200);
+  assert.equal((await afterRenewal.json()).remaining, 999);
+});

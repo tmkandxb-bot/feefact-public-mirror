@@ -73,6 +73,15 @@ function utcDay(nowMs = Date.now()) {
   return new Date(nowMs).toISOString().slice(0, 10);
 }
 
+// Pro Monthly usage is counted per billing period. The period is identified by the
+// subscription's current period end (Dodo next_billing_date), so the count starts again
+// when a renewal moves that date. Without a period end, fall back to the UTC calendar month.
+function proUsageBucket(cc, nowMs = Date.now()) {
+  return cc.subscription_expires_at
+    ? 'period:' + cc.subscription_expires_at
+    : 'month:' + new Date(nowMs).toISOString().slice(0, 7);
+}
+
 function isSubActive(cc, nowMs = Date.now()) {
   if (!cc || !cc.subscription_status) return false;
   if (cc.subscription_status === 'active') return true;
@@ -136,11 +145,21 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
       return { error: 'Credit code not found.', status: 401 };
     }
     if (isSubActive(cc, nowMs)) {
+      const subjectKey = 'pro:' + cc.id;
+      const bucket = proUsageBucket(cc, nowMs);
+      const usage = await env.DB.prepare(
+        'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+      ).bind(subjectKey, bucket).first();
+      const used = usage ? usage.used_count : 0;
       return {
         tier: 'pro_monthly',
         isPaid: true,
         creditCodeRow: cc,
-        remaining: null,
+        subjectKey,
+        bucket,
+        limit: QUOTAS.PRO_MONTHLY_LIMIT,
+        used,
+        remaining: Math.max(0, QUOTAS.PRO_MONTHLY_LIMIT - used),
         creditsBalance: cc.credits_balance,
         subscriptionStatus: cc.subscription_status,
         subscriptionExpiresAt: cc.subscription_expires_at,
@@ -224,7 +243,6 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
 }
 
 async function reserveQuota(env, caller, count, nowIso) {
-  if (caller.tier === 'pro_monthly') return { ok: true };
   if (caller.tier === 'credits') {
     const r = await env.DB.prepare(
       `UPDATE credit_codes
@@ -240,7 +258,8 @@ async function reserveQuota(env, caller, count, nowIso) {
     return { ok: false, code: 'INSUFFICIENT_CREDITS' };
   }
 
-  // Guest (lifetime limit 1) or Free (daily limit 5): atomic conditional increment.
+  // Guest (lifetime limit 1), Free (daily limit 5) or Pro Monthly (1,000 per billing period):
+  // atomic conditional increment.
   // For free tier, also enforce a per-IP daily cap so rotating unverified emails cannot bypass 5/day.
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
   const reserved = [];
@@ -267,7 +286,9 @@ async function reserveQuota(env, caller, count, nowIso) {
       }
       return {
         ok: false,
-        code: caller.tier === 'guest' ? 'GUEST_QUOTA_EXCEEDED' : 'FREE_QUOTA_EXCEEDED',
+        code: caller.tier === 'guest'
+          ? 'GUEST_QUOTA_EXCEEDED'
+          : caller.tier === 'pro_monthly' ? 'PRO_MONTHLY_LIMIT_REACHED' : 'FREE_QUOTA_EXCEEDED',
       };
     }
     reserved.push(key);
@@ -276,7 +297,6 @@ async function reserveQuota(env, caller, count, nowIso) {
 }
 
 async function rollbackQuota(env, caller, count, nowIso) {
-  if (caller.tier === 'pro_monthly') return;
   if (caller.tier === 'credits') {
     // Pay down any unapplied refund revocation debt before restoring credits_balance,
     // so in-flight failures during a partial refund never exceed granted - used - revoked.
@@ -606,11 +626,13 @@ export async function handleConvert(request, env, deps = {}) {
       GUEST_QUOTA_EXCEEDED: 'Guest trial used (1/1). Register your email for 5 free conversions/day or upgrade.',
       FREE_QUOTA_EXCEEDED: 'Daily free limit reached (5/5). Upgrade for 200 credits ($4.99) or Pro ($9.99/mo).',
       INSUFFICIENT_CREDITS: `Insufficient credits: need ${images.length}, remaining ${caller.creditsBalance ?? 0}.`,
+      PRO_MONTHLY_LIMIT_REACHED: `Pro monthly limit reached: ${QUOTAS.PRO_MONTHLY_LIMIT} conversions per billing period, need ${images.length}, remaining ${caller.remaining ?? 0}. Your allowance starts again at your next renewal.`,
     };
     return json({
       error: messages[reservation.code] || 'Quota exceeded.',
       code: reservation.code,
-      upgradeRequired: true,
+      upgradeRequired: reservation.code !== 'PRO_MONTHLY_LIMIT_REACHED',
+      limit: caller.limit ?? null,
       required: images.length,
       remaining: caller.remaining ?? 0,
     }, 402, request, env);
@@ -677,9 +699,7 @@ export async function handleConvert(request, env, deps = {}) {
     }
   }
 
-  const remaining = caller.tier === 'pro_monthly'
-    ? null
-    : Math.max(0, (caller.remaining ?? 0) - images.length);
+  const remaining = Math.max(0, (caller.remaining ?? 0) - images.length);
   const lockedFormats = caller.isPaid
     ? []
     : QUOTAS.ALL_FORMATS.filter(f => !requestedFormats.includes(f));
@@ -1827,6 +1847,8 @@ export async function handleCreditsStatus(request, env, deps = {}) {
     valid: true,
     tier: caller.tier,
     isPaid: caller.isPaid,
+    remaining: caller.remaining,
+    limit: caller.limit ?? null,
     creditsBalance: caller.creditsBalance,
     subscriptionStatus: caller.subscriptionStatus,
     subscriptionExpiresAt: caller.subscriptionExpiresAt,

@@ -80,8 +80,9 @@ CREATE TABLE IF NOT EXISTS free_passes (
 CREATE INDEX IF NOT EXISTS free_passes_email ON free_passes (email);
 
 CREATE TABLE IF NOT EXISTS quota_usage (
-  subject_key TEXT NOT NULL,           -- 'guest:<hash>' or 'free:<email_hash>'
-  bucket TEXT NOT NULL,                -- 'lifetime' for guest, 'YYYY-MM-DD' (UTC) for free daily
+  subject_key TEXT NOT NULL,           -- 'guest:<hash>', 'free:<email_hash>', 'free_ip:<ip_hash>' or 'pro:<credit_code_id>'
+  bucket TEXT NOT NULL,                -- 'lifetime' for guest, 'YYYY-MM-DD' (UTC) for free daily,
+                                       -- 'period:<subscription period end>' (or 'month:YYYY-MM' UTC) for Pro Monthly
   used_count INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (subject_key, bucket)
