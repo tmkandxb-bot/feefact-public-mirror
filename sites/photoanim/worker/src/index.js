@@ -697,47 +697,33 @@ export async function handleConvert(request, env, deps = {}) {
   }
 
   // Reserve quota/credits atomically BEFORE calling Gemini.
-  const reservation = await reserveQuota(env, caller, images.length, nowIso);
-  // Pro: report the count as it stands after the reservation attempt, never the value read
-  // before it. If that read fails the count is unknown: `remaining` is null and no number
-  // is quoted, while the reservation, the conversion and its rollback carry on unchanged.
+  // The reservation and everything that settles it (the usage re-read, the Gemini calls, the
+  // rollback on failure, the history write) run as one promise that is handed to ctx.waitUntil
+  // before the reservation is taken. The runtime therefore keeps running it if the client
+  // disconnects at any point, instead of dropping the request with the count still charged.
+  // A disconnect aborts the Gemini calls and the reservation is given back.
   const isPro = caller.tier === 'pro_monthly';
-  let proRemainingAfter = null;
-  if (isPro && (reservation.ok || reservation.code === 'PRO_MONTHLY_LIMIT_REACHED')) {
-    try {
-      const usage = await env.DB.prepare(
-        'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
-      ).bind(caller.subjectKey, caller.bucket).first();
-      proRemainingAfter = Math.max(0, caller.limit - (usage ? usage.used_count : 0));
-    } catch {
-      console.error('Pro usage re-read failed:', { code: 'PRO_USAGE_REREAD_FAILED' });
-    }
-  }
-  if (!reservation.ok) {
-    const messages = {
-      GUEST_QUOTA_EXCEEDED: 'Guest trial used (1/1). Register your email for 5 free conversions/day or upgrade.',
-      FREE_QUOTA_EXCEEDED: 'Daily free limit reached (5/5). Upgrade for 200 credits ($4.99) or Pro ($9.99/mo).',
-      INSUFFICIENT_CREDITS: `Insufficient credits: need ${images.length}, remaining ${caller.creditsBalance ?? 0}.`,
-      PRO_MONTHLY_LIMIT_REACHED: `Pro monthly limit reached: ${QUOTAS.PRO_MONTHLY_LIMIT} conversions per billing period, need ${images.length}${proRemainingAfter === null ? '' : `, remaining ${proRemainingAfter}`}. Your allowance starts again at your next renewal.`,
-      PRO_PERIOD_UNCONFIRMED: 'Your current billing period is not confirmed yet (waiting for the renewal confirmation from the payment provider). Nothing was counted; please try again in a few minutes.',
-      PRO_SUBSCRIPTION_CHANGED: 'Your subscription changed while this request was being processed. Nothing was counted; please try again.',
-    };
-    return json({
-      error: messages[reservation.code] || 'Quota exceeded.',
-      code: reservation.code,
-      upgradeRequired: !isPro,
-      limit: caller.limit ?? null,
-      required: images.length,
-      remaining: isPro ? proRemainingAfter : (caller.remaining ?? 0),
-    }, reservation.code === 'PRO_SUBSCRIPTION_CHANGED' ? 409 : 402, request, env);
-  }
-
-  // From here the reservation is held. Everything that settles it (the Gemini calls, the
-  // rollback on failure, the history write) runs as one promise handed to ctx.waitUntil, so
-  // the runtime keeps running it if the client disconnects instead of dropping the request
-  // with the reservation still charged. A disconnect aborts the Gemini calls and is refunded.
   const signal = request.signal || null;
-  const settle = (async () => {
+  let proRemainingAfter = null;
+  // Deferred by one microtask so that waitUntil below is registered before any of it runs.
+  const settle = Promise.resolve().then(async () => {
+    if (signal && signal.aborted) return { ok: false, aborted: true };
+    const reservation = await reserveQuota(env, caller, images.length, nowIso);
+    // Pro: report the count as it stands after the reservation attempt, never the value read
+    // before it. If that read fails the count is unknown: `remaining` is null and no number
+    // is quoted, while the reservation, the conversion and its rollback carry on unchanged.
+    if (isPro && (reservation.ok || reservation.code === 'PRO_MONTHLY_LIMIT_REACHED')) {
+      try {
+        const usage = await env.DB.prepare(
+          'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+        ).bind(caller.subjectKey, caller.bucket).first();
+        proRemainingAfter = Math.max(0, caller.limit - (usage ? usage.used_count : 0));
+      } catch {
+        console.error('Pro usage re-read failed:', { code: 'PRO_USAGE_REREAD_FAILED' });
+      }
+    }
+    if (!reservation.ok) return { ok: false, rejected: reservation.code };
+
     // Process images strictly in memory via Gemini Vision with bounded concurrency
     // to limit peak Worker memory usage, releasing each base64 buffer once converted.
     let results;
@@ -798,11 +784,36 @@ export async function handleConvert(request, env, deps = {}) {
         console.error('Prompt history save failed:', histErr && histErr.message);
       }
     }
+    // A request stays charged only if its result can still reach the user: the client is still
+    // connected, or the prompts are in their history. Gone and nothing saved: give it back.
+    if (signal && signal.aborted && !historySaved) {
+      await rollbackQuota(env, caller, images.length, new Date().toISOString());
+      console.error('Convert abandoned by client:', { code: 'CLIENT_DISCONNECTED', status: null });
+      return { ok: false, aborted: true };
+    }
     return { ok: true, results, modelUsed, historyId, historySaved };
-  })();
+  });
   if (deps.ctx && typeof deps.ctx.waitUntil === 'function') deps.ctx.waitUntil(settle);
 
   const outcome = await settle;
+  if (outcome.rejected) {
+    const messages = {
+      GUEST_QUOTA_EXCEEDED: 'Guest trial used (1/1). Register your email for 5 free conversions/day or upgrade.',
+      FREE_QUOTA_EXCEEDED: 'Daily free limit reached (5/5). Upgrade for 200 credits ($4.99) or Pro ($9.99/mo).',
+      INSUFFICIENT_CREDITS: `Insufficient credits: need ${images.length}, remaining ${caller.creditsBalance ?? 0}.`,
+      PRO_MONTHLY_LIMIT_REACHED: `Pro monthly limit reached: ${QUOTAS.PRO_MONTHLY_LIMIT} conversions per billing period, need ${images.length}${proRemainingAfter === null ? '' : `, remaining ${proRemainingAfter}`}. Your allowance starts again at your next renewal.`,
+      PRO_PERIOD_UNCONFIRMED: 'Your current billing period is not confirmed yet (waiting for the renewal confirmation from the payment provider). Nothing was counted; please try again in a few minutes.',
+      PRO_SUBSCRIPTION_CHANGED: 'Your subscription changed while this request was being processed. Nothing was counted; please try again.',
+    };
+    return json({
+      error: messages[outcome.rejected] || 'Quota exceeded.',
+      code: outcome.rejected,
+      upgradeRequired: !isPro,
+      limit: caller.limit ?? null,
+      required: images.length,
+      remaining: isPro ? proRemainingAfter : (caller.remaining ?? 0),
+    }, outcome.rejected === 'PRO_SUBSCRIPTION_CHANGED' ? 409 : 402, request, env);
+  }
   if (!outcome.ok) {
     if (outcome.aborted) {
       // Nobody is listening any more; 499 is the conventional "client closed request" status.

@@ -3269,6 +3269,9 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
     { name: 'pro', headers: { 'X-Credit-Code': proCode }, images: 3, before: 1000 },
   ];
 
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  const RESERVE_RE = /^\s*UPDATE (quota_usage\s+SET used_count = used_count \+|credit_codes\s+SET credits_balance = credits_balance - )/;
+
   for (const c of cases) {
     assert.equal(await quotaOf(c.headers), c.before, c.name + ' starts full');
 
@@ -3286,6 +3289,12 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
     const controller = new AbortController();
     const waited = [];
     const ctx = { waitUntil: p => waited.push(p) };
+    // How many promises the runtime was already holding when the count was taken.
+    let waitedAtReservation = null;
+    env.DB.prepare = (sql) => {
+      if (waitedAtReservation === null && RESERVE_RE.test(sql)) waitedAtReservation = waited.length;
+      return realPrepare(sql);
+    };
     const responsePromise = handleConvert(
       new Request('https://photoanim.net/api/convert', {
         method: 'POST',
@@ -3301,7 +3310,9 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
     responsePromise.catch(() => {});
 
     await started;
+    env.DB.prepare = realPrepare;
     assert.equal(waited.length, 1, c.name + ': settlement handed to ctx.waitUntil');
+    assert.equal(waitedAtReservation, 1, c.name + ': handed to ctx.waitUntil before the count is taken');
     assert.equal(await quotaOf(c.headers), c.before - c.images, c.name + ' reserved while in flight');
 
     controller.abort();
@@ -3376,5 +3387,96 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
     } finally {
       globalThis.fetch = realFetch;
     }
+  }
+
+  const convertWith = (headers, count, { controller, fetchFn, waited = [] }) => handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ images: Array.from({ length: count }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 })) }),
+      signal: controller.signal,
+    }),
+    env,
+    { ...deps, fetch: fetchFn, ctx: { waitUntil: p => waited.push(p) } }
+  );
+  let geminiCalls = 0;
+  const okAll = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
+  const countingFetch = async (url, init) => { geminiCalls++; return okAll(url, init); };
+  // Runs `onMatch` once, when the first statement matching `re` is prepared.
+  const onPrepare = (re, onMatch) => {
+    let fired = false;
+    env.DB.prepare = (sql) => {
+      if (!fired && re.test(sql)) { fired = true; return onMatch(sql); }
+      return realPrepare(sql);
+    };
+    return () => fired;
+  };
+
+  try {
+    // Pro: disconnect while the count is being re-read, right after it was taken.
+    {
+      const controller = new AbortController();
+      let reserved = false;
+      let aborted = false;
+      env.DB.prepare = (sql) => {
+        if (RESERVE_RE.test(sql)) reserved = true;
+        else if (reserved && !aborted && /^\s*SELECT used_count FROM quota_usage/.test(sql)) { aborted = true; controller.abort(); }
+        return realPrepare(sql);
+      };
+      const res = await convertWith({ 'X-Credit-Code': proCode }, 2, { controller, fetchFn: countingFetch });
+      env.DB.prepare = realPrepare;
+      assert.equal(aborted, true);
+      assert.equal(res.status, 499);
+      assert.equal(geminiCalls, 0);
+      assert.equal(await quotaOf({ 'X-Credit-Code': proCode }), 1000);
+    }
+
+    // Guest: already gone before the count is taken: nothing is reserved at all.
+    {
+      const controller = new AbortController();
+      let reserveStatements = 0;
+      let aborted = false;
+      env.DB.prepare = (sql) => {
+        if (RESERVE_RE.test(sql)) reserveStatements++;
+        else if (!aborted && /^\s*SELECT used_count FROM quota_usage/.test(sql)) { aborted = true; controller.abort(); }
+        return realPrepare(sql);
+      };
+      const res = await convertWith({ 'CF-Connecting-IP': '203.0.113.40' }, 1, { controller, fetchFn: countingFetch });
+      env.DB.prepare = realPrepare;
+      assert.equal(aborted, true);
+      assert.equal(res.status, 499);
+      assert.equal(reserveStatements, 0);
+      assert.equal(geminiCalls, 0);
+      assert.equal(await quotaOf({ 'CF-Connecting-IP': '203.0.113.40' }), 1);
+    }
+
+    // Credits: disconnect while the result is being saved to history, and the save works:
+    // the prompts are in the user's history, so the conversion stays charged.
+    {
+      const controller = new AbortController();
+      const fired = onPrepare(/^\s*INSERT INTO prompt_history/, (sql) => { controller.abort(); return realPrepare(sql); });
+      const res = await convertWith({ 'X-Credit-Code': creditsCode }, 1, { controller, fetchFn: countingFetch });
+      env.DB.prepare = realPrepare;
+      assert.equal(fired(), true);
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).historySaved, true);
+      assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 197);
+      assert.equal(await historyCount(), 2);
+    }
+
+    // Credits: disconnect while saving to history and the save fails: the result can reach
+    // nobody, so the credits come back.
+    {
+      const controller = new AbortController();
+      const fired = onPrepare(/^\s*INSERT INTO prompt_history/, () => { controller.abort(); throw new Error('D1 write failed'); });
+      const res = await convertWith({ 'X-Credit-Code': creditsCode }, 2, { controller, fetchFn: countingFetch });
+      env.DB.prepare = realPrepare;
+      assert.equal(fired(), true);
+      assert.equal(res.status, 499);
+      assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 197);
+      assert.equal(await historyCount(), 2);
+    }
+  } finally {
+    env.DB.prepare = realPrepare;
   }
 });
