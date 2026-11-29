@@ -14,6 +14,11 @@ export function d1() {
         _sql: q,
         _params: () => params,
         bind(...args) {
+          // D1 binds positionally: the number of values must match the highest ?N in the SQL.
+          const highest = Math.max(0, ...[...q.matchAll(/:p(\d+)/g)].map(m => Number(m[1])));
+          if (args.length !== highest) {
+            throw new Error(`Wrong number of parameter bindings for SQL query: ${args.length} bound, ?${highest} is the highest placeholder.`);
+          }
           params = {};
           args.forEach((v, i) => {
             if (q.includes(`:p${i + 1}`)) params[`p${i + 1}`] = v;

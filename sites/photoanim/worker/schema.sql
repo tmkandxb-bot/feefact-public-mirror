@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS credit_codes (
   subscription_status TEXT,            -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded' | NULL
   subscription_expires_at TEXT,        -- ISO timestamp: access confirmed until (latest period end Dodo confirmed; only moves forward)
   usage_period_key TEXT,               -- Pro usage period the 1,000 are counted in: 'initial', 'pay:<renewing payment_id>' or 'noid:<period end>'; changes only on a confirmed renewal
+  usage_period_end TEXT,               -- period end reported by the renewal that opened the current usage period (orders renewals; not the access end)
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

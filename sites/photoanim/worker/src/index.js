@@ -78,18 +78,21 @@ function canonicalIso(value) {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
-// A Pro credit code holds two separate facts about its subscription period:
-//   subscription_expires_at  until when access is confirmed (the paid-through time), and
-//   usage_period_key         which usage period the 1,000 conversions are counted in.
+// A Pro credit code holds separate facts about its subscription period:
+//   subscription_expires_at  until when access is confirmed (the paid-through time),
+//   usage_period_key         which usage period the 1,000 conversions are counted in, and
+//   usage_period_end         the period end reported by the renewal that opened that usage period.
 // They move independently. The access end only ever moves forward, to the latest end Dodo has
 // confirmed through any signal. The usage period changes only on a confirmed renewal, so an
 // extension of the current period (of any length) keeps the same count, and a renewal (of any
-// length) starts a new one.
+// length) starts a new one. A renewal is ordered against usage_period_end, not against the
+// access end, so a payment that only extended access first cannot hide the renewal behind it.
 //
-// Both are decided inside the UPDATE, against the row's current values, never against values
+// All of it is decided inside the UPDATE, against the row's current values, never against values
 // read earlier: signals handled at the same time, late or out of order cannot undo each other.
 // `end` and `key` are SQL parameters: the reported period end as canonical ISO time (or NULL),
 // and for a renewal the renewing payment as 'pay:<payment_id>' (or NULL when Dodo gives none).
+// A non-renewal statement does not reference `key`, so it must not be bound.
 function proPeriodSetSql({ end, key = null, renewal = false }) {
   const expires = `CASE
       WHEN ${end} IS NULL THEN subscription_expires_at
@@ -99,30 +102,40 @@ function proPeriodSetSql({ end, key = null, renewal = false }) {
     END`;
   if (!renewal) {
     // Activation, a restated date, or a payment that is not a renewal: open the first usage
-    // period if there is none, otherwise leave the usage period alone.
+    // period if there is none (a row from before this column existed counts as the first
+    // period), otherwise leave the usage period alone.
     return `usage_period_key = COALESCE(usage_period_key, 'initial'),
+            usage_period_end = CASE
+              WHEN COALESCE(usage_period_key, 'initial') = 'initial' AND usage_period_end IS NULL
+                THEN COALESCE(subscription_expires_at, ${end})
+              ELSE usage_period_end
+            END,
             subscription_expires_at = ${expires}`;
   }
   // The same renewal can be reported twice (subscription.renewed and its payment.succeeded).
   // It is the same usage period when the payment id matches; when one of the two signals has no
-  // payment id, when its end is within a day of the access end already recorded for it.
+  // payment id, when its end is within a day of the end that opened the current usage period.
+  const current = `COALESCE(usage_period_key, 'initial')`;
   const samePeriod = `(
-      (${key} IS NOT NULL AND usage_period_key = ${key})
+      (${key} IS NOT NULL AND ${current} = ${key})
       OR (
-        ((${key} IS NULL AND usage_period_key != 'initial')
-          OR (${key} IS NOT NULL AND usage_period_key LIKE 'noid:%'))
-        AND julianday(subscription_expires_at) IS NOT NULL
-        AND ABS(julianday(${end}) - julianday(subscription_expires_at)) < 1.0
+        ((${key} IS NULL AND ${current} != 'initial')
+          OR (${key} IS NOT NULL AND ${current} LIKE 'noid:%'))
+        AND julianday(usage_period_end) IS NOT NULL
+        AND ABS(julianday(${end}) - julianday(usage_period_end)) < 1.0
       )
     )`;
-  // A renewal that is not newer than the access end already confirmed is an old one delivered
-  // late: it never moves the usage period back.
-  const newer = `(julianday(subscription_expires_at) IS NULL
-      OR julianday(${end}) > julianday(subscription_expires_at))`;
-  return `usage_period_key = CASE
-              WHEN usage_period_key IS NULL OR (NOT ${samePeriod} AND ${newer})
-                THEN COALESCE(${key}, 'noid:' || ${end})
-              ELSE usage_period_key
+  // A renewal that is not newer than the one that opened the current usage period is an old one
+  // delivered late: it never moves the usage period back. For a first period with no recorded
+  // end (a row from before these columns), the access end stands in for it.
+  const openedEnd = `COALESCE(usage_period_end, subscription_expires_at)`;
+  const newer = `(julianday(${openedEnd}) IS NULL OR julianday(${end}) > julianday(${openedEnd}))`;
+  const opens = `(NOT ${samePeriod} AND ${newer})`;
+  return `usage_period_key = CASE WHEN ${opens} THEN COALESCE(${key}, 'noid:' || ${end}) ELSE ${current} END,
+            usage_period_end = CASE
+              WHEN ${opens} THEN ${end}
+              WHEN ${samePeriod} AND julianday(${end}) > julianday(usage_period_end) THEN ${end}
+              ELSE COALESCE(usage_period_end, subscription_expires_at)
             END,
             subscription_expires_at = ${expires}`;
 }
@@ -139,12 +152,14 @@ function syncNextBillingDateSql() {
 }
 
 // Pro Monthly usage is counted per confirmed billing period. There is no calendar-month
-// fallback: without a usage period and an access end that is still in the future, the period is
-// unconfirmed and nothing can be converted against it.
+// fallback: without an access end that is still in the future, the period is unconfirmed and
+// nothing can be converted against it. A row from before usage_period_key existed is in its
+// first usage period.
 function proPeriod(cc, nowMs = Date.now()) {
   const end = canonicalIso(cc.subscription_expires_at);
-  if (!cc.usage_period_key || !end || Date.parse(end) <= nowMs) return null;
-  return { end, key: cc.usage_period_key, bucket: 'period:' + cc.usage_period_key };
+  if (!end || Date.parse(end) <= nowMs) return null;
+  const key = cc.usage_period_key || 'initial';
+  return { end, key, bucket: 'period:' + key };
 }
 
 function isSubActive(cc, nowMs = Date.now()) {
@@ -241,6 +256,7 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
         creditCodeRow: cc,
         subjectKey,
         bucket,
+        periodKey: period.key,
         periodConfirmed: true,
         limit: QUOTAS.PRO_MONTHLY_LIMIT,
         used,
@@ -361,10 +377,10 @@ async function reserveQuota(env, caller, count, nowIso) {
          AND EXISTS (
            SELECT 1 FROM credit_codes
            WHERE id = ?6 AND subscription_status IN ('active', 'cancelled')
-             AND usage_period_key = ?7
+             AND COALESCE(usage_period_key, 'initial') = ?7
              AND julianday(subscription_expires_at) > julianday(?2)
          )`
-    ).bind(count, nowIso, caller.subjectKey, caller.bucket, caller.limit, cc.id, cc.usage_period_key).run();
+    ).bind(count, nowIso, caller.subjectKey, caller.bucket, caller.limit, cc.id, caller.periodKey).run();
     if (upd.meta && upd.meta.changes > 0) return { ok: true };
     const current = await env.DB.prepare(
       'SELECT subscription_status, subscription_expires_at, usage_period_key FROM credit_codes WHERE id = ?1'
@@ -372,7 +388,7 @@ async function reserveQuota(env, caller, count, nowIso) {
     const currentEnd = current ? canonicalIso(current.subscription_expires_at) : null;
     const stillSamePeriod = current &&
       (current.subscription_status === 'active' || current.subscription_status === 'cancelled') &&
-      current.usage_period_key === cc.usage_period_key &&
+      (current.usage_period_key || 'initial') === caller.periodKey &&
       currentEnd !== null && Date.parse(currentEnd) > Date.parse(nowIso);
     return { ok: false, code: stillSamePeriod ? 'PRO_MONTHLY_LIMIT_REACHED' : 'PRO_SUBSCRIPTION_CHANGED' };
   }
@@ -1095,14 +1111,14 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         await env.DB.batch([
           env.DB.prepare(
             `UPDATE credit_codes
-             SET ${proPeriodSetSql({ end: '?3', key: '?4', renewal: isRenewal })},
-                 updated_at = ?5
+             SET ${proPeriodSetSql({ end: '?3', key: '?5', renewal: isRenewal })},
+                 updated_at = ?4
              WHERE id = (
                  SELECT credit_code_id FROM subscriptions
                  WHERE dodo_subscription_id = ?1 AND mode = ?2 AND status = 'active'
                )
                AND subscription_status = 'active'`
-          ).bind(subId, mode, paidThrough, isRenewal && payId ? 'pay:' + payId : null, nowIso),
+          ).bind(...[subId, mode, paidThrough, nowIso], ...(isRenewal ? [payId ? 'pay:' + payId : null] : [])),
           env.DB.prepare(syncNextBillingDateSql()).bind(subId, mode),
         ]);
       }
@@ -1340,7 +1356,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
              updated_at = ?3
          WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
            AND changes() > 0`
-      ).bind(subId, periodEnd, nowIso, mode, renewalKey),
+      ).bind(...[subId, periodEnd, nowIso, mode], ...(isRenewal ? [renewalKey] : [])),
       env.DB.prepare(syncNextBillingDateSql()).bind(subId, mode),
     ];
     if (order && order.status === 'pending') {
