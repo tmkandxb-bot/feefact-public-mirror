@@ -73,13 +73,37 @@ function utcDay(nowMs = Date.now()) {
   return new Date(nowMs).toISOString().slice(0, 10);
 }
 
-// Pro Monthly usage is counted per billing period. The period is identified by the
-// subscription's current period end (Dodo next_billing_date), so the count starts again
-// when a renewal moves that date. Without a period end, fall back to the UTC calendar month.
-function proUsageBucket(cc, nowMs = Date.now()) {
-  return cc.subscription_expires_at
-    ? 'period:' + cc.subscription_expires_at
-    : 'month:' + new Date(nowMs).toISOString().slice(0, 7);
+function canonicalIso(value) {
+  const ms = value ? Date.parse(String(value)) : NaN;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+// Two period ends closer than this are the same billing period (a monthly period is 28+ days),
+// so a reformatted or slightly shifted date for the period already stored never starts a new count.
+const PRO_SAME_PERIOD_TOLERANCE_MS = 24 * 60 * 60 * 1000;
+
+// Decide which period end to store when Dodo reports one. Returns the stored value untouched
+// when the incoming one is missing, invalid or the same period; `forwardOnly` also ignores
+// an earlier date (used for payments, which may be redelivered late).
+function resolvePeriodEnd(storedEnd, incomingEnd, { forwardOnly = false } = {}) {
+  const incoming = canonicalIso(incomingEnd);
+  if (!incoming) return storedEnd ?? null;
+  const stored = canonicalIso(storedEnd);
+  if (!stored) return String(incomingEnd);
+  const diff = Date.parse(incoming) - Date.parse(stored);
+  if (Math.abs(diff) < PRO_SAME_PERIOD_TOLERANCE_MS) return storedEnd;
+  if (forwardOnly && diff < 0) return storedEnd;
+  return String(incomingEnd);
+}
+
+// Pro Monthly usage is counted per confirmed billing period, identified by the period end Dodo
+// reported (next_billing_date, or the service period of a renewal payment). There is no
+// calendar-month fallback: without a valid period end that is still in the future the period
+// is unconfirmed and nothing can be converted against it.
+function proPeriod(cc, nowMs = Date.now()) {
+  const end = canonicalIso(cc.subscription_expires_at);
+  if (!end || Date.parse(end) <= nowMs) return null;
+  return { end, bucket: 'period:' + end };
 }
 
 function isSubActive(cc, nowMs = Date.now()) {
@@ -146,7 +170,26 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
     }
     if (isSubActive(cc, nowMs)) {
       const subjectKey = 'pro:' + cc.id;
-      const bucket = proUsageBucket(cc, nowMs);
+      const period = proPeriod(cc, nowMs);
+      if (!period) {
+        // Subscription is active but its current billing period is not confirmed (no period end
+        // on record, or the recorded one has passed and no renewal has been seen yet).
+        return {
+          tier: 'pro_monthly',
+          isPaid: true,
+          creditCodeRow: cc,
+          subjectKey,
+          bucket: null,
+          periodConfirmed: false,
+          limit: QUOTAS.PRO_MONTHLY_LIMIT,
+          used: null,
+          remaining: null,
+          creditsBalance: cc.credits_balance,
+          subscriptionStatus: cc.subscription_status,
+          subscriptionExpiresAt: cc.subscription_expires_at,
+        };
+      }
+      const bucket = period.bucket;
       const usage = await env.DB.prepare(
         'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
       ).bind(subjectKey, bucket).first();
@@ -157,6 +200,7 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
         creditCodeRow: cc,
         subjectKey,
         bucket,
+        periodConfirmed: true,
         limit: QUOTAS.PRO_MONTHLY_LIMIT,
         used,
         remaining: Math.max(0, QUOTAS.PRO_MONTHLY_LIMIT - used),
@@ -258,8 +302,37 @@ async function reserveQuota(env, caller, count, nowIso) {
     return { ok: false, code: 'INSUFFICIENT_CREDITS' };
   }
 
-  // Guest (lifetime limit 1), Free (daily limit 5) or Pro Monthly (1,000 per billing period):
-  // atomic conditional increment.
+  if (caller.tier === 'pro_monthly') {
+    if (!caller.periodConfirmed) return { ok: false, code: 'PRO_PERIOD_UNCONFIRMED' };
+    // Pro Monthly (1,000 per billing period): the increment only applies while the credit code
+    // still holds the same subscription period that was read for this request, checked in the
+    // same statement, so a refund or a period change landing in between cannot be spent against.
+    const cc = caller.creditCodeRow;
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
+       VALUES (?1, ?2, 0, ?3)`
+    ).bind(caller.subjectKey, caller.bucket, nowIso).run();
+    const upd = await env.DB.prepare(
+      `UPDATE quota_usage
+       SET used_count = used_count + ?1, updated_at = ?2
+       WHERE subject_key = ?3 AND bucket = ?4 AND used_count + ?1 <= ?5
+         AND EXISTS (
+           SELECT 1 FROM credit_codes
+           WHERE id = ?6 AND subscription_status IN ('active', 'cancelled')
+             AND subscription_expires_at = ?7
+         )`
+    ).bind(count, nowIso, caller.subjectKey, caller.bucket, caller.limit, cc.id, cc.subscription_expires_at).run();
+    if (upd.meta && upd.meta.changes > 0) return { ok: true };
+    const current = await env.DB.prepare(
+      'SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1'
+    ).bind(cc.id).first();
+    const stillSamePeriod = current &&
+      (current.subscription_status === 'active' || current.subscription_status === 'cancelled') &&
+      current.subscription_expires_at === cc.subscription_expires_at;
+    return { ok: false, code: stillSamePeriod ? 'PRO_MONTHLY_LIMIT_REACHED' : 'PRO_SUBSCRIPTION_CHANGED' };
+  }
+
+  // Guest (lifetime limit 1) or Free (daily limit 5): atomic conditional increment.
   // For free tier, also enforce a per-IP daily cap so rotating unverified emails cannot bypass 5/day.
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
   const reserved = [];
@@ -286,9 +359,7 @@ async function reserveQuota(env, caller, count, nowIso) {
       }
       return {
         ok: false,
-        code: caller.tier === 'guest'
-          ? 'GUEST_QUOTA_EXCEEDED'
-          : caller.tier === 'pro_monthly' ? 'PRO_MONTHLY_LIMIT_REACHED' : 'FREE_QUOTA_EXCEEDED',
+        code: caller.tier === 'guest' ? 'GUEST_QUOTA_EXCEEDED' : 'FREE_QUOTA_EXCEEDED',
       };
     }
     reserved.push(key);
@@ -627,20 +698,19 @@ export async function handleConvert(request, env, deps = {}) {
 
   // Reserve quota/credits atomically BEFORE calling Gemini.
   const reservation = await reserveQuota(env, caller, images.length, nowIso);
-  // Pro: report the count as it stands after the reservation attempt, not the value read
-  // before it, so overlapping requests near the cap do not overstate what is left.
+  // Pro: report the count as it stands after the reservation attempt, never the value read
+  // before it. If that read fails the count is unknown: `remaining` is null and no number
+  // is quoted, while the reservation, the conversion and its rollback carry on unchanged.
+  const isPro = caller.tier === 'pro_monthly';
   let proRemainingAfter = null;
-  if (caller.tier === 'pro_monthly') {
+  if (isPro && (reservation.ok || reservation.code === 'PRO_MONTHLY_LIMIT_REACHED')) {
     try {
       const usage = await env.DB.prepare(
         'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
       ).bind(caller.subjectKey, caller.bucket).first();
       proRemainingAfter = Math.max(0, caller.limit - (usage ? usage.used_count : 0));
-      if (!reservation.ok) caller.remaining = proRemainingAfter;
-    } catch (readErr) {
-      // Display-only read: on failure keep the pre-reservation figures and carry on,
-      // so a held reservation always reaches the conversion and its rollback path.
-      console.error('Pro usage re-read failed:', readErr && readErr.message);
+    } catch {
+      console.error('Pro usage re-read failed:', { code: 'PRO_USAGE_REREAD_FAILED' });
     }
   }
   if (!reservation.ok) {
@@ -648,16 +718,18 @@ export async function handleConvert(request, env, deps = {}) {
       GUEST_QUOTA_EXCEEDED: 'Guest trial used (1/1). Register your email for 5 free conversions/day or upgrade.',
       FREE_QUOTA_EXCEEDED: 'Daily free limit reached (5/5). Upgrade for 200 credits ($4.99) or Pro ($9.99/mo).',
       INSUFFICIENT_CREDITS: `Insufficient credits: need ${images.length}, remaining ${caller.creditsBalance ?? 0}.`,
-      PRO_MONTHLY_LIMIT_REACHED: `Pro monthly limit reached: ${QUOTAS.PRO_MONTHLY_LIMIT} conversions per billing period, need ${images.length}, remaining ${caller.remaining ?? 0}. Your allowance starts again at your next renewal.`,
+      PRO_MONTHLY_LIMIT_REACHED: `Pro monthly limit reached: ${QUOTAS.PRO_MONTHLY_LIMIT} conversions per billing period, need ${images.length}${proRemainingAfter === null ? '' : `, remaining ${proRemainingAfter}`}. Your allowance starts again at your next renewal.`,
+      PRO_PERIOD_UNCONFIRMED: 'Your current billing period is not confirmed yet (waiting for the renewal confirmation from the payment provider). Nothing was counted; please try again in a few minutes.',
+      PRO_SUBSCRIPTION_CHANGED: 'Your subscription changed while this request was being processed. Nothing was counted; please try again.',
     };
     return json({
       error: messages[reservation.code] || 'Quota exceeded.',
       code: reservation.code,
-      upgradeRequired: reservation.code !== 'PRO_MONTHLY_LIMIT_REACHED',
+      upgradeRequired: !isPro,
       limit: caller.limit ?? null,
       required: images.length,
-      remaining: caller.remaining ?? 0,
-    }, 402, request, env);
+      remaining: isPro ? proRemainingAfter : (caller.remaining ?? 0),
+    }, reservation.code === 'PRO_SUBSCRIPTION_CHANGED' ? 409 : 402, request, env);
   }
 
   // From here the reservation is held. Everything that settles it (the Gemini calls, the
@@ -746,7 +818,7 @@ export async function handleConvert(request, env, deps = {}) {
   }
   const { results, modelUsed, historyId, historySaved } = outcome;
 
-  const remaining = proRemainingAfter !== null
+  const remaining = isPro
     ? proRemainingAfter
     : Math.max(0, (caller.remaining ?? 0) - images.length);
   const lockedFormats = caller.isPaid
@@ -951,7 +1023,40 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         }
         await env.DB.batch(subPayStmts);
       }
-      return json({ received: true, duplicate, handled: 'deferred_to_subscription_event' });
+      // A renewal payment names the service period it pays for. Confirm that period now, so a
+      // subscriber is not held at the old period's count until subscription.renewed arrives.
+      // Forward only, and only for a subscription that is already known and active.
+      const paidThrough = (Array.isArray(data.service_periods) ? data.service_periods : [])
+        .filter(sp => sp && String(sp.subscription_id || '').trim() === subId)
+        .map(sp => canonicalIso(sp.ends_at))
+        .filter(Boolean)
+        .sort()
+        .pop() || null;
+      let periodConfirmed = false;
+      if (paidThrough) {
+        const sub = await env.DB.prepare(
+          `SELECT c.id AS credit_code_id, c.subscription_expires_at
+           FROM subscriptions s JOIN credit_codes c ON c.id = s.credit_code_id
+           WHERE s.dodo_subscription_id = ?1 AND s.mode = ?2 AND s.status = 'active'
+             AND c.subscription_status = 'active'`
+        ).bind(subId, mode).first();
+        const nextEnd = sub ? resolvePeriodEnd(sub.subscription_expires_at, paidThrough, { forwardOnly: true }) : null;
+        if (sub && nextEnd !== sub.subscription_expires_at) {
+          const adv = await env.DB.batch([
+            env.DB.prepare(
+              `UPDATE credit_codes
+               SET subscription_expires_at = ?2, updated_at = ?3
+               WHERE id = ?1 AND subscription_status = 'active' AND subscription_expires_at IS ?4`
+            ).bind(sub.credit_code_id, nextEnd, nowIso, sub.subscription_expires_at),
+            env.DB.prepare(
+              `UPDATE subscriptions SET next_billing_date = ?2, updated_at = ?3
+               WHERE dodo_subscription_id = ?1 AND mode = ?4 AND status = 'active' AND changes() > 0`
+            ).bind(subId, nextEnd, nowIso, mode),
+          ]);
+          periodConfirmed = Boolean(adv && adv[0] && adv[0].meta && adv[0].meta.changes > 0);
+        }
+      }
+      return json({ received: true, duplicate, handled: 'deferred_to_subscription_event', periodConfirmed });
     }
 
     let order = null;
@@ -1088,6 +1193,8 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       cc = await createCreditCode(env, buyerEmail, mode, nowIso);
       createdFreshCode = true;
     }
+    // Keep the stored period end when this event carries none or only restates the same period.
+    const periodEnd = resolvePeriodEnd(cc.subscription_expires_at, nextBilling);
 
     // If a termination event (e.g. subscription.cancelled) arrived before subscription.active
     // and created a tombstone with credit_code_id IS NULL, preserve its newer status and
@@ -1117,7 +1224,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                updated_at = ?3
            WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
              AND changes() > 0`
-        ).bind(subId, nextBilling, nowIso, mode),
+        ).bind(subId, periodEnd, nowIso, mode),
       ];
       if (order && order.status === 'pending') {
         tombStmts.push(
@@ -1161,7 +1268,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
            status = 'active',
            amount_cents = excluded.amount_cents,
            currency = excluded.currency,
-           next_billing_date = excluded.next_billing_date,
+           next_billing_date = COALESCE(excluded.next_billing_date, subscriptions.next_billing_date),
            cancelled_at = NULL,
            last_event_at = excluded.last_event_at,
            updated_at = excluded.updated_at
@@ -1177,7 +1284,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
              subscription_expires_at = ?2, updated_at = ?3
          WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
            AND changes() > 0`
-      ).bind(subId, nextBilling, nowIso, mode),
+      ).bind(subId, periodEnd, nowIso, mode),
     ];
     if (order && order.status === 'pending') {
       subStmts.push(

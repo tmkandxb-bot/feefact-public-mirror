@@ -16,9 +16,12 @@ Cloudflare Worker backend for `photoanim.net` (`/api/*`). Static pages are serve
 ### Pro Monthly cap (1,000 per billing period)
 
 - Each image converted counts as 1, so a batch of 10 counts as 10 (same as credits).
-- The period is the subscription's billing period: usage is stored in `quota_usage` under `pro:<credit_code_id>` with bucket `period:<subscription_expires_at>` (Dodo `next_billing_date`). A `subscription.renewed` event moves that date and the count starts again at 0; unused conversions do not carry over. If no period end is stored, the bucket falls back to the UTC calendar month (`month:YYYY-MM`).
+- The period is the subscription's confirmed billing period: usage is stored in `quota_usage` under `pro:<credit_code_id>` with bucket `period:<period end as canonical ISO time>`. The period end comes from Dodo: `next_billing_date` on `subscription.active` / `subscription.renewed`, or the `service_periods[].ends_at` of a renewal `payment.succeeded` for that subscription (forward only), whichever arrives first. A new period starts the count at 0; unused conversions do not carry over.
+- There is no calendar-month fallback. A period end that is restated in another format, moves by less than 24 hours, or is missing from a later event is the same period and never resets the count.
+- If no period end is on record, or the recorded one has passed and no renewal has been seen, the period is unconfirmed: `POST /api/convert` returns `402` `PRO_PERIOD_UNCONFIRMED`, nothing is counted, and quota endpoints return `remaining: null`. The old period's leftover cannot be spent.
+- The count is taken in one statement that also checks the credit code still holds the same subscription period (`active` or `cancelled`, same period end). If a refund or a period change lands first, the request gets `409` `PRO_SUBSCRIPTION_CHANGED`, nothing is counted and Gemini is not called.
 - A request that would go over the cap is rejected whole with `402` `PRO_MONTHLY_LIMIT_REACHED` (`limit`, `remaining`, `required`); nothing is counted. A failed Gemini call gives the count back.
-- `GET /api/quota` and `GET /api/credits/status` return `limit: 1000` and `remaining` for an active subscription.
+- `GET /api/quota` and `GET /api/credits/status` return `limit: 1000` and `remaining` for an active subscription. `POST /api/convert` reports `remaining` as read after the count was taken; if that read fails, `remaining` is `null` (no number is quoted) and only the fixed code `PRO_USAGE_REREAD_FAILED` is logged.
 - A cancelled subscription keeps the same count until its period end. A credit pack is a separate credit code and is not drawn on when the cap is reached.
 
 ## Endpoints

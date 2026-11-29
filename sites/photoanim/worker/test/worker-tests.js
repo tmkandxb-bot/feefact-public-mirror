@@ -2793,7 +2793,7 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
 
   // A competing request takes the last conversion between this request's quota read and its
   // reservation: the rejection must report the count as it is now (0), not the stale read (1).
-  const bucket2 = 'period:' + period2End;
+  const bucket2 = 'period:' + new Date(period2End).toISOString();
   await env.DB.prepare("UPDATE quota_usage SET used_count = 999 WHERE subject_key LIKE 'pro:%' AND bucket = ?1")
     .bind(bucket2).run();
   assert.equal((await quota(t1)).remaining, 1);
@@ -2815,32 +2815,359 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
   assert.equal(lostBody.remaining, 0);
   assert.match(lostBody.error, /remaining 0\./);
 
-  // If the re-read of the count fails after a successful reservation, the conversion still runs
-  // (the reservation is never left held without a result) and a Gemini failure still refunds it.
-  await env.DB.prepare("UPDATE quota_usage SET used_count = 990 WHERE subject_key LIKE 'pro:%' AND bucket = ?1")
-    .bind(bucket2).run();
-  const failRereadOnce = () => {
+  // If the re-read of the count fails after the reservation attempt, the count is unknown:
+  // `remaining` is null (never a stale number), the conversion still runs, a Gemini failure
+  // still refunds, and the log carries a fixed code instead of the raw exception text.
+  const setUsed = n => env.DB.prepare("UPDATE quota_usage SET used_count = ?2 WHERE subject_key LIKE 'pro:%' AND bucket = ?1")
+    .bind(bucket2, n).run();
+  const SECRET_TEXT = 'leak-me@example.com IMAGE_MARKER_123';
+  // Fails the first usage read that follows a reservation UPDATE; `beforeUpdate` runs once just
+  // before that UPDATE executes (a competing request landing between read and reservation).
+  const failReread = ({ beforeUpdate } = {}) => {
     let seenUpdate = false;
     env.DB.prepare = (sql) => {
-      if (/^\s*UPDATE quota_usage\s+SET used_count = used_count \+/.test(sql)) seenUpdate = true;
-      else if (seenUpdate && /^\s*SELECT used_count FROM quota_usage/.test(sql)) {
+      if (/^\s*UPDATE quota_usage\s+SET used_count = used_count \+/.test(sql)) {
+        if (!seenUpdate && beforeUpdate) beforeUpdate();
+        seenUpdate = true;
+      } else if (seenUpdate && /^\s*SELECT used_count FROM quota_usage/.test(sql)) {
         env.DB.prepare = realPrepare;
-        throw new Error('D1 read failed');
+        throw new Error(SECRET_TEXT);
       }
       return realPrepare(sql);
     };
   };
-  failRereadOnce();
-  const rereadFail = await convert(2, t1);
-  assert.equal(env.DB.prepare, realPrepare);
-  assert.equal(rereadFail.status, 200);
-  assert.equal((await rereadFail.json()).remaining, 8);
-  assert.equal((await quota(t1)).remaining, 8);
-  failRereadOnce();
-  const rereadFailUpstream = await convert(2, t1, async () => new Response('boom', { status: 500 }));
-  assert.equal(env.DB.prepare, realPrepare);
-  assert.equal(rereadFailUpstream.status, 502);
-  assert.equal((await quota(t1)).remaining, 8);
+  const logged = [];
+  const realConsoleError = console.error;
+  console.error = (...args) => { logged.push(JSON.stringify(args)); };
+  try {
+    await setUsed(990);
+    failReread();
+    const rereadFail = await convert(2, t1);
+    assert.equal(env.DB.prepare, realPrepare);
+    assert.equal(rereadFail.status, 200);
+    const rereadFailBody = await rereadFail.json();
+    assert.equal(rereadFailBody.remaining, null);
+    assert.equal(rereadFailBody.results.length, 2);
+    assert.equal((await quota(t1)).remaining, 8);
+
+    failReread();
+    const rereadFailUpstream = await convert(2, t1, async () => new Response('boom', { status: 500 }));
+    assert.equal(env.DB.prepare, realPrepare);
+    assert.equal(rereadFailUpstream.status, 502);
+    assert.equal((await quota(t1)).remaining, 8);
+
+    // 1 left, this request read 1, a competitor takes it, and the re-read fails: 402 with no number.
+    await setUsed(999);
+    let geminiCalls = 0;
+    const countingFetch = async (url, init) => { geminiCalls++; return okFetch(url, init); };
+    failReread({ beforeUpdate: () => realPrepare("UPDATE quota_usage SET used_count = 1000 WHERE subject_key LIKE 'pro:%' AND bucket = ?1").bind(bucket2).run() });
+    const loser = await convert(1, t1, countingFetch);
+    assert.equal(env.DB.prepare, realPrepare);
+    assert.equal(loser.status, 402);
+    const loserBody = await loser.json();
+    assert.equal(loserBody.code, 'PRO_MONTHLY_LIMIT_REACHED');
+    assert.equal(loserBody.remaining, null);
+    assert.doesNotMatch(loserBody.error, /remaining/);
+    assert.equal(geminiCalls, 0);
+
+    // 2 left, this request read 2, a competitor takes 1 first, and the re-read fails: 200 with
+    // remaining null (the pre-read minus this request would have said 1; the truth is 0).
+    await setUsed(998);
+    failReread({ beforeUpdate: () => realPrepare("UPDATE quota_usage SET used_count = 999 WHERE subject_key LIKE 'pro:%' AND bucket = ?1").bind(bucket2).run() });
+    const winner = await convert(1, t1, countingFetch);
+    assert.equal(winner.status, 200);
+    assert.equal((await winner.json()).remaining, null);
+    assert.equal(geminiCalls, 1);
+    assert.equal((await quota(t1)).remaining, 0);
+  } finally {
+    console.error = realConsoleError;
+    env.DB.prepare = realPrepare;
+  }
+  const rereadLogs = logged.filter(l => l.includes('Pro usage re-read failed'));
+  assert.equal(rereadLogs.length, 4);
+  for (const l of rereadLogs) assert.match(l, /PRO_USAGE_REREAD_FAILED/);
+  for (const l of logged) {
+    assert.doesNotMatch(l, /leak-me@example\.com/);
+    assert.doesNotMatch(l, /IMAGE_MARKER_123/);
+  }
+});
+
+test('Pro billing period: no calendar-month fallback, same period end never resets, renewal payment confirms the period before a late subscription.renewed, an unrenewed past period cannot be spent', async () => {
+  const env = makeEnv();
+  const okFetch = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
+  const subEvent = (subId, email, type, tsMs, nextBilling) => ({
+    type,
+    timestamp: new Date(tsMs).toISOString(),
+    data: {
+      subscription_id: subId,
+      product_id: 'pdt_test_pro_monthly',
+      status: 'active',
+      recurring_pre_tax_amount: 999,
+      currency: 'USD',
+      ...(nextBilling ? { next_billing_date: nextBilling } : {}),
+      customer: { customer_id: 'cus_' + subId, email, name: 'Period User' },
+    },
+  });
+  const renewalPayment = (subId, email, payId, tsMs, startsAt, endsAt) => ({
+    type: 'payment.succeeded',
+    timestamp: new Date(tsMs).toISOString(),
+    data: {
+      payment_id: payId,
+      subscription_id: subId,
+      total_amount: 999,
+      currency: 'USD',
+      charge_type: 'renewal',
+      service_periods: endsAt ? [{ subscription_id: subId, starts_at: startsAt, ends_at: endsAt, proration_factor: '1' }] : [],
+      customer: { email },
+    },
+  });
+  let n = 0;
+  const hook = async (event, nowMs) => {
+    const res = await sendSignedWebhook(env, event, { webhookId: 'msg_period_' + (++n), nowMs });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const codeOf = async email => (await env.DB.prepare('SELECT code FROM credit_codes WHERE email = ?1').bind(email).first()).code;
+  const convert = (code, count, nowMs) => handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': code },
+      body: JSON.stringify({ images: Array.from({ length: count }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 })) }),
+    }),
+    env,
+    { fetch: okFetch, now: () => nowMs }
+  );
+  const quota = async (code, nowMs) => (await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers: { 'X-Credit-Code': code } }),
+    env,
+    { now: () => nowMs }
+  )).json();
+  const useUp = (email, used) => env.DB.prepare(
+    `UPDATE quota_usage SET used_count = ?2
+     WHERE subject_key = 'pro:' || (SELECT id FROM credit_codes WHERE email = ?1)`
+  ).bind(email, used).run();
+
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+  const end1 = '2026-12-29T12:00:00Z';
+  const end2 = '2027-01-29T12:00:00Z';
+  const tEnd1 = Date.parse(end1);
+
+  // A. No period end on record: nothing is converted and no number is shown, in November
+  //    and equally after the UTC month changes (there is no calendar-month bucket).
+  await hook(subEvent('sub_period_a', 'period-a@example.com', 'subscription.active', t0, null), t0);
+  const codeA = await codeOf('period-a@example.com');
+  for (const when of [t0, Date.parse('2026-12-02T00:00:00Z')]) {
+    const q = await quota(codeA, when);
+    assert.equal(q.tier, 'pro_monthly');
+    assert.equal(q.limit, 1000);
+    assert.equal(q.remaining, null);
+    const r = await convert(codeA, 1, when);
+    assert.equal(r.status, 402);
+    const body = await r.json();
+    assert.equal(body.code, 'PRO_PERIOD_UNCONFIRMED');
+    assert.equal(body.remaining, null);
+    assert.equal(body.upgradeRequired, false);
+  }
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM quota_usage WHERE bucket LIKE 'month:%'").first()).n, 0);
+  // Once Dodo reports the period end, the full allowance is available.
+  await hook(subEvent('sub_period_a', 'period-a@example.com', 'subscription.active', t0 + 1000, end1), t0 + 1000);
+  assert.equal((await quota(codeA, t0 + 2000)).remaining, 1000);
+
+  // B. The same period end restated never resets the count: another format, a few seconds off,
+  //    or a newer event that carries no date at all.
+  await hook(subEvent('sub_period_b', 'period-b@example.com', 'subscription.active', t0, end1), t0);
+  const codeB = await codeOf('period-b@example.com');
+  assert.equal((await (await convert(codeB, 1, t0)).json()).remaining, 999);
+  await hook(subEvent('sub_period_b', 'period-b@example.com', 'subscription.active', t0 + 1000, '2026-12-29T12:00:00.000Z'), t0 + 1000);
+  assert.equal((await quota(codeB, t0 + 2000)).remaining, 999);
+  await hook(subEvent('sub_period_b', 'period-b@example.com', 'subscription.active', t0 + 3000, '2026-12-29T12:00:05+00:00'), t0 + 3000);
+  assert.equal((await quota(codeB, t0 + 4000)).remaining, 999);
+  await hook(subEvent('sub_period_b', 'period-b@example.com', 'subscription.active', t0 + 5000, null), t0 + 5000);
+  assert.equal((await quota(codeB, t0 + 6000)).remaining, 999);
+  // Still the same count across the UTC month change inside the period.
+  assert.equal((await quota(codeB, Date.parse('2026-12-02T00:00:00Z'))).remaining, 999);
+
+  // C. Past the period end with no renewal seen: the old period's leftover cannot be spent.
+  const late = tEnd1 + 60 * 1000;
+  const qLate = await quota(codeB, late);
+  assert.equal(qLate.remaining, null);
+  const rLate = await convert(codeB, 1, late);
+  assert.equal(rLate.status, 402);
+  assert.equal((await rLate.json()).code, 'PRO_PERIOD_UNCONFIRMED');
+  assert.equal((await env.DB.prepare(
+    "SELECT used_count FROM quota_usage WHERE subject_key = 'pro:' || (SELECT id FROM credit_codes WHERE email = 'period-b@example.com')"
+  ).first()).used_count, 1);
+
+  // D. Order 1: renewal payment first, subscription.renewed late. The allowance is used up;
+  //    the payment's service period opens the new period at once, and the late renewed event
+  //    for that same period does not start the count again.
+  await useUp('period-b@example.com', 1000);
+  const payD = await hook(renewalPayment('sub_period_b', 'period-b@example.com', 'pay_period_b_2', late, end1, end2), late);
+  assert.equal(payD.periodConfirmed, true);
+  assert.equal((await quota(codeB, late)).remaining, 1000);
+  const afterPay = await convert(codeB, 10, late);
+  assert.equal(afterPay.status, 200);
+  assert.equal((await afterPay.json()).remaining, 990);
+  await hook(subEvent('sub_period_b', 'period-b@example.com', 'subscription.renewed', late + 5000, '2027-01-29T12:00:00.000Z'), late + 600000);
+  assert.equal((await quota(codeB, late + 600000)).remaining, 990);
+  // The same payment delivered again changes nothing.
+  const payDup = await hook(renewalPayment('sub_period_b', 'period-b@example.com', 'pay_period_b_2', late, end1, end2), late + 700000);
+  assert.equal(payDup.periodConfirmed, false);
+  assert.equal((await quota(codeB, late + 700000)).remaining, 990);
+
+  // E. Order 2: subscription.renewed first, renewal payment late. One reset only.
+  await hook(subEvent('sub_period_e', 'period-e@example.com', 'subscription.active', t0, end1), t0);
+  const codeE = await codeOf('period-e@example.com');
+  assert.equal((await convert(codeE, 10, t0)).status, 200);
+  await useUp('period-e@example.com', 1000);
+  assert.equal((await convert(codeE, 1, tEnd1 - 1000)).status, 402);
+  await hook(subEvent('sub_period_e', 'period-e@example.com', 'subscription.renewed', tEnd1, end2), tEnd1);
+  assert.equal((await (await convert(codeE, 10, tEnd1 + 1000)).json()).remaining, 990);
+  const payE = await hook(renewalPayment('sub_period_e', 'period-e@example.com', 'pay_period_e_2', tEnd1, end1, end2), tEnd1 + 300000);
+  assert.equal(payE.periodConfirmed, false);
+  assert.equal((await quota(codeE, tEnd1 + 300000)).remaining, 990);
+
+  // F. Payments that must not move the period: an old period's payment delivered late, a
+  //    renewal payment with no service period (for example a usage settlement), and a
+  //    service period that belongs to a different subscription.
+  const expBefore = (await env.DB.prepare("SELECT subscription_expires_at AS e FROM credit_codes WHERE email = 'period-e@example.com'").first()).e;
+  for (const ev of [
+    renewalPayment('sub_period_e', 'period-e@example.com', 'pay_period_e_1', t0, '2026-11-29T12:00:00Z', end1),
+    renewalPayment('sub_period_e', 'period-e@example.com', 'pay_period_e_usage', tEnd1, null, null),
+    { ...renewalPayment('sub_period_e', 'period-e@example.com', 'pay_period_e_other', tEnd1, end2, '2027-03-01T12:00:00Z'),
+      data: { ...renewalPayment('sub_period_e', 'period-e@example.com', 'pay_period_e_other', tEnd1, end2, '2027-03-01T12:00:00Z').data,
+        service_periods: [{ subscription_id: 'sub_someone_else', starts_at: end2, ends_at: '2027-03-01T12:00:00Z', proration_factor: '1' }] } },
+  ]) {
+    assert.equal((await hook(ev, tEnd1 + 400000)).periodConfirmed, false);
+  }
+  assert.equal((await env.DB.prepare("SELECT subscription_expires_at AS e FROM credit_codes WHERE email = 'period-e@example.com'").first()).e, expBefore);
+  assert.equal((await quota(codeE, tEnd1 + 400000)).remaining, 990);
+});
+
+test('Pro reservation is tied to the subscription and its period: a refund or a period change landing before the count is taken is not spent against', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+  const end1 = '2026-12-29T12:00:00Z';
+  const end2 = '2027-01-29T12:00:00Z';
+  const subEvent = (subId, email, type, tsMs, nextBilling) => ({
+    type,
+    timestamp: new Date(tsMs).toISOString(),
+    data: {
+      subscription_id: subId,
+      product_id: 'pdt_test_pro_monthly',
+      status: 'active',
+      recurring_pre_tax_amount: 999,
+      currency: 'USD',
+      next_billing_date: nextBilling,
+      customer: { customer_id: 'cus_' + subId, email, name: 'Race User' },
+    },
+  });
+  let n = 0;
+  const hook = (event, nowMs, fetchFn) => sendSignedWebhook(env, event, { webhookId: 'msg_race_' + (++n), nowMs, fetch: fetchFn });
+  const codeOf = async email => (await env.DB.prepare('SELECT code FROM credit_codes WHERE email = ?1').bind(email).first()).code;
+  const usedOf = async email => {
+    const row = await env.DB.prepare(
+      "SELECT COALESCE(SUM(used_count), 0) AS n FROM quota_usage WHERE subject_key = 'pro:' || (SELECT id FROM credit_codes WHERE email = ?1)"
+    ).bind(email).first();
+    return row.n;
+  };
+  let geminiCalls = 0;
+  const ok = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
+  const countingFetch = async (url, init) => { geminiCalls++; return ok(url, init); };
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  // Runs `between` to completion just before this request's reservation UPDATE executes.
+  const convertWithEventBeforeReservation = async (code, nowMs, between) => {
+    let done = false;
+    env.DB.prepare = (sql) => {
+      const stmt = realPrepare(sql);
+      if (done || !/^\s*UPDATE quota_usage\s+SET used_count = used_count \+/.test(sql)) return stmt;
+      done = true;
+      const run = stmt.run.bind(stmt);
+      stmt.run = async () => {
+        env.DB.prepare = realPrepare;
+        await between();
+        return run();
+      };
+      return stmt;
+    };
+    try {
+      const res = await handleConvert(
+        new Request('https://photoanim.net/api/convert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Credit-Code': code },
+          body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }, { mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+        }),
+        env,
+        { fetch: countingFetch, now: () => nowMs }
+      );
+      assert.equal(done, true);
+      return res;
+    } finally {
+      env.DB.prepare = realPrepare;
+    }
+  };
+
+  // 1. Refund completes after the request read an active subscription, before its count is taken.
+  assert.equal((await hook(subEvent('sub_race_refund', 'race-refund@example.com', 'subscription.active', t0, end1), t0)).status, 200);
+  assert.equal((await hook({
+    type: 'payment.succeeded',
+    timestamp: new Date(t0).toISOString(),
+    data: { payment_id: 'pay_race_refund', subscription_id: 'sub_race_refund', total_amount: 999, currency: 'USD', customer: { email: 'race-refund@example.com' } },
+  }, t0)).status, 200);
+  const refundCode = await codeOf('race-refund@example.com');
+  const refunded = await convertWithEventBeforeReservation(refundCode, t0 + 1000, async () => {
+    const res = await hook({
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 500).toISOString(),
+      data: { refund_id: 'ref_race_1', payment_id: 'pay_race_refund', amount: 999, currency: 'USD', is_partial: false },
+    }, t0 + 500, async () => new Response(JSON.stringify({ subscription_id: 'sub_race_refund', status: 'cancelled' }), { status: 200 }));
+    assert.equal(res.status, 200);
+    const row = await env.DB.prepare("SELECT subscription_status FROM credit_codes WHERE email = 'race-refund@example.com'").first();
+    assert.equal(row.subscription_status, 'refunded');
+  });
+  assert.equal(refunded.status, 409);
+  const refundedBody = await refunded.json();
+  assert.equal(refundedBody.code, 'PRO_SUBSCRIPTION_CHANGED');
+  assert.equal(refundedBody.remaining, null);
+  assert.equal(geminiCalls, 0);
+  assert.equal(await usedOf('race-refund@example.com'), 0);
+  // And the code is no longer Pro afterwards.
+  const afterRefund = await (await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers: { 'X-Credit-Code': refundCode } }), env, { now: () => t0 + 2000 }
+  )).json();
+  assert.notEqual(afterRefund.tier, 'pro_monthly');
+
+  // 2. A renewal moves the period after the request read the old one: nothing is counted in
+  //    either period, and a retry is counted in the new period only.
+  assert.equal((await hook(subEvent('sub_race_period', 'race-period@example.com', 'subscription.active', t0, end1), t0)).status, 200);
+  const periodCode = await codeOf('race-period@example.com');
+  const justBeforeEnd = Date.parse(end1) - 1000;
+  const switched = await convertWithEventBeforeReservation(periodCode, justBeforeEnd, async () => {
+    const res = await hook(subEvent('sub_race_period', 'race-period@example.com', 'subscription.renewed', justBeforeEnd, end2), justBeforeEnd);
+    assert.equal(res.status, 200);
+  });
+  assert.equal(switched.status, 409);
+  assert.equal((await switched.json()).code, 'PRO_SUBSCRIPTION_CHANGED');
+  assert.equal(geminiCalls, 0);
+  assert.equal(await usedOf('race-period@example.com'), 0);
+  const retry = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': periodCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: countingFetch, now: () => justBeforeEnd + 500 }
+  );
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).remaining, 999);
+  const rows = await env.DB.prepare(
+    "SELECT bucket, used_count FROM quota_usage WHERE subject_key = 'pro:' || (SELECT id FROM credit_codes WHERE email = 'race-period@example.com') ORDER BY bucket"
+  ).all();
+  assert.deepEqual(rows.results.map(r => [r.bucket, r.used_count]), [
+    ['period:2026-12-29T12:00:00.000Z', 0],
+    ['period:2027-01-29T12:00:00.000Z', 1],
+  ]);
 });
 
 test('client disconnect during analysis: reservation is settled inside ctx.waitUntil and refunded for guest, free, credits and Pro', async () => {
