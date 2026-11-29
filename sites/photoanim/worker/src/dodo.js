@@ -171,3 +171,33 @@ export async function createCheckoutSession(env, params, fetchFn = fetch) {
     checkoutUrl: String(data.checkout_url),
   };
 }
+
+export async function cancelSubscription(env, subscriptionId, fetchFn = fetch) {
+  assertDodoTestMode(env);
+  if (!env || !env.DODO_PAYMENTS_API_KEY) {
+    const err = new Error('DODO_PAYMENTS_API_KEY is required to cancel a subscription.');
+    err.code = 'DODO_API_KEY_MISSING';
+    err.status = 503;
+    throw err;
+  }
+  const url = `${dodoBaseUrl(env)}/subscriptions/${encodeURIComponent(String(subscriptionId))}`;
+  const res = await fetchFn(url, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${env.DODO_PAYMENTS_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status: 'cancelled' }),
+  });
+  // Treat 404/409 as already-cancelled idempotently; any other non-2xx is retryable.
+  if (res.status === 404 || res.status === 409) {
+    return { cancelled: true, alreadyCancelled: true };
+  }
+  if (!res.ok) {
+    const err = new Error(`Dodo subscription cancel failed (status=${res.status})`);
+    err.code = 'DODO_SUB_CANCEL_HTTP_ERROR';
+    err.status = res.status;
+    throw err;
+  }
+  return { cancelled: true, alreadyCancelled: false };
+}

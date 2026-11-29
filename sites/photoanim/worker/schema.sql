@@ -36,11 +36,15 @@ CREATE TABLE IF NOT EXISTS orders (
   dodo_subscription_id TEXT,
   buyer_email TEXT,                    -- email reported by Dodo webhook
   paid_amount_cents INTEGER,           -- total_amount reported by Dodo in paid_currency (may include MoR tax)
-  paid_currency TEXT,                  -- billing currency reported by Dodo (matches refund.currency)
+  paid_currency TEXT,                  -- billing currency reported by Dodo
+  settlement_amount_cents INTEGER,     -- settlement_amount reported by Dodo in settlement_currency
+  settlement_currency TEXT,            -- settlement currency reported by Dodo (e.g. 'USD')
   amount_check TEXT,                   -- 'ok' | 'mismatch' | 'unknown'
   credit_code_id TEXT,                 -- FK -> credit_codes.id once fulfilled
   credits_granted INTEGER NOT NULL DEFAULT 0,
+  credits_revoked INTEGER NOT NULL DEFAULT 0,
   refunded_amount_cents INTEGER NOT NULL DEFAULT 0,
+  refunded_currency TEXT,
   created_at TEXT NOT NULL,
   paid_at TEXT,
   refunded_at TEXT
@@ -110,3 +114,15 @@ CREATE TABLE IF NOT EXISTS processed_refunds (
   is_partial INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS subscription_payments (
+  dodo_payment_id TEXT PRIMARY KEY,    -- Dodo payment_id for initial + renewal subscription charges
+  dodo_subscription_id TEXT NOT NULL,
+  order_id TEXT,
+  amount_cents INTEGER,
+  currency TEXT,
+  status TEXT NOT NULL DEFAULT 'paid', -- 'paid' | 'refunded'
+  created_at TEXT NOT NULL,
+  refunded_at TEXT
+);
+CREATE INDEX IF NOT EXISTS sub_payments_sub_idx ON subscription_payments (dodo_subscription_id);
