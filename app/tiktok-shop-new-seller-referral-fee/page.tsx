@@ -28,7 +28,8 @@ function Extra({ id, children }: { id: keyof typeof extraSources; children?: Rea
 }
 
 export default function NewSellerReferralFeePage() {
-  const { us, uk, eu, auction } = rates;
+  const { us, uk, eu, auction, auctionBlackFriday: bfcm } = rates;
+  const electronics = euTiers.map(tier => newSellerSaving(monthlyExample.order, tier.rate, eu.electronics));
   const [tierOne, tierTwo] = euTiers;
   const tierText = (tier: typeof euTiers[number]) => `${percent(tier.rate)} for ${tier.days} calendar days in ${list(tier.countries)}`;
   const monthly = euTiers.map(tier => newSellerSaving(monthlyExample.order, tier.rate));
@@ -71,6 +72,7 @@ export default function NewSellerReferralFeePage() {
         <tbody>{exampleOrders.map(order => <tr key={order} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{euro(order)}</th><td className={num}>{euro(newSellerSaving(order, eu.standard).fee)}</td>{euTiers.map(tier => { const { fee, saving } = newSellerSaving(order, tier.rate); return <td key={tier.days} className={num}>{euro(fee)} ({euro(saving)})</td>; })}</tr>)}</tbody>
       </table></div>
       <p className={body}>At {monthlyExample.orders} orders a month of {euro(monthlyExample.order)} each, the reduction saves <strong>{perMonth(monthly[0].saving)}</strong> a month at {percent(tierOne.rate)} and <strong>{perMonth(monthly[1].saving)}</strong> a month at {percent(tierTwo.rate)}. The saving stops when the {tierOne.days} or {tierTwo.days} days end.</p>
+      <p className={note}>The table measures the saving against the standard {percent(eu.standard)}. The listed Electronics categories have a standard rate of {percent(eu.electronics)}, so the saving there is smaller: on a {euro(monthlyExample.order)} order, {euro(electronics[0].standardFee)} at {percent(eu.electronics)} against {euro(electronics[0].fee)} at {percent(tierOne.rate)} saves {euro(electronics[0].saving)}, and against {euro(electronics[1].fee)} at {percent(tierTwo.rate)} saves {euro(electronics[1].saving)}.</p>
     </section>
 
     <section className={card} aria-labelledby="us-heading">
@@ -79,7 +81,7 @@ export default function NewSellerReferralFeePage() {
       <ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-slate-700">
         <li>The <Extra id="usReferralUpdates">Referral Fee Updates</Extra> page says new sellers already enrolled in promotional plans continue on them. It gives no rate and no duration.</li>
         <li>The <Extra id="usSignUp">US seller sign-up page</Extra> advertises new-seller rewards and ad credits and states a {percent(us.standard)} commission.</li>
-        <li>One published reduction does name new sellers: the <Source id="usAuction">Seller LIVE Auction policy</Source> charges qualifying new auction sellers {percent(auction.newSeller)} on auctions with a ${auction.startingBid} starting bid, until December 31, 2026. It applies to auctions only.</li>
+        <li>One published reduction does name new sellers: the <Source id="usAuction">Seller LIVE Auction policy</Source> charges qualifying new auction sellers {percent(auction.newSeller)} on auctions with a ${auction.startingBid} starting bid, until December 31, 2026. From November 1 to December 1, 2026 the Black Friday reduction on top of it lowers that to {percent(bfcm.peakDay)} on peak days and on qualifying high-value orders. Both apply to auctions only.</li>
       </ul>
       <p className={note}>Earlier versions of this page stated a US new-seller rate. We could not find it on any official US page, so it has been removed.</p>
     </section>
