@@ -50,7 +50,7 @@ describe("TikTok Shop calculator rate presets", () => {
       expect(script).not.toMatch(/reported/i);
       expect(script).toContain("const altRate = v.rate+2;");
       expect(script).toContain("Scenario check (hypothetical)");
-      expect(script).toContain("not a rate TikTok Shop has published or announced");
+      expect(script).toContain("not a fee change TikTok Shop has published or announced for your category");
     }
   });
 });
