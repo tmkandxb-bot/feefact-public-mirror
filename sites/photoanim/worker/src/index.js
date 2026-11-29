@@ -344,12 +344,19 @@ async function reserveQuota(env, caller, count, nowIso) {
     // time only if the credit code is still subscribed with access that has not ended and the
     // current usage period has room for them, all read from the row as it is now. A refund
     // landing in between cannot be spent against; a renewal landing in between is simply the
-    // period the conversions count in.
+    // period the conversions count in. They are recorded no earlier than the start of that
+    // period, so a request that began just before a renewal was confirmed is counted in the
+    // period whose allowance it was checked against.
     const cc = caller.creditCodeRow;
     const reservationId = crypto.randomUUID();
     const ins = await env.DB.prepare(
       `INSERT INTO pro_usage (id, credit_code_id, used_at, count)
-       SELECT ?1, ?2, ?3, ?4
+       SELECT ?1, ?2,
+         COALESCE((
+           SELECT c.usage_period_start FROM credit_codes c
+           WHERE c.id = ?2 AND julianday(c.usage_period_start) > julianday(?3)
+         ), ?3),
+         ?4
        WHERE EXISTS (
            SELECT 1 FROM credit_codes c
            WHERE c.id = ?2 AND c.subscription_status IN ('active', 'cancelled')

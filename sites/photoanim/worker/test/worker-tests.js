@@ -3193,7 +3193,8 @@ test('Pro reservation is tied to the subscription: a refund landing before the c
     .run('race_old_period', periodCcId, new Date(t0).toISOString(), 999);
   const justBeforeEnd = Date.parse(end1) - 1000;
   const callsBeforeSwitch = geminiCalls;
-  const switched = await convertWithEventBeforeReservation(periodCode, justBeforeEnd, async () => {
+  // The request began half a second before the start the renewal reports.
+  const switched = await convertWithEventBeforeReservation(periodCode, justBeforeEnd - 500, async () => {
     const res = await hook(subEvent('sub_race_period', 'race-period@example.com', 'subscription.renewed', justBeforeEnd, end2), justBeforeEnd);
     assert.equal(res.status, 200);
   });
@@ -3201,6 +3202,10 @@ test('Pro reservation is tied to the subscription: a refund landing before the c
   assert.equal((await switched.json()).remaining, 998);
   assert.equal(geminiCalls, callsBeforeSwitch + 2);
   assert.equal(await usedOf('race-period@example.com'), 999 + 2);
+  // It reduced the new allowance: the quota read afterwards agrees with the response.
+  assert.equal((await (await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers: { 'X-Credit-Code': periodCode } }), env, { now: () => justBeforeEnd + 1000 }
+  )).json()).remaining, 998);
 
   // 3. The same period is extended (its end moves 5 minutes later) after the request read it:
   //    it is still the same usage period, so the request is counted and served, not refused.
