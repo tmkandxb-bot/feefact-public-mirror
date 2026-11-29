@@ -622,12 +622,7 @@ export async function handleCheckout(request, env, deps = {}) {
   }, 200, request, env);
 }
 
-async function getOrCreateCreditCode(env, email, mode, nowIso) {
-  const existing = await env.DB.prepare(
-    'SELECT * FROM credit_codes WHERE email = ?1 AND mode = ?2 ORDER BY created_at ASC LIMIT 1'
-  ).bind(email, mode).first();
-  if (existing) return existing;
-
+async function createCreditCode(env, email, mode, nowIso) {
   const id = 'pa_cc_' + randomHex(12);
   const code = generateCreditCode();
   const codeHash = await sha256Hex(code);
@@ -726,7 +721,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       return json({ received: true, duplicate, fulfilled: false });
     }
 
-    const cc = await getOrCreateCreditCode(env, buyerEmail, mode, nowIso);
+    const cc = await createCreditCode(env, buyerEmail, mode, nowIso);
     // Atomically mark order paid only if still pending (prevents double credit grant on concurrent retries).
     const claim = await env.DB.prepare(
       `UPDATE orders
@@ -778,7 +773,17 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     }
 
     const nextBilling = data.next_billing_date ? String(data.next_billing_date) : null;
-    const cc = await getOrCreateCreditCode(env, buyerEmail, mode, nowIso);
+    const existingSub = await env.DB.prepare(
+      'SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?2'
+    ).bind(subId, mode).first();
+    let cc = null;
+    if (existingSub && existingSub.credit_code_id) {
+      cc = await env.DB.prepare('SELECT * FROM credit_codes WHERE id = ?1')
+        .bind(existingSub.credit_code_id).first();
+    }
+    if (!cc) {
+      cc = await createCreditCode(env, buyerEmail, mode, nowIso);
+    }
 
     await env.DB.prepare(
       `INSERT INTO subscriptions (
