@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS orders (
   amount_check TEXT,                   -- 'ok' | 'mismatch' | 'unknown'
   credit_code_id TEXT,                 -- FK -> credit_codes.id once fulfilled
   credits_granted INTEGER NOT NULL DEFAULT 0,
+  refunded_amount_cents INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   paid_at TEXT,
   refunded_at TEXT

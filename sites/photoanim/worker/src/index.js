@@ -797,25 +797,27 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     }
 
     const cc = await createCreditCode(env, buyerEmail, mode, nowIso);
-    // Atomically mark order paid only if still pending (prevents double credit grant on concurrent retries).
-    const claim = await env.DB.prepare(
-      `UPDATE orders
-       SET status = 'paid', dodo_payment_id = ?2, buyer_email = ?3, paid_amount_cents = ?4,
-           amount_check = 'ok', credit_code_id = ?5, credits_granted = ?6, paid_at = ?7
-       WHERE id = ?1 AND status = 'pending'`
-    ).bind(order.id, data.payment_id || null, buyerEmail, paidAmount, cc.id, plan.credits, nowIso).run();
-
-    if (claim.meta && claim.meta.changes > 0) {
-      await env.DB.prepare(
+    // Atomically mark order paid and grant credits in a single D1 batch transaction
+    // so a failure cannot leave the order paid without crediting the balance.
+    const batchRes = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE orders
+         SET status = 'paid', dodo_payment_id = ?2, buyer_email = ?3, paid_amount_cents = ?4,
+             amount_check = 'ok', credit_code_id = ?5, credits_granted = ?6, paid_at = ?7
+         WHERE id = ?1 AND status = 'pending'`
+      ).bind(order.id, data.payment_id || null, buyerEmail, paidAmount, cc.id, plan.credits, nowIso),
+      env.DB.prepare(
         `UPDATE credit_codes
          SET credits_balance = credits_balance + ?1,
              credits_total_granted = credits_total_granted + ?1,
              updated_at = ?2
-         WHERE id = ?3`
-      ).bind(plan.credits, nowIso, cc.id).run();
-    }
-
-    return json({ received: true, duplicate, fulfilled: true });
+         WHERE id = ?3 AND EXISTS (
+           SELECT 1 FROM orders WHERE id = ?4 AND status = 'paid' AND credit_code_id = ?3
+         )`
+      ).bind(plan.credits, nowIso, cc.id, order.id),
+    ]);
+    const claimed = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
+    return json({ received: true, duplicate, fulfilled: claimed });
   }
 
   if (eventType === 'subscription.active' || eventType === 'subscription.renewed') {
@@ -939,23 +941,46 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?1 AND mode = ?2')
         .bind(orderRef, mode).first();
     }
-    if (!order || order.status !== 'paid') {
+    if (!order || (order.status !== 'paid' && order.status !== 'partially_refunded')) {
       return json({ received: true, duplicate, ignored: 'order_not_refundable' });
     }
-
-    const mark = await env.DB.prepare(
-      `UPDATE orders SET status = 'refunded', refunded_at = ?2 WHERE id = ?1 AND status = 'paid'`
-    ).bind(order.id, nowIso).run();
-
-    if (mark.meta && mark.meta.changes > 0 && order.credit_code_id && order.credits_granted > 0) {
-      await env.DB.prepare(
-        `UPDATE credit_codes
-         SET credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
-             updated_at = ?2
-         WHERE id = ?3`
-      ).bind(order.credits_granted, nowIso, order.credit_code_id).run();
+    if (duplicate) {
+      return json({ received: true, duplicate, refunded: true });
     }
-    return json({ received: true, duplicate, refunded: true });
+
+    const baseAmount = order.paid_amount_cents || order.amount_cents;
+    const prevRefunded = order.refunded_amount_cents || 0;
+    const rawRefund = typeof data.amount === 'number' && data.amount > 0 ? data.amount : null;
+    const isPartial = rawRefund !== null && baseAmount > 0 && (prevRefunded + rawRefund) < baseAmount;
+    const nextRefundedAmount = rawRefund !== null
+      ? Math.min(baseAmount, prevRefunded + rawRefund)
+      : baseAmount;
+    const nextStatus = isPartial ? 'partially_refunded' : 'refunded';
+    const creditsToRevoke = order.credits_granted > 0
+      ? (isPartial
+        ? Math.min(order.credits_granted, Math.ceil((order.credits_granted * rawRefund) / baseAmount))
+        : order.credits_granted)
+      : 0;
+
+    const stmts = [
+      env.DB.prepare(
+        `UPDATE orders
+         SET status = ?2, refunded_amount_cents = ?3, refunded_at = ?4
+         WHERE id = ?1 AND status IN ('paid', 'partially_refunded')`
+      ).bind(order.id, nextStatus, nextRefundedAmount, nowIso),
+    ];
+    if (order.credit_code_id && creditsToRevoke > 0) {
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE credit_codes
+           SET credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
+               updated_at = ?2
+           WHERE id = ?3`
+        ).bind(creditsToRevoke, nowIso, order.credit_code_id)
+      );
+    }
+    await env.DB.batch(stmts);
+    return json({ received: true, duplicate, refunded: true, partial: isPartial, creditsRevoked: creditsToRevoke });
   }
 
   return json({ received: true, duplicate, ignored: 'unhandled_event' });
