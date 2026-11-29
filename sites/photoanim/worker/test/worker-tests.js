@@ -3405,4 +3405,43 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   assert.equal((await (await convert('sep_noid', 3, end1 + MIN)).json()).remaining, 997);
   await hook(payment('sep_noid', 'pay_noid_2', 'renewal', end1, end1, end2 + 2000), end1 + 2 * MIN);
   assert.equal(await remaining('sep_noid', end1 + 3 * MIN), 997);
+
+  // 9. A payment with no charge type confirms the next period's end first (access only, same
+  //    count). The subscription.renewed for that renewal still starts the new count, even
+  //    though its end is not later than the access end already on record.
+  await start('sep_untyped_first');
+  await hook(payment('sep_untyped_first', 'pay_untyped_2', null, end1 - MIN, end1, end2), end1 - MIN);
+  assert.equal(await remaining('sep_untyped_first', end1 + MIN), 991);
+  assert.equal((await state('sep_untyped_first')).period, 'initial');
+  await hook(subEvent('sep_untyped_first', 'subscription.renewed', end1, end2, 'pay_untyped_2'), end1 + 2 * MIN);
+  assert.equal(await remaining('sep_untyped_first', end1 + 3 * MIN), 1000);
+  assert.equal((await state('sep_untyped_first')).period, 'pay:pay_untyped_2');
+  // The same after a prorated plan change moved the access end: the next real renewal resets.
+  await hook(payment('sep_plan', 'pay_plan_renewal', 'renewal', end1 + 6 * DAY, end1 + 6 * DAY, end2 + 6 * DAY), end1 + 6 * DAY);
+  assert.equal(await remaining('sep_plan', end1 + 6 * DAY + MIN), 1000);
+
+  // 10. A subscriber row from before the usage period columns existed (both NULL) with a valid
+  //     access end keeps working in its first period, also when cancelled, and its next renewal
+  //     starts a new count.
+  for (const subId of ['sep_legacy_active', 'sep_legacy_cancelled']) {
+    await start(subId);
+    await env.DB.prepare(
+      `UPDATE credit_codes SET usage_period_key = NULL, usage_period_end = NULL
+       WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1)`
+    ).bind(subId).run();
+  }
+  await env.DB.prepare(
+    `UPDATE credit_codes SET subscription_status = 'cancelled'
+     WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = 'sep_legacy_cancelled')`
+  ).run();
+  for (const subId of ['sep_legacy_active', 'sep_legacy_cancelled']) {
+    assert.equal(await remaining(subId, t0 + HOUR), 991);
+    const r = await convert(subId, 1, t0 + HOUR);
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).remaining, 990);
+    assert.equal((await convert(subId, 1, end1 + MIN)).status, 402);
+  }
+  await hook(payment('sep_legacy_active', 'pay_legacy_2', 'renewal', end1, end1, end2), end1 + MIN);
+  assert.equal(await remaining('sep_legacy_active', end1 + 2 * MIN), 1000);
+  assert.equal((await state('sep_legacy_active')).period, 'pay:pay_legacy_2');
 });
