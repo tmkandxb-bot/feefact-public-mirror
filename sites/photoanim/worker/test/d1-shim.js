@@ -11,6 +11,8 @@ export function d1() {
       const q = sql.replace(/\?(\d+)/g, ':p$1');
       let params = {};
       const stmt = {
+        _sql: q,
+        _params: () => params,
         bind(...args) {
           params = {};
           args.forEach((v, i) => {
@@ -30,6 +32,21 @@ export function d1() {
         },
       };
       return stmt;
+    },
+    async batch(statements) {
+      db.exec('BEGIN');
+      try {
+        const results = [];
+        for (const stmt of statements) {
+          const r = db.prepare(stmt._sql).run(stmt._params());
+          results.push({ success: true, meta: { changes: Number(r.changes) } });
+        }
+        db.exec('COMMIT');
+        return results;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
     },
   };
 }

@@ -172,16 +172,25 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
     ).bind(await sha256Hex(clientToken)).first();
     if (fp) {
       const subjectKey = 'free:' + await sha256Hex(fp.email);
+      const ip = request.headers.get('CF-Connecting-IP') ||
+        (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim() || '';
+      const ipSubjectKey = ip ? 'free_ip:' + await sha256Hex(ip) : null;
       const bucket = utcDay(nowMs);
       const usage = await env.DB.prepare(
         'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
       ).bind(subjectKey, bucket).first();
-      const used = usage ? usage.used_count : 0;
+      const ipUsage = ipSubjectKey
+        ? await env.DB.prepare(
+          'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+        ).bind(ipSubjectKey, bucket).first()
+        : null;
+      const used = Math.max(usage ? usage.used_count : 0, ipUsage ? ipUsage.used_count : 0);
       return {
         tier: 'free',
         isPaid: false,
         email: fp.email,
         subjectKey,
+        ipSubjectKey,
         bucket,
         limit: QUOTAS.FREE_DAILY_LIMIT,
         used,
@@ -229,22 +238,36 @@ async function reserveQuota(env, caller, count, nowIso) {
   }
 
   // Guest (lifetime limit 1) or Free (daily limit 5): atomic conditional increment.
-  await env.DB.prepare(
-    `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
-     VALUES (?1, ?2, 0, ?3)`
-  ).bind(caller.subjectKey, caller.bucket, nowIso).run();
+  // For free tier, also enforce a per-IP daily cap so rotating unverified emails cannot bypass 5/day.
+  const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
+  const reserved = [];
+  for (const key of keys) {
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
+       VALUES (?1, ?2, 0, ?3)`
+    ).bind(key, caller.bucket, nowIso).run();
 
-  const upd = await env.DB.prepare(
-    `UPDATE quota_usage
-     SET used_count = used_count + ?1, updated_at = ?2
-     WHERE subject_key = ?3 AND bucket = ?4 AND used_count + ?1 <= ?5`
-  ).bind(count, nowIso, caller.subjectKey, caller.bucket, caller.limit).run();
+    const upd = await env.DB.prepare(
+      `UPDATE quota_usage
+       SET used_count = used_count + ?1, updated_at = ?2
+       WHERE subject_key = ?3 AND bucket = ?4 AND used_count + ?1 <= ?5`
+    ).bind(count, nowIso, key, caller.bucket, caller.limit).run();
 
-  if (!upd.meta || upd.meta.changes === 0) {
-    return {
-      ok: false,
-      code: caller.tier === 'guest' ? 'GUEST_QUOTA_EXCEEDED' : 'FREE_QUOTA_EXCEEDED',
-    };
+    if (!upd.meta || upd.meta.changes === 0) {
+      for (const prevKey of reserved) {
+        await env.DB.prepare(
+          `UPDATE quota_usage
+           SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+               updated_at = ?2
+           WHERE subject_key = ?3 AND bucket = ?4`
+        ).bind(count, nowIso, prevKey, caller.bucket).run();
+      }
+      return {
+        ok: false,
+        code: caller.tier === 'guest' ? 'GUEST_QUOTA_EXCEEDED' : 'FREE_QUOTA_EXCEEDED',
+      };
+    }
+    reserved.push(key);
   }
   return { ok: true };
 }
@@ -259,12 +282,15 @@ async function rollbackQuota(env, caller, count, nowIso) {
     ).bind(count, nowIso, caller.creditCodeRow.id).run();
     return;
   }
-  await env.DB.prepare(
-    `UPDATE quota_usage
-     SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
-         updated_at = ?2
-     WHERE subject_key = ?3 AND bucket = ?4`
-  ).bind(count, nowIso, caller.subjectKey, caller.bucket).run();
+  const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
+  for (const key of keys) {
+    await env.DB.prepare(
+      `UPDATE quota_usage
+       SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+           updated_at = ?2
+       WHERE subject_key = ?3 AND bucket = ?4`
+    ).bind(count, nowIso, key, caller.bucket).run();
+  }
 }
 
 async function parseConvertRequest(request) {
@@ -374,11 +400,18 @@ export async function handleFreePass(request, env, deps = {}) {
   }
   const nowMs = deps.now ? deps.now() : Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  await env.DB.prepare(
-    `INSERT INTO free_passes (token_hash, email, created_at)
-     VALUES (?1, ?2, ?3)
-     ON CONFLICT(token_hash) DO UPDATE SET email = excluded.email`
-  ).bind(await sha256Hex(clientToken), email, nowIso).run();
+  const tokenHash = await sha256Hex(clientToken);
+  const existing = await env.DB.prepare(
+    'SELECT email FROM free_passes WHERE token_hash = ?1'
+  ).bind(tokenHash).first();
+  if (existing && existing.email !== email) {
+    return json({ error: 'Token is already bound to another email.' }, 409, request, env);
+  }
+  if (!existing) {
+    await env.DB.prepare(
+      'INSERT INTO free_passes (token_hash, email, created_at) VALUES (?1, ?2, ?3)'
+    ).bind(tokenHash, email, nowIso).run();
+  }
 
   const subjectKey = 'free:' + await sha256Hex(email);
   const bucket = utcDay(nowMs);
