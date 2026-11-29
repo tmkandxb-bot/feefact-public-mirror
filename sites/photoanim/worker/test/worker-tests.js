@@ -1,0 +1,614 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { d1 } from './d1-shim.js';
+import { signDodoWebhook } from '../src/dodo.js';
+import worker, {
+  handleConvert,
+  handleCheckout,
+  handleDodoWebhook,
+  handleOrderStatus,
+  handleCreditsStatus,
+  handleCreditsRecover,
+  handleFreePass,
+  handleQuota,
+  handleHistoryList,
+  handleHistoryDelete,
+} from '../src/index.js';
+
+const WEBHOOK_SECRET = 'whsec_' + Buffer.from('test-dodo-webhook-secret-key-32b').toString('base64');
+const SAMPLE_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const BROWSER_TOKEN = 'tok_0123456789abcdef0123456789abcdef';
+
+function makeEnv(overrides = {}) {
+  return {
+    DB: d1(),
+    DODO_ENVIRONMENT: 'test',
+    SITE_ORIGIN: 'https://photoanim.net',
+    GEMINI_MODEL: 'gemini-2.5-flash',
+    GEMINI_API_KEY: 'fake-gemini-key',
+    DODO_PAYMENTS_API_KEY: 'fake-dodo-api-key',
+    DODO_PAYMENTS_WEBHOOK_KEY: WEBHOOK_SECRET,
+    DODO_PRODUCT_ID_CREDITS_200: 'pdt_test_credits_200',
+    DODO_PRODUCT_ID_PRO_MONTHLY: 'pdt_test_pro_monthly',
+    ...overrides,
+  };
+}
+
+function fakeGeminiFetch(formatsRequested) {
+  return async (url, init) => {
+    assert.match(String(url), /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-2\.5-flash:generateContent$/);
+    assert.equal(init.headers['x-goog-api-key'], 'fake-gemini-key');
+    const prompts = {
+      midjourney: 'cinematic portrait in golden hour, 85mm lens --ar 3:2 --v 6.1',
+      flux: 'A natural-light cinematic portrait captured during golden hour with soft bokeh.',
+      nano_banana: 'Golden hour portrait, warm sunlight, shallow depth of field, photorealistic.',
+      general: 'A warm outdoor portrait photographed during sunset.',
+    };
+    const selected = {};
+    for (const f of formatsRequested) selected[f] = prompts[f];
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(selected) }] } }],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+}
+
+async function sendSignedWebhook(env, eventObj, { webhookId = 'msg_1', nowMs = Date.now(), tsOffsetSec = 0, secret = WEBHOOK_SECRET } = {}) {
+  const raw = JSON.stringify(eventObj);
+  const ts = Math.floor(nowMs / 1000) + tsOffsetSec;
+  const sig = await signDodoWebhook(raw, webhookId, ts, secret);
+  const req = new Request('https://photoanim.net/api/dodo-webhook', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'webhook-id': webhookId,
+      'webhook-timestamp': String(ts),
+      'webhook-signature': sig,
+    },
+    body: raw,
+  });
+  return handleDodoWebhook(req, env, { now: () => nowMs });
+}
+
+test('health endpoint and CORS preflight', async () => {
+  const env = makeEnv();
+  const res = await worker.fetch(
+    new Request('https://photoanim.net/api/health', { headers: { Origin: 'https://photoanim.net' } }),
+    env
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'https://photoanim.net');
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.mode, 'test');
+  assert.equal(body.disclaimer, 'PhotoAnim does not generate images, videos or audio.');
+
+  const pre = await worker.fetch(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://preview.photoanim.pages.dev' },
+    }),
+    env
+  );
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('Access-Control-Allow-Origin'), 'https://preview.photoanim.pages.dev');
+});
+
+test('guest gets 1 trial with general format only, blocked on 2nd attempt and paid features', async () => {
+  const env = makeEnv();
+  const baseHeaders = { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.10' };
+
+  // Paid-only format blocked for guest
+  const fmtBlocked = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({
+        images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }],
+        formats: ['midjourney'],
+      }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney']) }
+  );
+  assert.equal(fmtBlocked.status, 402);
+  assert.equal((await fmtBlocked.json()).code, 'PAYWALL_FORMATS');
+
+  // Batch > 1 blocked for guest
+  const batchBlocked = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({
+        images: [
+          { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+          { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+        ],
+      }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(batchBlocked.status, 402);
+  assert.equal((await batchBlocked.json()).code, 'PAYWALL_BATCH');
+
+  // 1st guest conversion succeeds with general format and lockedFormats list
+  const okRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json();
+  assert.equal(okBody.tier, 'guest');
+  assert.equal(okBody.remaining, 0);
+  assert.deepEqual(okBody.formats, ['general']);
+  assert.deepEqual(okBody.lockedFormats, ['midjourney', 'flux', 'nano_banana']);
+  assert.ok(okBody.results[0].prompts.general);
+
+  // 2nd guest conversion is blocked (1/1 used)
+  const second = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(second.status, 402);
+  assert.equal((await second.json()).code, 'GUEST_QUOTA_EXCEEDED');
+});
+
+test('free pass gives 5 conversions per UTC day and resets next day', async () => {
+  const env = makeEnv();
+  const day1 = Date.parse('2026-11-29T10:00:00Z');
+  const day2 = Date.parse('2026-11-30T01:00:00Z');
+
+  const fpRes = await handleFreePass(
+    new Request('https://photoanim.net/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'user@example.com' }),
+    }),
+    env,
+    { now: () => day1 }
+  );
+  assert.equal(fpRes.status, 200);
+  const fp = await fpRes.json();
+  assert.equal(fp.dailyLimit, 5);
+  assert.equal(fp.remaining, 5);
+
+  for (let i = 0; i < 5; i++) {
+    const r = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Client-Token': fp.token },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+      }),
+      env,
+      { fetch: fakeGeminiFetch(['general']), now: () => day1 }
+    );
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).remaining, 4 - i);
+  }
+
+  // 6th call on day1 is blocked
+  const sixth = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Client-Token': fp.token },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']), now: () => day1 }
+  );
+  assert.equal(sixth.status, 402);
+  assert.equal((await sixth.json()).code, 'FREE_QUOTA_EXCEEDED');
+
+  // Next UTC day resets to 5
+  const nextDayQuota = await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers: { 'X-Client-Token': fp.token } }),
+    env,
+    { now: () => day2 }
+  );
+  assert.equal((await nextDayQuota.json()).remaining, 5);
+});
+
+test('Dodo checkout ($4.99 / 200 credits) -> webhook -> order status -> batch 10 & all 4 formats -> history -> recovery -> refund', async () => {
+  const env = makeEnv();
+  const nowMs = Date.parse('2026-11-29T12:00:00Z');
+
+  // 1. Checkout session creation (Dodo Test Mode)
+  const fakeDodoFetch = async (url, init) => {
+    assert.equal(url, 'https://test.dodopayments.com/checkouts');
+    assert.equal(init.headers.Authorization, 'Bearer fake-dodo-api-key');
+    const sent = JSON.parse(init.body);
+    assert.equal(sent.product_cart[0].product_id, 'pdt_test_credits_200');
+    assert.equal(sent.customer.email, 'buyer@example.com');
+    assert.equal(sent.metadata.plan, 'credits_200');
+    assert.match(sent.return_url, /^https:\/\/photoanim\.net\/payment-success\/\?order=pa_ord_/);
+    return new Response(
+      JSON.stringify({
+        session_id: 'cks_test_123',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_test_123',
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  const coRes = await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'buyer@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    { fetch: fakeDodoFetch, now: () => nowMs }
+  );
+  assert.equal(coRes.status, 200);
+  const co = await coRes.json();
+  assert.equal(co.amount, '4.99');
+  assert.equal(co.credits, 200);
+  assert.equal(co.checkoutUrl, 'https://test.checkout.dodopayments.com/session/cks_test_123');
+
+  // Pending before webhook
+  const pendingRes = await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  );
+  assert.equal((await pendingRes.json()).paid, false);
+
+  // 2. Signed Dodo payment.succeeded webhook (with MoR tax included: 549 cents >= 499)
+  const payEvent = {
+    business_id: 'bus_test',
+    type: 'payment.succeeded',
+    timestamp: new Date(nowMs).toISOString(),
+    data: {
+      payment_id: 'pay_test_001',
+      checkout_session_id: 'cks_test_123',
+      total_amount: 549,
+      currency: 'USD',
+      customer: { customer_id: 'cus_1', email: 'buyer@example.com', name: 'Buyer' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: co.orderId, plan: 'credits_200' },
+    },
+  };
+  const wh1 = await sendSignedWebhook(env, payEvent, { webhookId: 'msg_pay_1', nowMs });
+  assert.equal(wh1.status, 200);
+  assert.equal((await wh1.json()).fulfilled, true);
+
+  // Duplicate webhook does NOT double-credit
+  const whDup = await sendSignedWebhook(env, payEvent, { webhookId: 'msg_pay_1', nowMs });
+  assert.equal(whDup.status, 200);
+  assert.equal((await whDup.json()).duplicate, true);
+
+  // 3. /api/order-status returns issued credit code with 200 credits
+  const paidRes = await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  );
+  const paid = await paidRes.json();
+  assert.equal(paid.paid, true);
+  assert.equal(paid.creditsBalance, 200);
+  assert.match(paid.creditCode, /^PA-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+  // 4. Credit code status check
+  const stRes = await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', {
+      headers: { 'X-Credit-Code': paid.creditCode },
+    }),
+    env
+  );
+  const st = await stRes.json();
+  assert.equal(st.valid, true);
+  assert.equal(st.creditsBalance, 200);
+  assert.equal(st.features.batchMax, 10);
+  assert.equal(st.features.allFormats, true);
+  assert.equal(st.features.history, true);
+
+  // 5. Batch 10 images with all 4 formats succeeds and deducts 10 credits (200 -> 190)
+  const tenImages = Array.from({ length: 10 }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 }));
+  const convRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': paid.creditCode },
+      body: JSON.stringify({ images: tenImages }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), now: () => nowMs }
+  );
+  assert.equal(convRes.status, 200);
+  const conv = await convRes.json();
+  assert.equal(conv.results.length, 10);
+  assert.deepEqual(conv.formats, ['midjourney', 'flux', 'nano_banana', 'general']);
+  assert.deepEqual(conv.lockedFormats, []);
+  assert.equal(conv.remaining, 190);
+  assert.ok(conv.historyId);
+
+  // 6. Verify prompt history stores ONLY text prompts (zero image base64 in D1)
+  const histRes = await handleHistoryList(
+    new Request('https://photoanim.net/api/history', { headers: { 'X-Credit-Code': paid.creditCode } }),
+    env
+  );
+  assert.equal(histRes.status, 200);
+  const hist = await histRes.json();
+  assert.equal(hist.items.length, 1);
+  assert.equal(hist.items[0].imageCount, 10);
+  assert.equal(JSON.stringify(hist.items).includes(SAMPLE_PNG_B64), false);
+
+  // Delete history entry
+  const delRes = await handleHistoryDelete(
+    new Request(`https://photoanim.net/api/history/${conv.historyId}`, {
+      method: 'DELETE',
+      headers: { 'X-Credit-Code': paid.creditCode },
+    }),
+    env,
+    conv.historyId
+  );
+  assert.equal(delRes.status, 200);
+
+  // 7. Credit code recovery by email + paymentId
+  const recRes = await handleCreditsRecover(
+    new Request('https://photoanim.net/api/credits/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'buyer@example.com', paymentId: 'pay_test_001' }),
+    }),
+    env
+  );
+  assert.equal(recRes.status, 200);
+  const rec = await recRes.json();
+  assert.equal(rec.recovered, true);
+  assert.equal(rec.creditCode, paid.creditCode);
+  assert.equal(rec.creditsBalance, 190);
+
+  // Recovery without proof is rejected (prevents unauthenticated email enumeration)
+  const recNoProof = await handleCreditsRecover(
+    new Request('https://photoanim.net/api/credits/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'buyer@example.com' }),
+    }),
+    env
+  );
+  assert.equal(recNoProof.status, 400);
+
+  // 8. Gemini upstream 500 rolls back deducted credits (remains 190)
+  const failRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': paid.creditCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    {
+      fetch: async () => new Response('upstream error', { status: 500 }),
+      now: () => nowMs,
+    }
+  );
+  assert.equal(failRes.status, 502);
+  const afterFail = await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': paid.creditCode } }),
+    env
+  );
+  assert.equal((await afterFail.json()).creditsBalance, 190);
+
+  // 9. Refund webhook revokes remaining credits (clamped at 0)
+  const refundRes = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(nowMs).toISOString(),
+      data: { payment_id: 'pay_test_001', metadata: { order_id: co.orderId } },
+    },
+    { webhookId: 'msg_ref_1', nowMs }
+  );
+  assert.equal(refundRes.status, 200);
+  assert.equal((await refundRes.json()).refunded, true);
+  const afterRefund = await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': paid.creditCode } }),
+    env
+  );
+  assert.equal((await afterRefund.json()).creditsBalance, 0);
+});
+
+test('Pro monthly ($9.99/mo) subscription lifecycle: active -> cancelled (grace period) -> expired', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+  const nextBilling = '2026-12-29T12:00:00Z';
+
+  // Checkout Pro Monthly
+  const coRes = await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'pro_monthly', email: 'pro@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_sub_1',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_sub_1',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  );
+  const co = await coRes.json();
+  assert.equal(co.amount, '9.99');
+
+  // Activate via subscription.active webhook
+  const whAct = await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_test_001',
+        product_id: 'pdt_test_pro_monthly',
+        status: 'active',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: nextBilling,
+        customer: { customer_id: 'cus_pro', email: 'pro@example.com', name: 'Pro User' },
+        metadata: { order_id: co.orderId, plan: 'pro_monthly' },
+      },
+    },
+    { webhookId: 'msg_sub_act_1', nowMs: t0 }
+  );
+  assert.equal(whAct.status, 200);
+  assert.equal((await whAct.json()).fulfilled, true);
+
+  const paid = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.equal(paid.paid, true);
+  assert.equal(paid.subscriptionStatus, 'active');
+
+  // Active Pro converts all 4 formats without depleting credits
+  const conv = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': paid.creditCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), now: () => t0 }
+  );
+  assert.equal(conv.status, 200);
+  assert.equal((await conv.json()).tier, 'pro_monthly');
+
+  // Cancel subscription: remains active until next_billing_date
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.cancelled',
+      timestamp: new Date(t0).toISOString(),
+      data: { subscription_id: 'sub_test_001', cancelled_at: new Date(t0).toISOString() },
+    },
+    { webhookId: 'msg_sub_cancel_1', nowMs: t0 }
+  );
+  const duringGrace = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': paid.creditCode } }),
+    env,
+    { now: () => Date.parse('2026-12-10T00:00:00Z') }
+  )).json();
+  assert.equal(duringGrace.tier, 'pro_monthly');
+  assert.equal(duringGrace.isPaid, true);
+
+  // Expire subscription: no longer paid
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.expired',
+      timestamp: new Date(t0).toISOString(),
+      data: { subscription_id: 'sub_test_001' },
+    },
+    { webhookId: 'msg_sub_exp_1', nowMs: t0 }
+  );
+  const expired = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': paid.creditCode } }),
+    env,
+    { now: () => t0 }
+  )).json();
+  assert.equal(expired.isPaid, false);
+});
+
+test('webhook rejects invalid signature, stale timestamp, and underpayment', async () => {
+  const env = makeEnv();
+  const nowMs = Date.parse('2026-11-29T12:00:00Z');
+
+  // Bad signature
+  const badSig = await sendSignedWebhook(
+    env,
+    { type: 'payment.succeeded', data: {} },
+    { webhookId: 'msg_bad', nowMs, secret: 'whsec_' + Buffer.from('wrong-secret').toString('base64') }
+  );
+  assert.equal(badSig.status, 401);
+
+  // Stale timestamp (> 5 min skew)
+  const stale = await sendSignedWebhook(
+    env,
+    { type: 'payment.succeeded', data: {} },
+    { webhookId: 'msg_stale', nowMs, tsOffsetSec: -600 }
+  );
+  assert.equal(stale.status, 401);
+  assert.equal((await stale.json()).reason, 'stale_timestamp');
+
+  // Underpayment ($1.00 instead of $4.99) is NOT fulfilled
+  const co = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'under@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_under',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_under',
+      }), { status: 200 }),
+      now: () => nowMs,
+    }
+  )).json();
+
+  const underRes = await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(nowMs).toISOString(),
+      data: {
+        payment_id: 'pay_under',
+        total_amount: 100,
+        currency: 'USD',
+        customer: { email: 'under@example.com' },
+        product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+        metadata: { order_id: co.orderId },
+      },
+    },
+    { webhookId: 'msg_under_1', nowMs }
+  );
+  assert.equal(underRes.status, 200);
+  assert.equal((await underRes.json()).fulfilled, false);
+  const st = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.equal(st.paid, false);
+});
+
+test('multipart/form-data upload works in memory and history blocks guest/free users', async () => {
+  const env = makeEnv();
+  const form = new FormData();
+  const pngBytes = Buffer.from(SAMPLE_PNG_B64, 'base64');
+  form.append('image', new Blob([pngBytes], { type: 'image/png' }), 'sample.png');
+
+  const res = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.7' },
+      body: form,
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.results.length, 1);
+  assert.ok(body.results[0].prompts.general);
+
+  // Guest cannot access /api/history
+  const histBlocked = await handleHistoryList(
+    new Request('https://photoanim.net/api/history', { headers: { 'CF-Connecting-IP': '198.51.100.7' } }),
+    env
+  );
+  assert.equal(histBlocked.status, 402);
+  assert.equal((await histBlocked.json()).code, 'PAYWALL_HISTORY');
+});

@@ -1,0 +1,1108 @@
+// PhotoAnim API Worker: /api/convert, /api/quota, /api/free-pass,
+// /api/checkout, /api/dodo-webhook, /api/order-status,
+// /api/credits/status, /api/credits/recover, /api/history.
+//
+// Images are processed strictly in memory via Gemini Vision and NEVER persisted.
+import { CURRENCY, PLANS, QUOTAS, DISCLAIMER, getPlan, productIdForPlan, planForProductId } from './pricing.js';
+import { dodoMode, createCheckoutSession, verifyDodoWebhook } from './dodo.js';
+import { convertImageToPrompts } from './gemini.js';
+
+const enc = new TextEncoder();
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
+const ORDER_RE = /^pa_ord_[a-f0-9]{24}$/;
+const CREDIT_CODE_RE = /^PA-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function allowedOrigin(request, env) {
+  const origin = request.headers.get('Origin') || '';
+  if (!origin) return null;
+  const configured = String((env && env.SITE_ORIGIN) || 'https://photoanim.net').replace(/\/$/, '');
+  if (origin === configured) return origin;
+  if (origin === 'https://photoanim.net' || origin === 'https://www.photoanim.net') return origin;
+  if (/^https:\/\/(?:[a-z0-9-]+\.)?photoanim(?:-[a-z0-9-]+)?\.pages\.dev$/i.test(origin)) return origin;
+  if (dodoMode(env) === 'test' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+    return origin;
+  }
+  return null;
+}
+
+function corsHeaders(request, env) {
+  const origin = allowedOrigin(request, env);
+  const h = {
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Credit-Code, X-Client-Token, X-Client-Id',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+  if (origin) h['Access-Control-Allow-Origin'] = origin;
+  return h;
+}
+
+function json(body, status = 200, request = null, env = null) {
+  const headers = {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+    ...(request ? corsHeaders(request, env) : {}),
+  };
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+async function sha256Hex(str) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(str)));
+  return Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function randomHex(byteLen) {
+  const b = crypto.getRandomValues(new Uint8Array(byteLen));
+  return Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+}
+
+function generateCreditCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  let raw = '';
+  for (let i = 0; i < 12; i++) raw += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  return `PA-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+}
+
+function normalizeCreditCode(val) {
+  return String(val || '').trim().toUpperCase();
+}
+
+function utcDay(nowMs = Date.now()) {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+function isSubActive(cc, nowMs = Date.now()) {
+  if (!cc || !cc.subscription_status) return false;
+  if (cc.subscription_status === 'active') return true;
+  if (cc.subscription_status === 'cancelled' && cc.subscription_expires_at) {
+    const exp = Date.parse(cc.subscription_expires_at);
+    return Number.isFinite(exp) && exp > nowMs;
+  }
+  return false;
+}
+
+function featuresForTier(tier) {
+  const paid = tier === 'pro_monthly' || tier === 'credits';
+  return {
+    batchMax: paid ? QUOTAS.PAID_BATCH_MAX : QUOTAS.FREE_BATCH_MAX,
+    allFormats: paid,
+    formats: paid ? [...QUOTAS.ALL_FORMATS] : [...QUOTAS.FREE_FORMATS],
+    lockedFormats: paid ? [] : QUOTAS.ALL_FORMATS.filter(f => !QUOTAS.FREE_FORMATS.includes(f)),
+    history: paid,
+  };
+}
+
+function bytesToBase64(bytes) {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function estimateBase64Bytes(b64) {
+  const cleaned = b64.replace(/\s+/g, '');
+  if (!cleaned || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned) || cleaned.length % 4 !== 0) {
+    return -1;
+  }
+  const padding = cleaned.endsWith('==') ? 2 : cleaned.endsWith('=') ? 1 : 0;
+  return (cleaned.length * 3) / 4 - padding;
+}
+
+async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
+  const mode = dodoMode(env);
+  const rawCode = overrides.creditCode ||
+    request.headers.get('X-Credit-Code') ||
+    new URL(request.url).searchParams.get('code') || '';
+
+  if (rawCode) {
+    const code = normalizeCreditCode(rawCode);
+    if (!CREDIT_CODE_RE.test(code)) {
+      return { error: 'Invalid credit code format.', status: 401 };
+    }
+    const codeHash = await sha256Hex(code);
+    const cc = await env.DB.prepare(
+      'SELECT * FROM credit_codes WHERE code_hash = ?1 AND mode = ?2'
+    ).bind(codeHash, mode).first();
+    if (!cc) {
+      return { error: 'Credit code not found.', status: 401 };
+    }
+    if (isSubActive(cc, nowMs)) {
+      return {
+        tier: 'pro_monthly',
+        isPaid: true,
+        creditCodeRow: cc,
+        remaining: null,
+        creditsBalance: cc.credits_balance,
+        subscriptionStatus: cc.subscription_status,
+        subscriptionExpiresAt: cc.subscription_expires_at,
+      };
+    }
+    if (cc.credits_balance > 0) {
+      return {
+        tier: 'credits',
+        isPaid: true,
+        creditCodeRow: cc,
+        remaining: cc.credits_balance,
+        creditsBalance: cc.credits_balance,
+        subscriptionStatus: cc.subscription_status,
+        subscriptionExpiresAt: cc.subscription_expires_at,
+      };
+    }
+    return {
+      tier: 'credits_exhausted',
+      isPaid: false,
+      creditCodeRow: cc,
+      remaining: 0,
+      creditsBalance: 0,
+      subscriptionStatus: cc.subscription_status,
+      subscriptionExpiresAt: cc.subscription_expires_at,
+    };
+  }
+
+  const clientToken = String(
+    overrides.clientToken || request.headers.get('X-Client-Token') || ''
+  ).trim();
+  if (clientToken && TOKEN_RE.test(clientToken)) {
+    const fp = await env.DB.prepare(
+      'SELECT email FROM free_passes WHERE token_hash = ?1'
+    ).bind(await sha256Hex(clientToken)).first();
+    if (fp) {
+      const subjectKey = 'free:' + await sha256Hex(fp.email);
+      const bucket = utcDay(nowMs);
+      const usage = await env.DB.prepare(
+        'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+      ).bind(subjectKey, bucket).first();
+      const used = usage ? usage.used_count : 0;
+      return {
+        tier: 'free',
+        isPaid: false,
+        email: fp.email,
+        subjectKey,
+        bucket,
+        limit: QUOTAS.FREE_DAILY_LIMIT,
+        used,
+        remaining: Math.max(0, QUOTAS.FREE_DAILY_LIMIT - used),
+      };
+    }
+  }
+
+  const ip = request.headers.get('CF-Connecting-IP') ||
+    (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim() || '';
+  const clientId = (request.headers.get('X-Client-Id') || '').trim();
+  const guestSeed = ip || clientId || 'anonymous';
+  const subjectKey = 'guest:' + await sha256Hex(guestSeed);
+  const bucket = 'lifetime';
+  const usage = await env.DB.prepare(
+    'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+  ).bind(subjectKey, bucket).first();
+  const used = usage ? usage.used_count : 0;
+  return {
+    tier: 'guest',
+    isPaid: false,
+    subjectKey,
+    bucket,
+    limit: QUOTAS.GUEST_LIFETIME_LIMIT,
+    used,
+    remaining: Math.max(0, QUOTAS.GUEST_LIFETIME_LIMIT - used),
+  };
+}
+
+async function reserveQuota(env, caller, count, nowIso) {
+  if (caller.tier === 'pro_monthly') return { ok: true };
+  if (caller.tier === 'credits') {
+    const r = await env.DB.prepare(
+      `UPDATE credit_codes
+       SET credits_balance = credits_balance - ?1, updated_at = ?2
+       WHERE id = ?3 AND credits_balance >= ?1`
+    ).bind(count, nowIso, caller.creditCodeRow.id).run();
+    if (!r.meta || r.meta.changes === 0) {
+      return { ok: false, code: 'INSUFFICIENT_CREDITS' };
+    }
+    return { ok: true };
+  }
+  if (caller.tier === 'credits_exhausted') {
+    return { ok: false, code: 'INSUFFICIENT_CREDITS' };
+  }
+
+  // Guest (lifetime limit 1) or Free (daily limit 5): atomic conditional increment.
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
+     VALUES (?1, ?2, 0, ?3)`
+  ).bind(caller.subjectKey, caller.bucket, nowIso).run();
+
+  const upd = await env.DB.prepare(
+    `UPDATE quota_usage
+     SET used_count = used_count + ?1, updated_at = ?2
+     WHERE subject_key = ?3 AND bucket = ?4 AND used_count + ?1 <= ?5`
+  ).bind(count, nowIso, caller.subjectKey, caller.bucket, caller.limit).run();
+
+  if (!upd.meta || upd.meta.changes === 0) {
+    return {
+      ok: false,
+      code: caller.tier === 'guest' ? 'GUEST_QUOTA_EXCEEDED' : 'FREE_QUOTA_EXCEEDED',
+    };
+  }
+  return { ok: true };
+}
+
+async function rollbackQuota(env, caller, count, nowIso) {
+  if (caller.tier === 'pro_monthly') return;
+  if (caller.tier === 'credits') {
+    await env.DB.prepare(
+      `UPDATE credit_codes
+       SET credits_balance = credits_balance + ?1, updated_at = ?2
+       WHERE id = ?3`
+    ).bind(count, nowIso, caller.creditCodeRow.id).run();
+    return;
+  }
+  await env.DB.prepare(
+    `UPDATE quota_usage
+     SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+         updated_at = ?2
+     WHERE subject_key = ?3 AND bucket = ?4`
+  ).bind(count, nowIso, caller.subjectKey, caller.bucket).run();
+}
+
+async function parseConvertRequest(request) {
+  const ct = (request.headers.get('Content-Type') || '').toLowerCase();
+  if (ct.includes('multipart/form-data')) {
+    const form = await request.formData();
+    const files = [];
+    for (const key of ['images', 'image', 'file', 'files']) {
+      for (const entry of form.getAll(key)) {
+        if (entry && typeof entry === 'object' && typeof entry.arrayBuffer === 'function') {
+          files.push(entry);
+        }
+      }
+    }
+    const images = [];
+    for (const file of files) {
+      const mimeType = String(file.type || '').toLowerCase();
+      const buf = new Uint8Array(await file.arrayBuffer());
+      images.push({
+        mimeType,
+        byteLength: buf.byteLength,
+        base64Data: bytesToBase64(buf),
+      });
+    }
+    let formats = null;
+    const rawFormats = form.get('formats');
+    if (typeof rawFormats === 'string' && rawFormats.trim()) {
+      const trimmed = rawFormats.trim();
+      formats = trimmed.startsWith('[')
+        ? JSON.parse(trimmed)
+        : trimmed.split(',').map(s => s.trim()).filter(Boolean);
+    }
+    return {
+      images,
+      formats,
+      creditCode: String(form.get('creditCode') || '').trim(),
+      clientToken: String(form.get('clientToken') || '').trim(),
+    };
+  }
+
+  const body = await request.json();
+  const rawImages = Array.isArray(body && body.images)
+    ? body.images
+    : body && body.image
+      ? [body.image]
+      : [];
+  const images = rawImages.map(img => {
+    const mimeType = String((img && img.mimeType) || '').toLowerCase().trim();
+    let data = String((img && img.data) || '').trim();
+    const dataUrlMatch = data.match(/^data:([^;]+);base64,(.+)$/i);
+    const resolvedMime = dataUrlMatch ? dataUrlMatch[1].toLowerCase() : mimeType;
+    if (dataUrlMatch) data = dataUrlMatch[2];
+    const cleanB64 = data.replace(/\s+/g, '');
+    return {
+      mimeType: resolvedMime,
+      byteLength: estimateBase64Bytes(cleanB64),
+      base64Data: cleanB64,
+    };
+  });
+
+  return {
+    images,
+    formats: Array.isArray(body && body.formats) ? body.formats : null,
+    creditCode: String((body && body.creditCode) || '').trim(),
+    clientToken: String((body && body.clientToken) || '').trim(),
+  };
+}
+
+export async function handleHealth(request, env) {
+  return json({
+    ok: true,
+    service: 'photoanim-api',
+    mode: dodoMode(env),
+    disclaimer: DISCLAIMER,
+  }, 200, request, env);
+}
+
+export async function handleQuota(request, env, deps = {}) {
+  if (!env.DB) return json({ error: 'Service not configured.' }, 503, request, env);
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const caller = await resolveCaller(request, env, {}, nowMs);
+  if (caller.error) return json({ error: caller.error }, caller.status, request, env);
+  return json({
+    tier: caller.tier,
+    isPaid: caller.isPaid,
+    remaining: caller.remaining,
+    limit: caller.limit ?? null,
+    creditsBalance: caller.creditsBalance ?? 0,
+    subscriptionStatus: caller.subscriptionStatus ?? null,
+    subscriptionExpiresAt: caller.subscriptionExpiresAt ?? null,
+    features: featuresForTier(caller.tier),
+    disclaimer: DISCLAIMER,
+  }, 200, request, env);
+}
+
+export async function handleFreePass(request, env, deps = {}) {
+  if (!env.DB) return json({ error: 'Service not configured.' }, 503, request, env);
+  let input;
+  try { input = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400, request, env); }
+  const email = String((input && input.email) || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 254) {
+    return json({ error: 'Enter a valid email address.' }, 400, request, env);
+  }
+  const clientToken = String((input && input.token) || '').trim() || `pa_free_${randomHex(20)}`;
+  if (!TOKEN_RE.test(clientToken)) {
+    return json({ error: 'Invalid client token.' }, 400, request, env);
+  }
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  await env.DB.prepare(
+    `INSERT INTO free_passes (token_hash, email, created_at)
+     VALUES (?1, ?2, ?3)
+     ON CONFLICT(token_hash) DO UPDATE SET email = excluded.email`
+  ).bind(await sha256Hex(clientToken), email, nowIso).run();
+
+  const subjectKey = 'free:' + await sha256Hex(email);
+  const bucket = utcDay(nowMs);
+  const usage = await env.DB.prepare(
+    'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+  ).bind(subjectKey, bucket).first();
+  const used = usage ? usage.used_count : 0;
+
+  return json({
+    tier: 'free',
+    token: clientToken,
+    dailyLimit: QUOTAS.FREE_DAILY_LIMIT,
+    remaining: Math.max(0, QUOTAS.FREE_DAILY_LIMIT - used),
+    features: featuresForTier('free'),
+  }, 200, request, env);
+}
+
+export async function handleConvert(request, env, deps = {}) {
+  if (!env.DB || !env.GEMINI_API_KEY) {
+    return json({ error: 'Conversion service is not configured.' }, 503, request, env);
+  }
+
+  let parsed;
+  try {
+    parsed = await parseConvertRequest(request);
+  } catch {
+    return json({ error: 'Invalid request payload.' }, 400, request, env);
+  }
+
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const caller = await resolveCaller(request, env, {
+    creditCode: parsed.creditCode,
+    clientToken: parsed.clientToken,
+  }, nowMs);
+  if (caller.error) return json({ error: caller.error }, caller.status, request, env);
+
+  const { images } = parsed;
+  if (!images || images.length === 0) {
+    return json({ error: 'Upload at least one image.' }, 400, request, env);
+  }
+  if (images.length > QUOTAS.PAID_BATCH_MAX) {
+    return json({ error: `Maximum ${QUOTAS.PAID_BATCH_MAX} images per batch.` }, 400, request, env);
+  }
+
+  for (let i = 0; i < images.length; i++) {
+    const img = images[i];
+    if (!QUOTAS.ALLOWED_MIME_TYPES.includes(img.mimeType)) {
+      return json({
+        error: `Image #${i + 1} has unsupported MIME type. Allowed: JPEG, PNG, WebP, GIF.`,
+      }, 400, request, env);
+    }
+    if (img.byteLength <= 0 || img.byteLength > QUOTAS.MAX_IMAGE_BYTES) {
+      return json({
+        error: `Image #${i + 1} must be valid base64/binary data under 10 MB.`,
+      }, 400, request, env);
+    }
+  }
+
+  // Validate requested formats & enforce paywall boundaries.
+  let requestedFormats;
+  if (parsed.formats !== null) {
+    const unique = [...new Set(parsed.formats.map(f => String(f || '').trim().toLowerCase()))];
+    if (unique.length === 0 || unique.some(f => !QUOTAS.ALL_FORMATS.includes(f))) {
+      return json({
+        error: `Invalid formats. Allowed: ${QUOTAS.ALL_FORMATS.join(', ')}.`,
+      }, 400, request, env);
+    }
+    requestedFormats = unique;
+  } else {
+    requestedFormats = caller.isPaid ? [...QUOTAS.ALL_FORMATS] : [...QUOTAS.FREE_FORMATS];
+  }
+
+  if (!caller.isPaid) {
+    if (caller.tier === 'credits_exhausted') {
+      return json({
+        error: 'Your credit code has 0 credits remaining. Top up or subscribe to continue.',
+        code: 'INSUFFICIENT_CREDITS',
+        upgradeRequired: true,
+      }, 402, request, env);
+    }
+    if (images.length > QUOTAS.FREE_BATCH_MAX) {
+      return json({
+        error: 'Batch conversion (up to 10 images) requires a credit pack ($4.99 / 200 credits) or Pro ($9.99/mo).',
+        code: 'PAYWALL_BATCH',
+        upgradeRequired: true,
+      }, 402, request, env);
+    }
+    const paidOnly = requestedFormats.filter(f => !QUOTAS.FREE_FORMATS.includes(f));
+    if (paidOnly.length > 0) {
+      return json({
+        error: 'Midjourney, Flux, and Nano Banana formats require a credit pack ($4.99 / 200 credits) or Pro ($9.99/mo).',
+        code: 'PAYWALL_FORMATS',
+        lockedFormats: paidOnly,
+        upgradeRequired: true,
+      }, 402, request, env);
+    }
+  }
+
+  // Reserve quota/credits atomically BEFORE calling Gemini.
+  const reservation = await reserveQuota(env, caller, images.length, nowIso);
+  if (!reservation.ok) {
+    const messages = {
+      GUEST_QUOTA_EXCEEDED: 'Guest trial used (1/1). Register your email for 5 free conversions/day or upgrade.',
+      FREE_QUOTA_EXCEEDED: 'Daily free limit reached (5/5). Upgrade for 200 credits ($4.99) or Pro ($9.99/mo).',
+      INSUFFICIENT_CREDITS: `Insufficient credits: need ${images.length}, remaining ${caller.creditsBalance ?? 0}.`,
+    };
+    return json({
+      error: messages[reservation.code] || 'Quota exceeded.',
+      code: reservation.code,
+      upgradeRequired: true,
+      required: images.length,
+      remaining: caller.remaining ?? 0,
+    }, 402, request, env);
+  }
+
+  // Process images strictly in memory via Gemini Vision.
+  let results;
+  let modelUsed = '';
+  try {
+    const out = await Promise.all(
+      images.map(async (img, index) => {
+        const res = await convertImageToPrompts(
+          env,
+          { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats },
+          deps.fetch
+        );
+        modelUsed = res.model;
+        return { index, prompts: res.prompts };
+      })
+    );
+    results = out;
+  } catch (err) {
+    await rollbackQuota(env, caller, images.length, new Date().toISOString());
+    console.error('Gemini convert error:', err && err.message);
+    return json({
+      error: 'Could not analyze image right now. Your quota/credits were not charged.',
+      code: 'UPSTREAM_ERROR',
+    }, 502, request, env);
+  }
+
+  // Persist text-only prompt history for paid users (NEVER image data).
+  let historyId = null;
+  if (caller.isPaid && caller.creditCodeRow) {
+    historyId = 'pa_hist_' + randomHex(12);
+    await env.DB.prepare(
+      `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+    ).bind(
+      historyId,
+      caller.creditCodeRow.id,
+      JSON.stringify(requestedFormats),
+      JSON.stringify(results),
+      images.length,
+      nowIso
+    ).run();
+  }
+
+  const remaining = caller.tier === 'pro_monthly'
+    ? null
+    : Math.max(0, (caller.remaining ?? 0) - images.length);
+  const lockedFormats = caller.isPaid
+    ? []
+    : QUOTAS.ALL_FORMATS.filter(f => !requestedFormats.includes(f));
+
+  return json({
+    results,
+    formats: requestedFormats,
+    lockedFormats,
+    tier: caller.tier,
+    remaining,
+    historyId,
+    model: modelUsed,
+    disclaimer: DISCLAIMER,
+  }, 200, request, env);
+}
+
+export async function handleCheckout(request, env, deps = {}) {
+  if (!env.DB || !env.DODO_PAYMENTS_API_KEY || !env.SITE_ORIGIN) {
+    return json({ error: 'Checkout is not configured.' }, 503, request, env);
+  }
+  let input;
+  try { input = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400, request, env); }
+
+  const plan = getPlan(String((input && input.plan) || '').trim());
+  if (!plan) {
+    return json({ error: 'Invalid plan. Choose credits_200 or pro_monthly.' }, 400, request, env);
+  }
+  const email = String((input && input.email) || '').trim().toLowerCase();
+  const token = String((input && input.token) || '').trim();
+  if (!EMAIL_RE.test(email) || email.length > 254) {
+    return json({ error: 'Enter a valid email address.' }, 400, request, env);
+  }
+  if (!TOKEN_RE.test(token)) {
+    return json({ error: 'Invalid checkout token.' }, 400, request, env);
+  }
+
+  const productId = productIdForPlan(env, plan.id);
+  if (!productId) {
+    return json({ error: 'Selected plan is not configured yet.' }, 503, request, env);
+  }
+
+  const orderId = 'pa_ord_' + randomHex(12);
+  const nowIso = new Date(deps.now ? deps.now() : Date.now()).toISOString();
+  const returnUrl = `${env.SITE_ORIGIN.replace(/\/$/, '')}/payment-success/?order=${orderId}`;
+
+  let session;
+  try {
+    session = await createCheckoutSession(env, {
+      productId,
+      email,
+      returnUrl,
+      metadata: {
+        site: 'photoanim',
+        order_id: orderId,
+        plan: plan.id,
+      },
+    }, deps.fetch);
+  } catch (err) {
+    console.error(err && err.message);
+    return json({ error: 'Could not start checkout. Please try again.' }, 502, request, env);
+  }
+
+  await env.DB.prepare(
+    `INSERT INTO orders (
+       id, email, token_hash, plan, product_id, amount_cents, currency,
+       mode, status, dodo_session_id, created_at
+     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?10)`
+  ).bind(
+    orderId, email, await sha256Hex(token), plan.id, productId,
+    plan.amountCents, CURRENCY, dodoMode(env), session.sessionId, nowIso
+  ).run();
+
+  return json({
+    orderId,
+    plan: plan.id,
+    amount: plan.amount,
+    currency: plan.currency,
+    credits: plan.credits,
+    checkoutUrl: session.checkoutUrl,
+  }, 200, request, env);
+}
+
+async function getOrCreateCreditCode(env, email, mode, nowIso) {
+  const existing = await env.DB.prepare(
+    'SELECT * FROM credit_codes WHERE email = ?1 AND mode = ?2 ORDER BY created_at ASC LIMIT 1'
+  ).bind(email, mode).first();
+  if (existing) return existing;
+
+  const id = 'pa_cc_' + randomHex(12);
+  const code = generateCreditCode();
+  const codeHash = await sha256Hex(code);
+  await env.DB.prepare(
+    `INSERT INTO credit_codes (
+       id, code, code_hash, email, mode, credits_balance, credits_total_granted,
+       created_at, updated_at
+     ) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, ?6, ?6)`
+  ).bind(id, code, codeHash, email, mode, nowIso).run();
+
+  return {
+    id,
+    code,
+    code_hash: codeHash,
+    email,
+    mode,
+    credits_balance: 0,
+    credits_total_granted: 0,
+    subscription_id: null,
+    subscription_status: null,
+    subscription_expires_at: null,
+  };
+}
+
+export async function handleDodoWebhook(request, env, deps = {}) {
+  if (!env.DB || !env.DODO_PAYMENTS_WEBHOOK_KEY) {
+    return json({ error: 'Webhook is not configured.' }, 503);
+  }
+
+  const raw = await request.text();
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const verify = await verifyDodoWebhook(raw, request.headers, env.DODO_PAYMENTS_WEBHOOK_KEY, nowMs);
+  if (!verify.ok) {
+    return json({ error: 'Invalid webhook signature.', reason: verify.reason }, 401);
+  }
+
+  let event;
+  try { event = JSON.parse(raw); } catch { return json({ error: 'Invalid JSON.' }, 400); }
+
+  const eventType = String((event && event.type) || '');
+  const data = (event && event.data) || {};
+  const metadata = (data && data.metadata) || {};
+  const mode = dodoMode(env);
+  const orderRef = typeof metadata.order_id === 'string' ? metadata.order_id : null;
+
+  // Idempotency log via Standard Webhooks `webhook-id`.
+  const ins = await env.DB.prepare(
+    `INSERT OR IGNORE INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+  ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso).run();
+  const duplicate = !ins.meta || ins.meta.changes === 0;
+
+  if (eventType === 'payment.succeeded') {
+    // Subscription renewals/activations are handled by subscription.* events.
+    if (data.subscription_id) {
+      return json({ received: true, duplicate, handled: 'deferred_to_subscription_event' });
+    }
+
+    let order = null;
+    if (orderRef) {
+      order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?1 AND mode = ?2')
+        .bind(orderRef, mode).first();
+    }
+    if (!order && data.checkout_session_id) {
+      order = await env.DB.prepare('SELECT * FROM orders WHERE dodo_session_id = ?1 AND mode = ?2')
+        .bind(String(data.checkout_session_id), mode).first();
+    }
+    if (!order) return json({ received: true, duplicate, ignored: 'unknown_order' });
+    if (order.status === 'paid' || order.status === 'refunded') {
+      return json({ received: true, duplicate });
+    }
+
+    const plan = getPlan(order.plan);
+    if (!plan || plan.type !== 'one_time') {
+      return json({ received: true, duplicate, ignored: 'non_one_time_order' });
+    }
+
+    const paidCurrency = String(data.currency || '').toUpperCase();
+    const paidAmount = typeof data.total_amount === 'number' ? data.total_amount : null;
+    const cartMatches = !Array.isArray(data.product_cart) || data.product_cart.length === 0 ||
+      data.product_cart.some(item => item && item.product_id === order.product_id);
+    // Dodo is MoR so total_amount may include customer sales tax/VAT; reject underpayment or wrong currency/product.
+    const amountOk = paidCurrency === order.currency &&
+      paidAmount !== null && paidAmount >= order.amount_cents && cartMatches;
+    const amountCheck = paidAmount === null ? 'unknown' : amountOk ? 'ok' : 'mismatch';
+    const buyerEmail = String((data.customer && data.customer.email) || order.email).trim().toLowerCase();
+
+    if (!amountOk) {
+      await env.DB.prepare(
+        `UPDATE orders
+         SET dodo_payment_id = ?2, buyer_email = ?3, paid_amount_cents = ?4, amount_check = ?5
+         WHERE id = ?1`
+      ).bind(order.id, data.payment_id || null, buyerEmail, paidAmount, amountCheck).run();
+      console.error(`order ${order.id}: amount/product check ${amountCheck}, not fulfilled`);
+      return json({ received: true, duplicate, fulfilled: false });
+    }
+
+    const cc = await getOrCreateCreditCode(env, buyerEmail, mode, nowIso);
+    // Atomically mark order paid only if still pending (prevents double credit grant on concurrent retries).
+    const claim = await env.DB.prepare(
+      `UPDATE orders
+       SET status = 'paid', dodo_payment_id = ?2, buyer_email = ?3, paid_amount_cents = ?4,
+           amount_check = 'ok', credit_code_id = ?5, credits_granted = ?6, paid_at = ?7
+       WHERE id = ?1 AND status = 'pending'`
+    ).bind(order.id, data.payment_id || null, buyerEmail, paidAmount, cc.id, plan.credits, nowIso).run();
+
+    if (claim.meta && claim.meta.changes > 0) {
+      await env.DB.prepare(
+        `UPDATE credit_codes
+         SET credits_balance = credits_balance + ?1,
+             credits_total_granted = credits_total_granted + ?1,
+             updated_at = ?2
+         WHERE id = ?3`
+      ).bind(plan.credits, nowIso, cc.id).run();
+    }
+
+    return json({ received: true, duplicate, fulfilled: true });
+  }
+
+  if (eventType === 'subscription.active' || eventType === 'subscription.renewed') {
+    const subId = String(data.subscription_id || '').trim();
+    if (!subId) return json({ received: true, duplicate, ignored: 'missing_subscription_id' });
+
+    let order = null;
+    if (orderRef) {
+      order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?1 AND mode = ?2')
+        .bind(orderRef, mode).first();
+    }
+    const buyerEmail = String(
+      (data.customer && data.customer.email) || (order && order.email) || ''
+    ).trim().toLowerCase();
+    if (!buyerEmail) return json({ received: true, duplicate, ignored: 'missing_email' });
+
+    const productId = String(data.product_id || (order && order.product_id) || '').trim();
+    const matchedPlan = planForProductId(env, productId) || (order ? getPlan(order.plan) : null);
+    if (!matchedPlan || matchedPlan.id !== 'pro_monthly') {
+      return json({ received: true, duplicate, ignored: 'unknown_subscription_product' });
+    }
+
+    const paidCurrency = String(data.currency || CURRENCY).toUpperCase();
+    const recurringAmount = typeof data.recurring_pre_tax_amount === 'number'
+      ? data.recurring_pre_tax_amount
+      : null;
+    if (paidCurrency !== CURRENCY || (recurringAmount !== null && recurringAmount < PLANS.pro_monthly.amountCents)) {
+      console.error(`subscription ${subId}: amount/currency mismatch`);
+      return json({ received: true, duplicate, fulfilled: false });
+    }
+
+    const nextBilling = data.next_billing_date ? String(data.next_billing_date) : null;
+    const cc = await getOrCreateCreditCode(env, buyerEmail, mode, nowIso);
+
+    await env.DB.prepare(
+      `INSERT INTO subscriptions (
+         dodo_subscription_id, credit_code_id, email, product_id, mode, status,
+         amount_cents, currency, next_billing_date, created_at, updated_at
+       ) VALUES (?1, ?2, ?3, ?4, ?5, 'active', ?6, ?7, ?8, ?9, ?9)
+       ON CONFLICT(dodo_subscription_id) DO UPDATE SET
+         status = 'active',
+         next_billing_date = excluded.next_billing_date,
+         cancelled_at = NULL,
+         updated_at = excluded.updated_at`
+    ).bind(
+      subId, cc.id, buyerEmail, productId, mode,
+      recurringAmount ?? PLANS.pro_monthly.amountCents, paidCurrency, nextBilling, nowIso
+    ).run();
+
+    await env.DB.prepare(
+      `UPDATE credit_codes
+       SET subscription_id = ?1, subscription_status = 'active',
+           subscription_expires_at = ?2, updated_at = ?3
+       WHERE id = ?4`
+    ).bind(subId, nextBilling, nowIso, cc.id).run();
+
+    if (order && order.status === 'pending') {
+      await env.DB.prepare(
+        `UPDATE orders
+         SET status = 'paid', dodo_subscription_id = ?2, buyer_email = ?3,
+             paid_amount_cents = ?4, amount_check = 'ok', credit_code_id = ?5, paid_at = ?6
+         WHERE id = ?1 AND status = 'pending'`
+      ).bind(order.id, subId, buyerEmail, recurringAmount ?? order.amount_cents, cc.id, nowIso).run();
+    }
+
+    return json({ received: true, duplicate, fulfilled: true });
+  }
+
+  if (
+    eventType === 'subscription.cancelled' ||
+    eventType === 'subscription.expired' ||
+    eventType === 'subscription.failed' ||
+    eventType === 'subscription.on_hold'
+  ) {
+    const subId = String(data.subscription_id || '').trim();
+    if (!subId) return json({ received: true, duplicate, ignored: 'missing_subscription_id' });
+    const statusMap = {
+      'subscription.cancelled': 'cancelled',
+      'subscription.expired': 'expired',
+      'subscription.failed': 'failed',
+      'subscription.on_hold': 'on_hold',
+    };
+    const nextStatus = statusMap[eventType];
+    const cancelledAt = eventType === 'subscription.cancelled'
+      ? String(data.cancelled_at || nowIso)
+      : null;
+
+    await env.DB.prepare(
+      `UPDATE subscriptions
+       SET status = ?2, cancelled_at = COALESCE(?3, cancelled_at), updated_at = ?4
+       WHERE dodo_subscription_id = ?1 AND mode = ?5`
+    ).bind(subId, nextStatus, cancelledAt, nowIso, mode).run();
+
+    await env.DB.prepare(
+      `UPDATE credit_codes
+       SET subscription_status = ?2, updated_at = ?3
+       WHERE subscription_id = ?1 AND mode = ?4`
+    ).bind(subId, nextStatus, nowIso, mode).run();
+
+    return json({ received: true, duplicate, status: nextStatus });
+  }
+
+  if (eventType === 'refund.succeeded') {
+    const paymentId = String(data.payment_id || '').trim();
+    let order = null;
+    if (paymentId) {
+      order = await env.DB.prepare('SELECT * FROM orders WHERE dodo_payment_id = ?1 AND mode = ?2')
+        .bind(paymentId, mode).first();
+    }
+    if (!order && orderRef) {
+      order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?1 AND mode = ?2')
+        .bind(orderRef, mode).first();
+    }
+    if (!order || order.status !== 'paid') {
+      return json({ received: true, duplicate, ignored: 'order_not_refundable' });
+    }
+
+    const mark = await env.DB.prepare(
+      `UPDATE orders SET status = 'refunded', refunded_at = ?2 WHERE id = ?1 AND status = 'paid'`
+    ).bind(order.id, nowIso).run();
+
+    if (mark.meta && mark.meta.changes > 0 && order.credit_code_id && order.credits_granted > 0) {
+      await env.DB.prepare(
+        `UPDATE credit_codes
+         SET credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
+             updated_at = ?2
+         WHERE id = ?3`
+      ).bind(order.credits_granted, nowIso, order.credit_code_id).run();
+    }
+    return json({ received: true, duplicate, refunded: true });
+  }
+
+  return json({ received: true, duplicate, ignored: 'unhandled_event' });
+}
+
+export async function handleOrderStatus(request, env) {
+  if (!env.DB) return json({ error: 'Not configured.' }, 503, request, env);
+  const url = new URL(request.url);
+  const id = url.searchParams.get('order') || '';
+  const token = url.searchParams.get('token') || '';
+  if (!ORDER_RE.test(id) || !TOKEN_RE.test(token)) {
+    return json({ paid: false, error: 'Invalid order parameters.' }, 400, request, env);
+  }
+  const order = await env.DB.prepare(
+    'SELECT * FROM orders WHERE id = ?1 AND mode = ?2'
+  ).bind(id, dodoMode(env)).first();
+  if (!order || order.token_hash !== await sha256Hex(token)) {
+    return json({ paid: false }, 404, request, env);
+  }
+  if (order.status !== 'paid' || !order.credit_code_id) {
+    return json({ paid: false, status: order.status, plan: order.plan }, 200, request, env);
+  }
+  const cc = await env.DB.prepare(
+    'SELECT code, credits_balance, subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1'
+  ).bind(order.credit_code_id).first();
+
+  return json({
+    paid: true,
+    status: 'paid',
+    plan: order.plan,
+    creditCode: cc ? cc.code : null,
+    creditsBalance: cc ? cc.credits_balance : 0,
+    subscriptionStatus: cc ? cc.subscription_status : null,
+    subscriptionExpiresAt: cc ? cc.subscription_expires_at : null,
+  }, 200, request, env);
+}
+
+export async function handleCreditsStatus(request, env, deps = {}) {
+  if (!env.DB) return json({ error: 'Not configured.' }, 503, request, env);
+  const url = new URL(request.url);
+  const rawCode = request.headers.get('X-Credit-Code') || url.searchParams.get('code') || '';
+  if (!rawCode) {
+    return json({ valid: false, error: 'Credit code is required.' }, 400, request, env);
+  }
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const caller = await resolveCaller(request, env, { creditCode: rawCode }, nowMs);
+  if (caller.error) {
+    return json({ valid: false, error: caller.error }, caller.status, request, env);
+  }
+  return json({
+    valid: true,
+    tier: caller.tier,
+    isPaid: caller.isPaid,
+    creditsBalance: caller.creditsBalance,
+    subscriptionStatus: caller.subscriptionStatus,
+    subscriptionExpiresAt: caller.subscriptionExpiresAt,
+    features: featuresForTier(caller.tier),
+  }, 200, request, env);
+}
+
+export async function handleCreditsRecover(request, env) {
+  if (!env.DB) return json({ error: 'Not configured.' }, 503, request, env);
+  let input;
+  try { input = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400, request, env); }
+
+  const email = String((input && input.email) || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 254) {
+    return json({ recovered: false, error: 'Enter a valid email address.' }, 400, request, env);
+  }
+
+  const orderId = String((input && input.orderId) || '').trim();
+  const paymentId = String((input && input.paymentId) || '').trim();
+  const sessionId = String((input && input.sessionId) || '').trim();
+  const token = String((input && input.token) || '').trim();
+
+  if (!orderId && !paymentId && !sessionId && !token) {
+    return json({
+      recovered: false,
+      requiresVerification: true,
+      error: 'Provide your order ID, Dodo payment ID, or checkout session ID along with your email to recover your credit code.',
+    }, 400, request, env);
+  }
+
+  const mode = dodoMode(env);
+  let order = null;
+  if (orderId) {
+    order = await env.DB.prepare(
+      `SELECT * FROM orders
+       WHERE id = ?1 AND mode = ?2 AND status = 'paid' AND (email = ?3 OR buyer_email = ?3)`
+    ).bind(orderId, mode, email).first();
+  } else if (paymentId) {
+    order = await env.DB.prepare(
+      `SELECT * FROM orders
+       WHERE dodo_payment_id = ?1 AND mode = ?2 AND status = 'paid' AND (email = ?3 OR buyer_email = ?3)`
+    ).bind(paymentId, mode, email).first();
+  } else if (sessionId) {
+    order = await env.DB.prepare(
+      `SELECT * FROM orders
+       WHERE dodo_session_id = ?1 AND mode = ?2 AND status = 'paid' AND (email = ?3 OR buyer_email = ?3)`
+    ).bind(sessionId, mode, email).first();
+  } else if (token && TOKEN_RE.test(token)) {
+    order = await env.DB.prepare(
+      `SELECT * FROM orders
+       WHERE token_hash = ?1 AND mode = ?2 AND status = 'paid' AND (email = ?3 OR buyer_email = ?3)
+       ORDER BY paid_at DESC LIMIT 1`
+    ).bind(await sha256Hex(token), mode, email).first();
+  }
+
+  if (!order || !order.credit_code_id) {
+    return json({ recovered: false, error: 'No matching paid order found.' }, 404, request, env);
+  }
+
+  const cc = await env.DB.prepare(
+    'SELECT code, credits_balance, subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1'
+  ).bind(order.credit_code_id).first();
+  if (!cc) {
+    return json({ recovered: false, error: 'Credit code record not found.' }, 404, request, env);
+  }
+
+  return json({
+    recovered: true,
+    creditCode: cc.code,
+    plan: order.plan,
+    creditsBalance: cc.credits_balance,
+    subscriptionStatus: cc.subscription_status,
+    subscriptionExpiresAt: cc.subscription_expires_at,
+  }, 200, request, env);
+}
+
+export async function handleHistoryList(request, env, deps = {}) {
+  if (!env.DB) return json({ error: 'Not configured.' }, 503, request, env);
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const caller = await resolveCaller(request, env, {}, nowMs);
+  if (caller.error) return json({ error: caller.error }, caller.status, request, env);
+  if (!caller.creditCodeRow) {
+    return json({
+      error: 'Prompt history is a paid feature. Enter your credit code or upgrade.',
+      code: 'PAYWALL_HISTORY',
+      upgradeRequired: true,
+    }, 402, request, env);
+  }
+
+  const res = await env.DB.prepare(
+    `SELECT id, formats_json, prompts_json, image_count, created_at
+     FROM prompt_history
+     WHERE credit_code_id = ?1
+     ORDER BY created_at DESC
+     LIMIT 50`
+  ).bind(caller.creditCodeRow.id).all();
+
+  const items = (res.results || []).map(row => ({
+    id: row.id,
+    formats: JSON.parse(row.formats_json),
+    results: JSON.parse(row.prompts_json),
+    imageCount: row.image_count,
+    createdAt: row.created_at,
+  }));
+
+  return json({ items }, 200, request, env);
+}
+
+export async function handleHistoryDelete(request, env, historyId, deps = {}) {
+  if (!env.DB) return json({ error: 'Not configured.' }, 503, request, env);
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const caller = await resolveCaller(request, env, {}, nowMs);
+  if (caller.error) return json({ error: caller.error }, caller.status, request, env);
+  if (!caller.creditCodeRow) {
+    return json({ error: 'Prompt history requires a credit code.', code: 'PAYWALL_HISTORY' }, 402, request, env);
+  }
+
+  const r = await env.DB.prepare(
+    'DELETE FROM prompt_history WHERE id = ?1 AND credit_code_id = ?2'
+  ).bind(historyId, caller.creditCodeRow.id).run();
+
+  if (!r.meta || r.meta.changes === 0) {
+    return json({ error: 'History item not found.' }, 404, request, env);
+  }
+  return json({ deleted: true, id: historyId }, 200, request, env);
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+    }
+    const { pathname } = new URL(request.url);
+    try {
+      if (pathname === '/api/health') {
+        return request.method === 'GET' ? handleHealth(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/quota') {
+        return request.method === 'GET' ? handleQuota(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/free-pass') {
+        return request.method === 'POST' ? handleFreePass(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/convert') {
+        return request.method === 'POST' ? handleConvert(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/checkout') {
+        return request.method === 'POST' ? handleCheckout(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/dodo-webhook') {
+        return request.method === 'POST' ? handleDodoWebhook(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/order-status') {
+        return request.method === 'GET' ? handleOrderStatus(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/credits/status') {
+        return request.method === 'GET' ? handleCreditsStatus(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/credits/recover') {
+        return request.method === 'POST' ? handleCreditsRecover(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/history') {
+        return request.method === 'GET' ? handleHistoryList(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      const histMatch = pathname.match(/^\/api\/history\/(pa_hist_[a-f0-9]{24})$/);
+      if (histMatch) {
+        return request.method === 'DELETE'
+          ? handleHistoryDelete(request, env, histMatch[1])
+          : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      return json({ error: 'Not found.' }, 404, request, env);
+    } catch (err) {
+      console.error(err && err.stack || err);
+      return json({ error: 'Server error.' }, 500, request, env);
+    }
+  },
+};
