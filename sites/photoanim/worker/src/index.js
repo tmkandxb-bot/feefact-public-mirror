@@ -625,11 +625,17 @@ export async function handleConvert(request, env, deps = {}) {
   // before it, so overlapping requests near the cap do not overstate what is left.
   let proRemainingAfter = null;
   if (caller.tier === 'pro_monthly') {
-    const usage = await env.DB.prepare(
-      'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
-    ).bind(caller.subjectKey, caller.bucket).first();
-    proRemainingAfter = Math.max(0, caller.limit - (usage ? usage.used_count : 0));
-    if (!reservation.ok) caller.remaining = proRemainingAfter;
+    try {
+      const usage = await env.DB.prepare(
+        'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+      ).bind(caller.subjectKey, caller.bucket).first();
+      proRemainingAfter = Math.max(0, caller.limit - (usage ? usage.used_count : 0));
+      if (!reservation.ok) caller.remaining = proRemainingAfter;
+    } catch (readErr) {
+      // Display-only read: on failure keep the pre-reservation figures and carry on,
+      // so a held reservation always reaches the conversion and its rollback path.
+      console.error('Pro usage re-read failed:', readErr && readErr.message);
+    }
   }
   if (!reservation.ok) {
     const messages = {

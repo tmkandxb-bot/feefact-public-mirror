@@ -2814,4 +2814,31 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
   const lostBody = await lost.json();
   assert.equal(lostBody.remaining, 0);
   assert.match(lostBody.error, /remaining 0\./);
+
+  // If the re-read of the count fails after a successful reservation, the conversion still runs
+  // (the reservation is never left held without a result) and a Gemini failure still refunds it.
+  await env.DB.prepare("UPDATE quota_usage SET used_count = 990 WHERE subject_key LIKE 'pro:%' AND bucket = ?1")
+    .bind(bucket2).run();
+  const failRereadOnce = () => {
+    let seenUpdate = false;
+    env.DB.prepare = (sql) => {
+      if (/^\s*UPDATE quota_usage\s+SET used_count = used_count \+/.test(sql)) seenUpdate = true;
+      else if (seenUpdate && /^\s*SELECT used_count FROM quota_usage/.test(sql)) {
+        env.DB.prepare = realPrepare;
+        throw new Error('D1 read failed');
+      }
+      return realPrepare(sql);
+    };
+  };
+  failRereadOnce();
+  const rereadFail = await convert(2, t1);
+  assert.equal(env.DB.prepare, realPrepare);
+  assert.equal(rereadFail.status, 200);
+  assert.equal((await rereadFail.json()).remaining, 8);
+  assert.equal((await quota(t1)).remaining, 8);
+  failRereadOnce();
+  const rereadFailUpstream = await convert(2, t1, async () => new Response('boom', { status: 500 }));
+  assert.equal(env.DB.prepare, realPrepare);
+  assert.equal(rereadFailUpstream.status, 502);
+  assert.equal((await quota(t1)).remaining, 8);
 });
