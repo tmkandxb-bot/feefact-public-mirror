@@ -627,9 +627,14 @@
               : (typeof res.data.creditsRemaining === 'number' ? res.data.creditsRemaining : 0)));
         if (!isPro && rem <= 0) {
           if (state.creditCode === clean) {
+            var prevHistoryKey = historyKey();
             state.creditCode = '';
             state.creditsRemaining = 0;
-            try { localStorage.removeItem(STORAGE_CODE); } catch (e) {}
+            state.resultsPaid = false;
+            try {
+              localStorage.removeItem(STORAGE_CODE);
+              if (prevHistoryKey) localStorage.removeItem(prevHistoryKey);
+            } catch (e) {}
             loadLocalUsage();
           }
           if (!silent) {
