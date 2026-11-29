@@ -41,7 +41,6 @@ export const tiktokShopRefund = {
   referralRates: [
     { rate: 0.05, label: "listed jewelry / pre-owned", capLabel: "five listed jewelry sub-categories / pre-owned" },
     { rate: 0.06, label: "standard", capLabel: "standard US rate" },
-    { rate: 0.08, label: "reported", capLabel: "widely reported effective rate" },
   ],
   standardReferralRate: 0.06,
   exampleSales: [20, 35, 80, 200, 500],
