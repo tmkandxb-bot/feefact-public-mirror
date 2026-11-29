@@ -2842,3 +2842,190 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
   assert.equal(rereadFailUpstream.status, 502);
   assert.equal((await quota(t1)).remaining, 8);
 });
+
+test('client disconnect during analysis: reservation is settled inside ctx.waitUntil and refunded for guest, free, credits and Pro', async () => {
+  const env = makeEnv();
+  const nowMs = Date.parse('2026-11-29T12:00:00Z');
+  const deps = { now: () => nowMs };
+
+  // Free pass.
+  const fp = await (await handleFreePass(
+    new Request('https://photoanim.net/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.20' },
+      body: JSON.stringify({ email: 'abort-free@example.com' }),
+    }),
+    env, deps
+  )).json();
+
+  // Credit pack (200 credits).
+  const co = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'abort-credits@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      ...deps,
+      fetch: async () => new Response(
+        JSON.stringify({ session_id: 'cks_abort', checkout_url: 'https://test.checkout.dodopayments.com/session/cks_abort' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      ),
+    }
+  )).json();
+  const pay = await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    timestamp: new Date(nowMs).toISOString(),
+    data: {
+      payment_id: 'pay_abort_001',
+      checkout_session_id: 'cks_abort',
+      total_amount: 499,
+      currency: 'USD',
+      customer: { customer_id: 'cus_abort_c', email: 'abort-credits@example.com', name: 'Abort Credits' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: co.orderId, plan: 'credits_200' },
+    },
+  }, { webhookId: 'msg_abort_pay', nowMs });
+  assert.equal(pay.status, 200);
+  const creditsCode = (await env.DB.prepare("SELECT code FROM credit_codes WHERE email = 'abort-credits@example.com'").first()).code;
+
+  // Pro Monthly.
+  const sub = await sendSignedWebhook(env, {
+    type: 'subscription.active',
+    timestamp: new Date(nowMs).toISOString(),
+    data: {
+      subscription_id: 'sub_abort_001',
+      product_id: 'pdt_test_pro_monthly',
+      status: 'active',
+      recurring_pre_tax_amount: 999,
+      currency: 'USD',
+      next_billing_date: '2026-12-29T12:00:00Z',
+      customer: { customer_id: 'cus_abort_p', email: 'abort-pro@example.com', name: 'Abort Pro' },
+    },
+  }, { webhookId: 'msg_abort_sub', nowMs });
+  assert.equal(sub.status, 200);
+  const proCode = (await env.DB.prepare("SELECT code FROM credit_codes WHERE email = 'abort-pro@example.com'").first()).code;
+
+  const quotaOf = async (headers) => (await (await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers }), env, deps
+  )).json()).remaining;
+  const historyCount = async () =>
+    (await env.DB.prepare('SELECT COUNT(*) AS n FROM prompt_history').first()).n;
+
+  const cases = [
+    { name: 'guest', headers: { 'CF-Connecting-IP': '203.0.113.10' }, images: 1, before: 1 },
+    { name: 'free', headers: { 'X-Client-Token': fp.token, 'CF-Connecting-IP': '203.0.113.20' }, images: 1, before: 5 },
+    { name: 'credits', headers: { 'X-Credit-Code': creditsCode }, images: 3, before: 200 },
+    { name: 'pro', headers: { 'X-Credit-Code': proCode }, images: 3, before: 1000 },
+  ];
+
+  for (const c of cases) {
+    assert.equal(await quotaOf(c.headers), c.before, c.name + ' starts full');
+
+    // Gemini call that only ends when its signal aborts, like a real fetch.
+    let geminiCalls = 0;
+    let markStarted;
+    const started = new Promise(resolve => { markStarted = resolve; });
+    const hangingFetch = (url, init) => new Promise((resolve, reject) => {
+      geminiCalls++;
+      assert.ok(init.signal, c.name + ': request signal is passed to the Gemini call');
+      init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      markStarted();
+    });
+
+    const controller = new AbortController();
+    const waited = [];
+    const ctx = { waitUntil: p => waited.push(p) };
+    const responsePromise = handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...c.headers },
+        body: JSON.stringify({ images: Array.from({ length: c.images }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 })) }),
+        signal: controller.signal,
+      }),
+      env,
+      { ...deps, fetch: hangingFetch, ctx }
+    );
+    // The handler's own promise is what the runtime may drop on disconnect; what must
+    // finish is the promise given to ctx.waitUntil.
+    responsePromise.catch(() => {});
+
+    await started;
+    assert.equal(waited.length, 1, c.name + ': settlement handed to ctx.waitUntil');
+    assert.equal(await quotaOf(c.headers), c.before - c.images, c.name + ' reserved while in flight');
+
+    controller.abort();
+    await Promise.all(waited);
+    assert.equal(await quotaOf(c.headers), c.before, c.name + ' refunded after disconnect');
+    assert.ok(geminiCalls <= 2, c.name + ': no further Gemini calls after disconnect');
+    assert.equal(await historyCount(), 0, c.name + ': nothing saved to history');
+
+    const res = await responsePromise;
+    assert.equal(res.status, 499);
+    assert.equal((await res.json()).code, 'CLIENT_DISCONNECTED');
+  }
+
+  // Disconnect noticed only after Gemini has answered: still refunded, nothing delivered.
+  {
+    const controller = new AbortController();
+    const waited = [];
+    const ok = fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']);
+    const res = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Credit-Code': creditsCode },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+        signal: controller.signal,
+      }),
+      env,
+      { ...deps, fetch: async (url, init) => { const r = await ok(url, init); controller.abort(); return r; }, ctx: { waitUntil: p => waited.push(p) } }
+    );
+    assert.equal(res.status, 499);
+    assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 200);
+    assert.equal(await historyCount(), 0);
+  }
+
+  // No disconnect: unchanged behaviour, and the history write is part of the waitUntil promise.
+  {
+    const waited = [];
+    const res = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Credit-Code': creditsCode },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }, { mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+      }),
+      env,
+      { ...deps, fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), ctx: { waitUntil: p => waited.push(p) } }
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.remaining, 198);
+    assert.equal(body.historySaved, true);
+    assert.equal(waited.length, 1);
+    assert.equal((await waited[0]).historyId, body.historyId);
+    assert.equal(await historyCount(), 1);
+  }
+
+  // The Worker entry point forwards ctx to /api/convert.
+  {
+    const waited = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fakeGeminiFetch(['general']);
+    try {
+      const res = await worker.fetch(
+        new Request('https://photoanim.net/api/convert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.30' },
+          body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+        }),
+        env,
+        { waitUntil: p => waited.push(p) }
+      );
+      assert.equal(res.status, 200);
+      assert.equal(waited.length, 1);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+});

@@ -529,6 +529,12 @@ export async function handleFreePass(request, env, deps = {}) {
   }, 200, request, env);
 }
 
+function clientAbortError() {
+  const err = new Error('Client disconnected');
+  err.code = 'CLIENT_DISCONNECTED';
+  return err;
+}
+
 export async function handleConvert(request, env, deps = {}) {
   if (!env.DB || !env.GEMINI_API_KEY) {
     return json({ error: 'Conversion service is not configured.' }, 503, request, env);
@@ -654,66 +660,91 @@ export async function handleConvert(request, env, deps = {}) {
     }, 402, request, env);
   }
 
-  // Process images strictly in memory via Gemini Vision with bounded concurrency
-  // to limit peak Worker memory usage, releasing each base64 buffer once converted.
-  let results;
-  let modelUsed = '';
-  try {
-    const out = new Array(images.length);
-    const maxConcurrency = Math.min(2, images.length);
-    let nextIdx = 0;
-    const worker = async () => {
-      while (nextIdx < images.length) {
-        const index = nextIdx++;
-        const img = images[index];
-        const res = await convertImageToPrompts(
-          env,
-          { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats },
-          deps.fetch
-        );
-        img.base64Data = '';
-        modelUsed = res.model;
-        out[index] = { index, prompts: res.prompts };
+  // From here the reservation is held. Everything that settles it (the Gemini calls, the
+  // rollback on failure, the history write) runs as one promise handed to ctx.waitUntil, so
+  // the runtime keeps running it if the client disconnects instead of dropping the request
+  // with the reservation still charged. A disconnect aborts the Gemini calls and is refunded.
+  const signal = request.signal || null;
+  const settle = (async () => {
+    // Process images strictly in memory via Gemini Vision with bounded concurrency
+    // to limit peak Worker memory usage, releasing each base64 buffer once converted.
+    let results;
+    let modelUsed = '';
+    try {
+      const out = new Array(images.length);
+      const maxConcurrency = Math.min(2, images.length);
+      let nextIdx = 0;
+      const worker = async () => {
+        while (nextIdx < images.length) {
+          if (signal && signal.aborted) throw clientAbortError();
+          const index = nextIdx++;
+          const img = images[index];
+          const res = await convertImageToPrompts(
+            env,
+            { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats, signal },
+            deps.fetch
+          );
+          img.base64Data = '';
+          modelUsed = res.model;
+          out[index] = { index, prompts: res.prompts };
+        }
+      };
+      await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
+      if (signal && signal.aborted) throw clientAbortError();
+      results = out;
+    } catch (err) {
+      await rollbackQuota(env, caller, images.length, new Date().toISOString());
+      const aborted = !!(signal && signal.aborted);
+      console.error(aborted ? 'Convert abandoned by client:' : 'Gemini convert error:', {
+        code: aborted ? 'CLIENT_DISCONNECTED' : ((err && err.code) || 'GEMINI_UNKNOWN_ERROR'),
+        status: (err && err.status) || null,
+      });
+      return { ok: false, aborted };
+    }
+
+    // Persist text-only prompt history for paid users (NEVER image data).
+    // Best-effort: a D1 history write error must never discard prompts the user already paid for.
+    let historyId = null;
+    let historySaved = false;
+    if (caller.isPaid && caller.creditCodeRow) {
+      const candidateId = 'pa_hist_' + randomHex(12);
+      try {
+        await env.DB.prepare(
+          `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+        ).bind(
+          candidateId,
+          caller.creditCodeRow.id,
+          JSON.stringify(requestedFormats),
+          JSON.stringify(results),
+          images.length,
+          nowIso
+        ).run();
+        historyId = candidateId;
+        historySaved = true;
+      } catch (histErr) {
+        console.error('Prompt history save failed:', histErr && histErr.message);
       }
-    };
-    await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
-    results = out;
-  } catch (err) {
-    await rollbackQuota(env, caller, images.length, new Date().toISOString());
-    console.error('Gemini convert error:', {
-      code: (err && err.code) || 'GEMINI_UNKNOWN_ERROR',
-      status: (err && err.status) || null,
-    });
+    }
+    return { ok: true, results, modelUsed, historyId, historySaved };
+  })();
+  if (deps.ctx && typeof deps.ctx.waitUntil === 'function') deps.ctx.waitUntil(settle);
+
+  const outcome = await settle;
+  if (!outcome.ok) {
+    if (outcome.aborted) {
+      // Nobody is listening any more; 499 is the conventional "client closed request" status.
+      return json({
+        error: 'Request cancelled. Your quota/credits were not charged.',
+        code: 'CLIENT_DISCONNECTED',
+      }, 499, request, env);
+    }
     return json({
       error: 'Could not analyze image right now. Your quota/credits were not charged.',
       code: 'UPSTREAM_ERROR',
     }, 502, request, env);
   }
-
-  // Persist text-only prompt history for paid users (NEVER image data).
-  // Best-effort: a D1 history write error must never discard prompts the user already paid for.
-  let historyId = null;
-  let historySaved = false;
-  if (caller.isPaid && caller.creditCodeRow) {
-    const candidateId = 'pa_hist_' + randomHex(12);
-    try {
-      await env.DB.prepare(
-        `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
-      ).bind(
-        candidateId,
-        caller.creditCodeRow.id,
-        JSON.stringify(requestedFormats),
-        JSON.stringify(results),
-        images.length,
-        nowIso
-      ).run();
-      historyId = candidateId;
-      historySaved = true;
-    } catch (histErr) {
-      console.error('Prompt history save failed:', histErr && histErr.message);
-    }
-  }
+  const { results, modelUsed, historyId, historySaved } = outcome;
 
   const remaining = proRemainingAfter !== null
     ? proRemainingAfter
@@ -1995,7 +2026,7 @@ export async function handleHistoryDelete(request, env, historyId, deps = {}) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders(request, env) });
     }
@@ -2011,7 +2042,7 @@ export default {
         return request.method === 'POST' ? handleFreePass(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/convert') {
-        return request.method === 'POST' ? handleConvert(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+        return request.method === 'POST' ? handleConvert(request, env, { ctx }) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/checkout') {
         return request.method === 'POST' ? handleCheckout(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
