@@ -318,7 +318,7 @@
         selectedPlan = btn.getAttribute('data-pricing-plan');
         drawer.hidden = false;
         planLabel.textContent = selectedPlan === 'pro_monthly'
-          ? 'Selected: Pro Monthly Subscription — $9.99/month (1,000 credits/month)'
+          ? 'Selected: Pro Monthly Subscription — $9.99/month (all 4 formats, batch 10 & history)'
           : 'Selected: 200 Credits Pack — $4.99 one-time (never expires)';
         msgEl.textContent = '';
         drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -443,7 +443,7 @@
             codeDisplay.textContent = res.data.creditCode;
             codeWrap.hidden = false;
             planMeta.textContent = (res.data.plan === 'pro_monthly' || res.data.plan === 'pro')
-              ? 'Plan: Pro Monthly ($9.99/month) · ' + (res.data.creditsRemaining || 1000) + ' credits active'
+              ? 'Plan: Pro Monthly ($9.99/month)' + (typeof res.data.creditsRemaining === 'number' ? ' · ' + res.data.creditsRemaining + ' credits active' : ' · Active')
               : 'Plan: 200 Credits Pack ($4.99 one-time) · ' + (res.data.creditsRemaining || 200) + ' credits active';
             try { localStorage.setItem(STORAGE_CODE, res.data.creditCode); } catch (e) {}
             return;

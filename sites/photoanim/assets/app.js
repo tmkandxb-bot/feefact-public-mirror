@@ -11,7 +11,7 @@
   var STORAGE_ORDERS = 'photoanim.orders';
   var STORAGE_PENDING_OPT = 'photoanim.pendingOptimize';
 
-  var MAX_FILE_BYTES = 10 * 1024 * 1024;
+  var MAX_FILE_BYTES = 5 * 1024 * 1024;
   var MAX_BATCH = 10;
   var FREE_DAILY_LIMIT = 5;
   var ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -310,7 +310,7 @@
     });
 
     if (rejected > 0) {
-      showToolMsg('Skipped ' + rejected + ' unsupported file(s). Please upload JPG, PNG, or WebP images under 10 MB.', 'err');
+      showToolMsg('Skipped ' + rejected + ' unsupported file(s). Please upload JPG, PNG, or WebP images under 5 MB.', 'err');
     }
     if (!valid.length) return;
 
@@ -603,7 +603,7 @@
     state.selectedCheckoutPlan = plan;
     els.checkoutDrawer.hidden = false;
     els.checkoutPlanLabel.textContent = plan === 'pro_monthly'
-      ? 'Selected: Pro Monthly Subscription ($9.99/month · 1,000 credits/mo)'
+      ? 'Selected: Pro Monthly Subscription ($9.99/month · all 4 formats, batch 10 & history)'
       : 'Selected: 200 Credits Pack ($4.99 one-time · never expires)';
     els.checkoutMsg.textContent = '';
     els.checkoutEmail.focus();
