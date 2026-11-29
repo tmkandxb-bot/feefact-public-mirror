@@ -25,7 +25,7 @@ function Source({ id, children }: { id: SourceKey; children?: React.ReactNode })
 }
 
 export default function ReferralFeePage() {
-  const { us, uk, eu, auction } = rates;
+  const { us, uk, eu, auction, auctionBlackFriday: bfcm } = rates;
   const threshold = usd0(us.highValueThreshold);
   const base = baseExample.item + baseExample.shipping - baseExample.sellerCoupon;
   const rateText = (row: typeof exceptions[number]) => row.tiered ? `${percent(row.rate)} up to ${threshold}; ${percent(us.overTenThousand)} on the part above ${threshold}` : percent(row.rate);
@@ -98,7 +98,7 @@ export default function ReferralFeePage() {
 
     <section className={card} aria-labelledby="reduced-heading">
       <h2 id="reduced-heading" className="text-2xl font-bold">A temporary US reduction: Seller LIVE Auction</h2>
-      <p className={body}>Until December 31, 2026, the <Source id="usAuction">Seller LIVE Auction policy</Source> lowers the referral fee on auctions with a ${auction.startingBid} starting bid: {percent(auction.newSeller)} for qualifying new auction sellers and {percent(auction.existingSellerHighValue)} on high-value orders from existing sellers, up to {usd0(auction.weeklyCap)} of qualified auction sales per seller per week. It applies to auctions only. The dated entries are in the <a className={link} href="/tiktok-shop-fee-changes/">fee change log</a>.</p>
+      <p className={body}>Until December 31, 2026, the <Source id="usAuction">Seller LIVE Auction policy</Source> lowers the referral fee on auctions with a ${auction.startingBid} starting bid: {percent(auction.newSeller)} for qualifying new auction sellers and {percent(auction.existingSellerHighValue)} on high-value orders from existing sellers, up to {usd0(auction.weeklyCap)} of qualified auction sales per seller per week. From November 1 to December 1, 2026 a Black Friday reduction applies on top: on its peak days qualifying new and existing auction sellers both pay {percent(bfcm.peakDay)}, and qualifying high-value orders pay {percent(bfcm.highValue)} throughout. Both apply to auctions only. The dated entries are in the <a className={link} href="/tiktok-shop-fee-changes/">fee change log</a>.</p>
     </section>
 
     <section className={card} aria-labelledby="check-heading">
@@ -106,7 +106,7 @@ export default function ReferralFeePage() {
       <ol className="mt-4 list-decimal space-y-2 pl-5 leading-relaxed text-slate-700">
         <li>Export your settlement file from Seller Center for the last full settlement period.</li>
         <li>Run it through the <a className={link} href="/tiktok-shop-settlement-checker/">Settlement Checker</a>. It works out the rate on every line. Your file stays in your browser.</li>
-        <li>Compare each line with the rate for its category in the table above. If a line does not match, raise it with Seller Center support and include the line.</li>
+        <li>Compare each line with the rate for its category in the table above. A Collectibles or Pre-Owned sale above {threshold} shows a blended rate between the two tiers: a {usd0(split)} Collectibles sale works out at {percent(referralFee(split, collectibles.rate, true) / split)}. Auction orders can carry the temporary rates above. If a line still does not match, raise it with Seller Center support and include the line.</li>
       </ol>
       <p className={note}>Earlier versions of this page showed a second, higher US rate next to the published one. We could not find it on any official page, so it has been removed.</p>
     </section>
