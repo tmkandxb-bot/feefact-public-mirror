@@ -154,7 +154,7 @@
     var copyBtn = qs('opt-copy-btn');
     var notesEl = qs('opt-notes');
 
-    var FILLER_RE = /^(please\s+)?(can you\s+)?(create|generate|make|draw|render|give me|show me)\s+(an?\s+|the\s+)?(image|picture|photo|photograph|illustration|art)\s+(of\s+)?/i;
+    var FILLER_RE = /^(please\s+)?(can you\s+)?(create|generate|make|draw|render|give me|show me)\s+(an?\s+|the\s+)?(image|picture|photo|photograph|illustration|art)\s+of\s+/i;
     var BLOAT_TERMS = [
       /\b(ultra|hyper)\s*-?\s*realistic\b/gi,
       /\bphotorealistic\b/gi,
@@ -189,7 +189,7 @@
         cleaned = cleaned.replace(noMatch[0], '');
         changes.push('normalized --no clause');
       }
-      var avoidMatch = cleaned.match(/\s*(?:Avoid:\s*|Keep the frame completely free of\s+)([^.]+)\.?/i);
+      var avoidMatch = cleaned.match(/\s*(?:Avoid:\s*|Keep the frame completely free of\s+)(.+?)\.?\s*$/i);
       if (avoidMatch) {
         if (!avoid) avoid = avoidMatch[1].trim();
         cleaned = cleaned.replace(avoidMatch[0], '');
