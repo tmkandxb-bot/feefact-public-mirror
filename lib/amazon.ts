@@ -15,6 +15,7 @@ export const amazonSources = {
   refundAdmin: { title: "Amazon Seller Central: Refund administration fee", url: "https://sellercentral.amazon.com/help/hub/reference/external/GDC3U6FWF4JJJJC7" },
   fbaFees: { title: "Amazon Seller Central: US FBA fulfillment fees (2026 and 2027 rate cards)", url: "https://sellercentral.amazon.com/help/hub/reference/external/GABBX6GZPA8MSZGW" },
   sizeTiers: { title: "Amazon Seller Central: Product size tiers", url: "https://sellercentral.amazon.com/gp/help/external/GG5KW835AHDJCH8W" },
+  shippingWeight: { title: "Amazon Seller Central: Shipping weight", url: "https://sellercentral.amazon.com/help/hub/reference/external/GEVWP48HPBLEFJEY" },
 } as const satisfies Record<string, FeeSource>;
 
 export const tiktokSources = {
@@ -66,6 +67,8 @@ export const amazonFba = {
   // Sides are longest, median, shortest, in inches.
   smallStandard: { maxWeightOz: 16, maxSidesIn: [15, 12, 0.75] },
   largeStandard: { maxWeightLb: 20, maxSidesIn: [18, 14, 8] },
+  dimensionalWeightDivisor: 139,
+  dimensionalWeightChecked: "November 29, 2026",
 } as const;
 
 // The item is an illustration; every rate applied to it is an official one.
@@ -85,6 +88,12 @@ export function calcAmazonRefundAdminFee(referralFee: number, rule: { adminShare
 }
 
 /** Standard-size tier of a packaged item by Amazon's published limits, or undefined when it is larger than large standard-size. */
+// Length x width x height in inches, divided by 139, gives pounds. The 2 inch minimum Amazon
+// applies to bulky and oversize items is not modelled: this is for standard-size items only.
+export function amazonDimensionalWeightOz(sidesIn: readonly number[]) {
+  return (sidesIn.reduce((volume, side) => volume * side, 1) / amazonFba.dimensionalWeightDivisor) * 16;
+}
+
 export function amazonStandardSizeTier(weightOz: number, sidesIn: readonly number[]) {
   const sides = [...sidesIn].sort((a, b) => b - a);
   const fits = (limits: readonly number[]) => sides.length === 3 && sides.every((side, index) => side > 0 && side <= limits[index]);
@@ -101,7 +110,7 @@ export function compareFeeStacks({ price, weightOz, packagedIn, amazonCategory, 
   const tier = amazonFba.tiers.find(entry => entry.sizeTier === fbaTier.sizeTier && entry.weight === fbaTier.weight);
   const [lengthIn, widthIn, heightIn] = packagedIn;
   const fbt = fbtFeePerUnit(fbtBillableWeightLb(weightOz / 16, lengthIn, widthIn, heightIn));
-  if (!category || !tier || fbt === undefined || amazonStandardSizeTier(weightOz, packagedIn) !== fbaTier.sizeTier) throw new RangeError("No verified rate for this item.");
+  if (!category || !tier || fbt === undefined || amazonStandardSizeTier(weightOz, packagedIn) !== fbaTier.sizeTier || amazonDimensionalWeightOz(packagedIn) > weightOz) throw new RangeError("No verified rate for this item.");
   const tiktokReferral = roundCents(price * tiktokReferralRate);
   const amazonReferral = calcAmazonReferralFee(price, category);
   const fba = tier[amazonFba.examplePeriod];

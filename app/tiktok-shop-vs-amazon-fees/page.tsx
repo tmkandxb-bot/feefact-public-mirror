@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { amazonChecked, amazonClosingFeeCategories, amazonFba, amazonMediaClosingFee, amazonPlans, amazonReferralCategories, amazonRefundAdmin, amazonSources, calcAmazonReferralFee, compareFeeStacks, tiktokSources, vsAmazonExample, type FeeSource } from "../../lib/amazon";
+import { amazonChecked, amazonDimensionalWeightOz, amazonClosingFeeCategories, amazonFba, amazonMediaClosingFee, amazonPlans, amazonReferralCategories, amazonRefundAdmin, amazonSources, calcAmazonReferralFee, compareFeeStacks, tiktokSources, vsAmazonExample, type FeeSource } from "../../lib/amazon";
 import { fbtFeePerUnit, fbtRateCard } from "../../lib/fbt";
 import { formatMoney, tiktokShopRefund as refund, tiktokShopUsReferral as referral } from "../../lib/fees";
 
@@ -17,6 +17,9 @@ const exampleTier = amazonFba.tiers.find(tier => tier.sizeTier === fbaTier.sizeT
 const surcharge = percent(amazonFba.surchargeRate);
 const peakDates = amazonFba.periods.find(period => period.key === amazonFba.examplePeriod)!.label.replace(" (holiday peak)", "");
 const { smallStandard, largeStandard } = amazonFba;
+const volumeIn = packagedIn.reduce<number>((volume, side) => volume * side, 1);
+const dimensionalOz = amazonDimensionalWeightOz(packagedIn).toFixed(1);
+const dimensionalLb = (amazonDimensionalWeightOz(packagedIn) / 16).toFixed(2);
 const sides = (limits: readonly number[]) => limits.join(" × ");
 const share = percent(refund.adminShareOfReferral);
 const cap = whole(refund.capPerSku);
@@ -97,7 +100,7 @@ export default function VsAmazonFeesPage() {
     <section className={card} aria-labelledby="example-heading">
       <h2 id="example-heading" className="text-2xl font-bold">Worked example: one {money(price)} item on both platforms</h2>
       <p className={body}>The item is an illustration: a {amazonCategory} product sold for {money(price)}, not apparel, weighing {weightOz} oz and measuring {packaged} when packaged, one unit per order, no shipping charged to the buyer and no discount, stored and shipped by the platform (FBT on TikTok Shop, FBA on Amazon). Every rate applied to it is an official one.</p>
-      <p className={body}>The size decides which fulfillment row applies. FBT bills this package on its actual weight, {weightOz} oz, because it is under {fbtRateCard.actualWeightOnly.maxLb} lb and {fbtRateCard.actualWeightOnly.maxCubicInches} cubic inches. On Amazon the 1 inch side is over the {smallStandard.maxSidesIn[2]} inch limit for small standard-size, so the item is large standard-size. Amazon bills large standard-size items on the greater of unit weight and dimensional weight; this example assumes the dimensional weight is not above the {weightOz} oz unit weight, which FeeFact has not verified against Amazon&apos;s formula. Both fees therefore come from the {fbaTier.weight} row.</p>
+      <p className={body}>The size decides which fulfillment row applies. FBT bills this package on its actual weight, {weightOz} oz, because it is under {fbtRateCard.actualWeightOnly.maxLb} lb and {fbtRateCard.actualWeightOnly.maxCubicInches} cubic inches. On Amazon the 1 inch side is over the {smallStandard.maxSidesIn[2]} inch limit for small standard-size, so the item is large standard-size. Amazon bills large standard-size items on the greater of unit weight and dimensional weight; dimensional weight is length × width × height in inches divided by {amazonFba.dimensionalWeightDivisor}, in pounds. For this package that is {volumeIn} cubic inches ÷ {amazonFba.dimensionalWeightDivisor} = {dimensionalLb} lb, about {dimensionalOz} oz, which is below the {weightOz} oz unit weight, so Amazon bills on the unit weight. Both fees therefore come from the {fbaTier.weight} row. Source for the formula: <Source source={amazonSources.shippingWeight} /> (checked {amazonFba.dimensionalWeightChecked}).</p>
       <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[36rem] text-left text-sm">
         <caption className="sr-only">Referral and fulfillment fees on a {money(price)}, {weightOz} oz item on TikTok Shop US and Amazon US</caption>
         <thead><tr className="border-b text-slate-500"><td className={th} /><th scope="col" className={`${th} text-right`}>TikTok Shop (FBT)</th><th scope="col" className={`${th} text-right`}>Amazon (FBA)</th></tr></thead>

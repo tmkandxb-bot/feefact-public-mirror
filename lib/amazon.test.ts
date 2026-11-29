@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amazonFba, amazonReferralCategories, amazonStandardSizeTier, calcAmazonReferralFee, calcAmazonRefundAdminFee, compareFeeStacks } from "./amazon";
+import { amazonDimensionalWeightOz, amazonFba, amazonReferralCategories, amazonStandardSizeTier, calcAmazonReferralFee, calcAmazonRefundAdminFee, compareFeeStacks } from "./amazon";
 
 const category = (name: string) => amazonReferralCategories.find(entry => entry.category === name)!;
 
@@ -39,6 +39,18 @@ describe("compareFeeStacks", () => {
   });
   it("uses the holiday peak FBA card", () => {
     expect(amazonFba.examplePeriod).toBe("peak2026");
+  });
+});
+
+describe("amazonDimensionalWeightOz", () => {
+  it("divides the package volume in cubic inches by 139 to get pounds", () => {
+    expect(amazonDimensionalWeightOz([9, 6, 1])).toBeCloseTo(6.22, 2);
+    expect(amazonDimensionalWeightOz([6.3, 6.2, 4.8]) / 16).toBeCloseTo(1.3, 1);
+    expect(amazonDimensionalWeightOz([16.6, 13.3, 7.7]) / 16).toBeCloseTo(12.2, 1);
+  });
+
+  it("refuses an example whose dimensional weight is above its unit weight", () => {
+    expect(() => compareFeeStacks({ price: 29.99, weightOz: 12, packagedIn: [12, 10, 4], amazonCategory: "Home and Kitchen", fbaTier: { sizeTier: "Large standard", weight: "8+ to 12 oz" } } as never)).toThrow(RangeError);
   });
 });
 
