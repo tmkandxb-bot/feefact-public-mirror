@@ -126,9 +126,23 @@
           <span id="quota-text">1 free guest try · Free tier: 5/day (General format)</span>
         </div>
         <div class="quota-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="toggle-free-pass-btn" aria-expanded="false" aria-controls="free-pass-panel">Unlock 5/day free</button>
           <button type="button" class="btn btn-secondary btn-sm" id="toggle-restore-btn" aria-expanded="false" aria-controls="restore-panel">Restore credit code</button>
           <a class="btn btn-sm" href="#upgrade-panel" id="open-upgrade-link">Unlock all formats · $4.99</a>
         </div>
+      </div>
+
+      <!-- Free Daily Pass Panel (5 free conversions/day) -->
+      <div class="restore-panel" id="free-pass-panel" hidden>
+        <div class="panel-head" style="margin-bottom:4px">
+          <strong style="font-size:14px">Unlock 5 Free Conversions / Day</strong>
+          <span class="small">Enter your email to activate your free daily pass (General format, 5 conversions/day).</span>
+        </div>
+        <div class="restore-row">
+          <input type="email" id="free-pass-email" placeholder="you@example.com" autocomplete="email" aria-label="Email for 5 free conversions per day">
+          <button type="button" class="btn btn-sm" id="claim-free-pass-btn">Activate 5/day Free</button>
+        </div>
+        <div id="free-pass-msg" class="small" role="status" style="margin-top:8px"></div>
       </div>
 
       <!-- Credit Code Restore Panel -->

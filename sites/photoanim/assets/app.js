@@ -5,6 +5,7 @@
   'use strict';
 
   var STORAGE_CODE = 'photoanim.creditCode';
+  var STORAGE_FREE_TOKEN = 'photoanim.freePassToken';
   var STORAGE_GUEST = 'photoanim.guestUsed';
   var STORAGE_FREE = 'photoanim.freeUsage';
   var STORAGE_HISTORY = 'photoanim.history';
@@ -27,6 +28,8 @@
     batchResults: [],
     currentOptimizePrompt: '',
     creditCode: '',
+    freePassToken: '',
+    guestUsed: false,
     plan: 'guest',       // 'guest' | 'free' | 'credits' | 'pro'
     creditsRemaining: 0,
     freeUsedToday: 0,
@@ -44,7 +47,7 @@
   }
 
   function isPaid() {
-    return (state.plan === 'credits' && state.creditsRemaining > 0) || state.plan === 'pro';
+    return (state.plan === 'credits' && (state.creditsRemaining === null || state.creditsRemaining > 0)) || state.plan === 'pro';
   }
 
   function syncDailyReset() {
@@ -61,6 +64,11 @@
       if (code) state.creditCode = code.trim();
     } catch (e) {}
 
+    try {
+      var ft = localStorage.getItem(STORAGE_FREE_TOKEN);
+      if (ft) state.freePassToken = ft.trim();
+    } catch (e) {}
+
     var today = todayKey();
     state.freeUsageDate = today;
     try {
@@ -74,10 +82,12 @@
 
     var guestUsed = false;
     try { guestUsed = localStorage.getItem(STORAGE_GUEST) === '1'; } catch (e) {}
+    state.guestUsed = guestUsed;
 
     if (state.creditCode) {
       state.plan = 'credits';
-    } else if (guestUsed) {
+      if (state.creditsRemaining === 0) state.creditsRemaining = null;
+    } else if (state.freePassToken) {
       state.plan = 'free';
     } else {
       state.plan = 'guest';
@@ -85,14 +95,11 @@
   }
 
   function recordLocalConversion(count) {
-    if (isPaid()) {
-      if (state.creditsRemaining > 0) state.creditsRemaining = Math.max(0, state.creditsRemaining - count);
-      return;
-    }
+    if (isPaid()) return;
     syncDailyReset();
     if (state.plan === 'guest') {
       try { localStorage.setItem(STORAGE_GUEST, '1'); } catch (e) {}
-      state.plan = 'free';
+      state.guestUsed = true;
       return;
     }
     state.freeUsedToday += count;
@@ -155,16 +162,22 @@
       els.planBadge.className = 'pill pill-ok';
       els.quotaText.textContent = typeof state.creditsRemaining === 'number'
         ? 'Pro subscription active · ' + state.creditsRemaining + ' of 1,000 conversions remaining this billing period · All 4 formats & batch 10 unlocked'
-        : 'Pro subscription active · 1,000 conversions/month · All 4 formats & batch 10 unlocked';
-    } else if (state.plan === 'credits' && state.creditsRemaining > 0) {
+        : 'Pro subscription active · Remaining allowance temporarily unavailable · All 4 formats & batch 10 unlocked';
+    } else if (state.plan === 'credits' && (state.creditsRemaining === null || state.creditsRemaining > 0)) {
       els.planBadge.textContent = 'Credits';
       els.planBadge.className = 'pill pill-ok';
-      els.quotaText.textContent = state.creditsRemaining + ' credits remaining · All 4 formats, batch 10 & history unlocked';
+      els.quotaText.textContent = typeof state.creditsRemaining === 'number'
+        ? state.creditsRemaining + ' credits remaining · All 4 formats, batch 10 & history unlocked'
+        : 'Credit balance temporarily unavailable · All 4 formats, batch 10 & history unlocked';
     } else if (state.plan === 'free') {
       var left = Math.max(0, FREE_DAILY_LIMIT - state.freeUsedToday);
       els.planBadge.textContent = 'Free';
       els.planBadge.className = 'pill pill-accent';
       els.quotaText.textContent = left + ' of ' + FREE_DAILY_LIMIT + ' free conversions left today (General format)';
+    } else if (state.guestUsed) {
+      els.planBadge.textContent = 'Guest (0/1)';
+      els.planBadge.className = 'pill pill-accent';
+      els.quotaText.textContent = 'Guest trial used (1/1) · Activate your free pass for 5/day (General format)';
     } else {
       els.planBadge.textContent = 'Guest';
       els.planBadge.className = 'pill pill-accent';
@@ -172,6 +185,8 @@
     }
 
     els.clearCodeBtn.hidden = !state.creditCode;
+    if (els.toggleFreePassBtn) els.toggleFreePassBtn.hidden = paid || !!state.freePassToken;
+    if (els.freePassPanel && (paid || state.freePassToken)) els.freePassPanel.hidden = true;
     els.modeBatch.textContent = paid ? 'Batch (up to 10)' : 'Batch (up to 10) 🔒';
     document.querySelectorAll('[data-lock-tag]').forEach(function (el) {
       el.hidden = paid;
@@ -454,6 +469,60 @@
     };
   }
 
+  function markBalanceUnavailableAndRefresh() {
+    state.creditsRemaining = null;
+    updateQuotaUI();
+    if (state.creditCode) {
+      restoreCreditCode(state.creditCode, true);
+    }
+  }
+
+  function handleConvertQuotaError(res, wasPaid) {
+    if (wasPaid) {
+      if (res.data && typeof res.data.remaining === 'number') {
+        state.creditsRemaining = res.data.remaining;
+        updateQuotaUI();
+      } else {
+        markBalanceUnavailableAndRefresh();
+      }
+    }
+
+    if (res.status === 409 || (res.data && res.data.code === 'PRO_SUBSCRIPTION_CHANGED')) {
+      showToolMsg((res.data && res.data.error) || 'Your subscription changed while this request was being processed. Nothing was counted; please try again.', 'warn');
+      return;
+    }
+
+    if (res.data && res.data.code === 'PRO_PERIOD_UNCONFIRMED') {
+      showToolMsg((res.data && res.data.error) || 'Your current billing period is not confirmed yet. Nothing was counted; please try again in a few minutes.', 'warn');
+      return;
+    }
+
+    if ((res.data && (res.data.code === 'PRO_MONTHLY_LIMIT_REACHED' || res.data.upgradeRequired === false)) || state.plan === 'pro') {
+      var proMsg = (res.data && res.data.error) || 'You have reached your Pro monthly limit of 1,000 conversions for this billing period.';
+      if (proMsg.toLowerCase().indexOf('reset') === -1 && proMsg.toLowerCase().indexOf('renew') === -1) {
+        proMsg += ' Your allowance resets on your renewal date.';
+      }
+      showToolMsg(proMsg, 'warn');
+      return;
+    }
+
+    if (res.data && res.data.code === 'GUEST_QUOTA_EXCEEDED') {
+      state.guestUsed = true;
+      try { localStorage.setItem(STORAGE_GUEST, '1'); } catch (e) {}
+      updateQuotaUI();
+      if (els.freePassPanel && !state.freePassToken) {
+        els.freePassPanel.hidden = false;
+        if (els.toggleFreePassBtn) els.toggleFreePassBtn.setAttribute('aria-expanded', 'true');
+        if (els.freePassEmail) els.freePassEmail.focus();
+      }
+      showToolMsg((res.data && res.data.error) || 'Guest trial used (1/1). Enter your email above to unlock 5 free conversions/day, or upgrade below.', 'warn');
+      return;
+    }
+
+    showToolMsg((res.data && res.data.error) || 'Quota reached. Upgrade or restore a credit code to continue.', 'warn');
+    highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.');
+  }
+
   function convertFiles(files) {
     var fd = new FormData();
     files.forEach(function (file) {
@@ -461,7 +530,11 @@
     });
     fd.append('format', isPaid() ? 'all' : 'general');
     var headers = {};
-    if (state.creditCode && isPaid()) headers['X-Credit-Code'] = state.creditCode;
+    if (state.creditCode && isPaid()) {
+      headers['X-Credit-Code'] = state.creditCode;
+    } else if (state.freePassToken) {
+      headers['X-Client-Token'] = state.freePassToken;
+    }
 
     return fetch('/api/convert', { method: 'POST', body: fd, headers: headers })
       .then(function (r) {
@@ -500,21 +573,8 @@
         els.convertBtn.textContent = 'Generate Prompt';
 
         if (!res.ok) {
-          if (res.status === 402 || res.status === 429) {
-            if (wasPaid && res.data && typeof res.data.remaining === 'number') {
-              state.creditsRemaining = res.data.remaining;
-              updateQuotaUI();
-            }
-            if ((res.data && (res.data.code === 'PRO_MONTHLY_LIMIT_REACHED' || res.data.upgradeRequired === false)) || state.plan === 'pro') {
-              var singleProMsg = (res.data && res.data.error) || 'You have reached your Pro monthly limit of 1,000 conversions for this billing period.';
-              if (singleProMsg.toLowerCase().indexOf('reset') === -1 && singleProMsg.toLowerCase().indexOf('renew') === -1) {
-                singleProMsg += ' Your allowance resets on your renewal date.';
-              }
-              showToolMsg(singleProMsg, 'warn');
-              return;
-            }
-            showToolMsg((res.data && res.data.error) || 'Quota reached. Upgrade or restore a credit code to continue.', 'warn');
-            highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.');
+          if (res.status === 402 || res.status === 409 || res.status === 429) {
+            handleConvertQuotaError(res, wasPaid);
             return;
           }
           showToolMsg((res.data && res.data.error) || 'Conversion service unavailable right now. Please try again in a moment.', 'err');
@@ -528,12 +588,14 @@
         if (wasPaid) {
           if (typeof res.data.remaining === 'number') {
             state.creditsRemaining = res.data.remaining;
+          } else if (res.data && res.data.remaining === null) {
+            markBalanceUnavailableAndRefresh();
           } else if (typeof res.data.creditsRemaining === 'number') {
             state.creditsRemaining = res.data.creditsRemaining;
           } else if (typeof res.data.creditsBalance === 'number') {
             state.creditsRemaining = res.data.creditsBalance;
           } else {
-            recordLocalConversion(1);
+            markBalanceUnavailableAndRefresh();
           }
         } else {
           recordLocalConversion(1);
@@ -542,6 +604,10 @@
             try {
               localStorage.setItem(STORAGE_FREE, JSON.stringify({ date: state.freeUsageDate, count: state.freeUsedToday }));
             } catch (e) {}
+          }
+          if (state.plan === 'guest' && state.guestUsed && !state.freePassToken && els.freePassPanel) {
+            els.freePassPanel.hidden = false;
+            if (els.toggleFreePassBtn) els.toggleFreePassBtn.setAttribute('aria-expanded', 'true');
           }
         }
         saveHistoryItem({
@@ -568,21 +634,8 @@
       els.convertBtn.textContent = 'Generate Prompt';
 
       if (!res.ok) {
-        if (res.status === 402 || res.status === 429) {
-          if (res.data && typeof res.data.remaining === 'number') {
-            state.creditsRemaining = res.data.remaining;
-            updateQuotaUI();
-          }
-          if ((res.data && (res.data.code === 'PRO_MONTHLY_LIMIT_REACHED' || res.data.upgradeRequired === false)) || state.plan === 'pro') {
-            var proMsg = (res.data && res.data.error) || 'You have reached your Pro monthly limit of 1,000 conversions for this billing period.';
-            if (proMsg.toLowerCase().indexOf('reset') === -1 && proMsg.toLowerCase().indexOf('renew') === -1) {
-              proMsg += ' Your allowance resets on your renewal date.';
-            }
-            showToolMsg(proMsg, 'warn');
-            return;
-          }
-          showToolMsg((res.data && res.data.error) || 'Quota reached. Upgrade or restore a credit code to continue.', 'warn');
-          highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.');
+        if (res.status === 402 || res.status === 409 || res.status === 429) {
+          handleConvertQuotaError(res, wasPaid);
           return;
         }
         showToolMsg((res.data && res.data.error) || 'Batch conversion failed: could not reach /api/convert or remaining allowance was insufficient.', 'err');
@@ -604,12 +657,14 @@
 
       if (typeof res.data.remaining === 'number') {
         state.creditsRemaining = res.data.remaining;
+      } else if (res.data && res.data.remaining === null) {
+        markBalanceUnavailableAndRefresh();
       } else if (typeof res.data.creditsRemaining === 'number') {
         state.creditsRemaining = res.data.creditsRemaining;
       } else if (typeof res.data.creditsBalance === 'number') {
         state.creditsRemaining = res.data.creditsBalance;
       } else {
-        recordLocalConversion(succeeded.length);
+        markBalanceUnavailableAndRefresh();
       }
 
       succeeded.forEach(function (entry) {
@@ -632,6 +687,87 @@
       els.convertBtn.textContent = 'Generate Prompt';
       showToolMsg('Could not reach /api/convert. If you are previewing static pages locally without the Worker, start photoanim-api to run live vision conversions.', 'err');
     });
+  }
+
+  function syncFreeQuota() {
+    if (!state.freePassToken) return;
+    fetch('/api/quota', { headers: { 'X-Client-Token': state.freePassToken } })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          return { ok: r.ok, data: j };
+        });
+      })
+      .then(function (res) {
+        if (!res.ok || !res.data) return;
+        if (res.data.tier === 'free' && typeof res.data.remaining === 'number') {
+          var limit = typeof res.data.limit === 'number' ? res.data.limit : FREE_DAILY_LIMIT;
+          if (!isPaid()) state.plan = 'free';
+          state.freeUsedToday = Math.min(limit, Math.max(0, limit - res.data.remaining));
+          try {
+            localStorage.setItem(STORAGE_FREE, JSON.stringify({ date: state.freeUsageDate, count: state.freeUsedToday }));
+          } catch (e) {}
+          updateQuotaUI();
+        } else if (res.data.tier === 'guest') {
+          state.freePassToken = '';
+          try { localStorage.removeItem(STORAGE_FREE_TOKEN); } catch (e) {}
+          loadLocalUsage();
+          updateQuotaUI();
+        }
+      })
+      .catch(function () {});
+  }
+
+  function activateFreePass() {
+    if (!els.freePassEmail || !els.claimFreePassBtn || !els.freePassMsg) return;
+    var email = (els.freePassEmail.value || '').trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      els.freePassMsg.textContent = 'Please enter a valid email address.';
+      els.freePassMsg.style.color = '#dc2626';
+      return;
+    }
+    els.claimFreePassBtn.disabled = true;
+    els.freePassMsg.textContent = 'Activating 5/day free pass…';
+    els.freePassMsg.style.color = '';
+
+    fetch('/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email })
+    })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          return { ok: r.ok, status: r.status, data: j };
+        });
+      })
+      .then(function (res) {
+        els.claimFreePassBtn.disabled = false;
+        if (!res.ok || !res.data || !res.data.token) {
+          els.freePassMsg.textContent = (res.data && res.data.error) || 'Could not activate free pass right now. Please try again.';
+          els.freePassMsg.style.color = '#dc2626';
+          return;
+        }
+        state.freePassToken = String(res.data.token).trim();
+        try { localStorage.setItem(STORAGE_FREE_TOKEN, state.freePassToken); } catch (e) {}
+        if (!isPaid()) state.plan = 'free';
+        var limit = typeof res.data.dailyLimit === 'number' ? res.data.dailyLimit : FREE_DAILY_LIMIT;
+        if (typeof res.data.remaining === 'number') {
+          state.freeUsedToday = Math.min(limit, Math.max(0, limit - res.data.remaining));
+          try {
+            localStorage.setItem(STORAGE_FREE, JSON.stringify({ date: state.freeUsageDate, count: state.freeUsedToday }));
+          } catch (e) {}
+        }
+        els.freePassEmail.value = '';
+        els.freePassMsg.textContent = 'Free daily pass active: ' + Math.max(0, limit - state.freeUsedToday) + ' of ' + limit + ' free conversions left today.';
+        els.freePassMsg.style.color = '#059669';
+        if (els.toggleFreePassBtn) els.toggleFreePassBtn.setAttribute('aria-expanded', 'false');
+        updateQuotaUI();
+        showToolMsg('5 free conversions/day activated. You can generate prompts now.', 'ok');
+      })
+      .catch(function () {
+        els.claimFreePassBtn.disabled = false;
+        els.freePassMsg.textContent = 'Could not reach /api/free-pass right now. Please try again in a moment.';
+        els.freePassMsg.style.color = '#b45309';
+      });
   }
 
   function restoreCreditCode(code, silent) {
@@ -692,7 +828,7 @@
           els.restoreMsg.textContent = isPro
             ? (typeof state.creditsRemaining === 'number'
               ? 'Pro subscription restored: ' + state.creditsRemaining + ' of 1,000 conversions remaining this billing period.'
-              : 'Pro subscription restored: 1,000 conversions/month active.')
+              : 'Pro subscription restored: remaining allowance temporarily unavailable (1,000 conversions/month plan).')
             : 'Credit code restored: ' + state.creditsRemaining + ' credits active.';
           els.restoreMsg.style.color = '#059669';
         }
@@ -760,6 +896,11 @@
   function init() {
     els.planBadge = qs('plan-badge');
     els.quotaText = qs('quota-text');
+    els.toggleFreePassBtn = qs('toggle-free-pass-btn');
+    els.freePassPanel = qs('free-pass-panel');
+    els.freePassEmail = qs('free-pass-email');
+    els.claimFreePassBtn = qs('claim-free-pass-btn');
+    els.freePassMsg = qs('free-pass-msg');
     els.toggleRestoreBtn = qs('toggle-restore-btn');
     els.restorePanel = qs('restore-panel');
     els.creditCodeInput = qs('credit-code-input');
@@ -800,6 +941,21 @@
     if (state.creditCode) {
       els.creditCodeInput.value = state.creditCode;
       restoreCreditCode(state.creditCode, true);
+    } else if (state.freePassToken) {
+      syncFreeQuota();
+    }
+
+    if (els.toggleFreePassBtn && els.freePassPanel) {
+      els.toggleFreePassBtn.addEventListener('click', function () {
+        var open = els.freePassPanel.hidden;
+        els.freePassPanel.hidden = !open;
+        els.toggleFreePassBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open && els.freePassEmail) els.freePassEmail.focus();
+      });
+    }
+
+    if (els.claimFreePassBtn) {
+      els.claimFreePassBtn.addEventListener('click', activateFreePass);
     }
 
     els.toggleRestoreBtn.addEventListener('click', function () {
