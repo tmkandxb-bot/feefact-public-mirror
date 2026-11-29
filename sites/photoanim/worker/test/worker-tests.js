@@ -2698,7 +2698,7 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
   const t0 = Date.parse('2026-11-29T12:00:00Z');
   const period1End = '2026-12-29T12:00:00Z';
   const period2End = '2027-01-29T12:00:00Z';
-  const subEvent = (type, tsMs, nextBilling) => ({
+  const subEvent = (type, tsMs, nextBilling, previousBilling = null) => ({
     type,
     timestamp: new Date(tsMs).toISOString(),
     data: {
@@ -2708,6 +2708,7 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
       recurring_pre_tax_amount: 999,
       currency: 'USD',
       next_billing_date: nextBilling,
+      ...(previousBilling ? { previous_billing_date: previousBilling } : {}),
       customer: { customer_id: 'cus_cap', email: 'cap@example.com', name: 'Cap User' },
     },
   });
@@ -2784,7 +2785,7 @@ test('Pro monthly cap: 1,000 conversions per billing period, batch counts per im
 
   // Renewal moves the period end: the count starts again at 1,000.
   const t1 = Date.parse(period1End);
-  const ren = await sendSignedWebhook(env, subEvent('subscription.renewed', t1, period2End), { webhookId: 'msg_cap_ren', nowMs: t1 });
+  const ren = await sendSignedWebhook(env, subEvent('subscription.renewed', t1, period2End, period1End), { webhookId: 'msg_cap_ren', nowMs: t1 });
   assert.equal(ren.status, 200);
   assert.equal((await quota(t1)).remaining, 1000);
   const afterRenewal = await convert(1, t1);
@@ -3095,7 +3096,7 @@ test('Pro reservation is tied to the subscription: a refund landing before the c
   const t0 = Date.parse('2026-11-29T12:00:00Z');
   const end1 = '2026-12-29T12:00:00Z';
   const end2 = '2027-01-29T12:00:00Z';
-  const subEvent = (subId, email, type, tsMs, nextBilling) => ({
+  const subEvent = (subId, email, type, tsMs, nextBilling, previousBilling = null) => ({
     type,
     timestamp: new Date(tsMs).toISOString(),
     data: {
@@ -3105,6 +3106,7 @@ test('Pro reservation is tied to the subscription: a refund landing before the c
       recurring_pre_tax_amount: 999,
       currency: 'USD',
       next_billing_date: nextBilling,
+      ...(previousBilling ? { previous_billing_date: previousBilling } : {}),
       customer: { customer_id: 'cus_' + subId, email, name: 'Race User' },
     },
   });
@@ -3195,7 +3197,7 @@ test('Pro reservation is tied to the subscription: a refund landing before the c
   const callsBeforeSwitch = geminiCalls;
   // The request began half a second before the start the renewal reports.
   const switched = await convertWithEventBeforeReservation(periodCode, justBeforeEnd - 500, async () => {
-    const res = await hook(subEvent('sub_race_period', 'race-period@example.com', 'subscription.renewed', justBeforeEnd, end2), justBeforeEnd);
+    const res = await hook(subEvent('sub_race_period', 'race-period@example.com', 'subscription.renewed', justBeforeEnd, end2, new Date(justBeforeEnd).toISOString()), justBeforeEnd);
     assert.equal(res.status, 200);
   });
   assert.equal(switched.status, 200);
@@ -3434,11 +3436,6 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   assert.equal((await (await convert('sep_noid', 3, end1 + MIN)).json()).remaining, 997);
   await hook(payment('sep_noid', 'pay_noid_2', 'renewal', end1, end1, end2 + 2000), end1 + 2 * MIN);
   assert.equal(await remaining('sep_noid', end1 + 3 * MIN), 997);
-  // A subscription.renewed that reports no period start: the time of the event stands in.
-  await start('sep_nostart');
-  await hook(subEvent('sep_nostart', 'subscription.renewed', end1 + MIN, end2, 'pay_nostart_2'), end1 + MIN);
-  assert.equal(await remaining('sep_nostart', end1 + 2 * MIN), 1000);
-  await periodStarts('sep_nostart', end1 + MIN);
 
   // 9. A payment with no charge type confirms the next period's end first (access only, same
   //    count). The subscription.renewed for that renewal still starts the new count, even
@@ -3517,6 +3514,33 @@ test('Pro usage period is separate from the access end: extensions keep the coun
   await gap('sep_gap_never');
   assert.equal(await remaining('sep_gap_never', end2 - MIN), 0);
   assert.equal((await convert('sep_gap_never', 1, end2 - MIN)).status, 402);
+  // A subscription.renewed that reports no period start (previous_billing_date missing or not a
+  // date) only confirms access: it never starts or moves the usage period, because the time of
+  // the event is not a confirmed period start. The renewal payment carries the start.
+  // Payment first: the 2 gap conversions are in the new period (998); the event that follows
+  // without a start, later in time, must not push them out of it.
+  await gap('sep_nostart_pay');
+  await hook(payment('sep_nostart_pay', 'pay_nostart_p2', 'renewal', end1 + 4 * MIN, end1, end2), end1 + 4 * MIN);
+  assert.equal(await remaining('sep_nostart_pay', end1 + 5 * MIN), 998);
+  await hook(subEvent('sep_nostart_pay', 'subscription.renewed', end1 + 6 * MIN, end2, 'pay_nostart_p2'), end1 + 6 * MIN);
+  assert.equal(await remaining('sep_nostart_pay', end1 + 7 * MIN), 998);
+  await periodStarts('sep_nostart_pay', end1);
+  const badStart = subEvent('sep_nostart_pay', 'subscription.renewed', end1 + 8 * MIN, end2, 'pay_nostart_p2');
+  badStart.data.previous_billing_date = 'not-a-date';
+  await hook(badStart, end1 + 8 * MIN);
+  assert.equal(await remaining('sep_nostart_pay', end1 + 9 * MIN), 998);
+  // Event first: no new count yet (still the old period's 0 left, access confirmed to end2);
+  // the payment then opens the period at its real start, with the gap usage counted: 998.
+  await gap('sep_nostart_ev');
+  await hook(subEvent('sep_nostart_ev', 'subscription.renewed', end1 + 4 * MIN, end2 + 5000, 'pay_nostart_e2'), end1 + 4 * MIN);
+  assert.equal(await remaining('sep_nostart_ev', end1 + 5 * MIN), 0);
+  assert.equal((await state('sep_nostart_ev')).periodStart, null);
+  sameTime((await state('sep_nostart_ev')).expires, end2 + 5000);
+  assert.equal((await convert('sep_nostart_ev', 1, end1 + 5 * MIN)).status, 402);
+  await hook(payment('sep_nostart_ev', 'pay_nostart_e2', 'renewal', end1 + 6 * MIN, end1, end2), end1 + 6 * MIN);
+  assert.equal(await remaining('sep_nostart_ev', end1 + 7 * MIN), 998);
+  await periodStarts('sep_nostart_ev', end1);
+
   // Refunded during the gap: a renewal confirmation delivered afterwards does not restore access.
   await gap('sep_gap_refund');
   await hook(payment('sep_gap_refund', 'pay_gap_refund_2', 'renewal', end1 + 4 * MIN, end1, end2), end1 + 4 * MIN);
