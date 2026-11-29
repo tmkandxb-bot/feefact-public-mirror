@@ -10,7 +10,7 @@ describe("fee change log", () => {
   });
 
   it("works the page examples to the cent", () => {
-    expect(feeAtRates(examples.usOrder, [rates.us.standard, rates.us.reported])).toEqual([2.1, 2.8]);
+    expect(feeAtRates(examples.usOrder, [rates.us.standard, rates.us.jewelryAndPreOwned])).toEqual([2.1, 1.75]);
     expect(feeAtRates(examples.auctionOrder, [rates.us.standard, rates.auction.newSeller, rates.auction.existingSellerHighValue])).toEqual([36, 24, 18]);
     expect(feeAtRates(examples.auctionOrder, [rates.auctionBlackFriday.peakDay])).toEqual([18]);
     expect(examples.auctionSmallOrder).toBeLessThan(rates.auction.otherMinimum);

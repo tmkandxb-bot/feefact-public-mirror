@@ -18,7 +18,7 @@ export const sources = {
 export type SourceKey = keyof typeof sources;
 
 export const rates = {
-  us: { standard: 0.06, reported: 0.08, jewelryAndPreOwned: 0.05, overTenThousand: 0.03, highValueThreshold: 10000 },
+  us: { standard: 0.06, jewelryAndPreOwned: 0.05, overTenThousand: 0.03, highValueThreshold: 10000 },
   auction: { newSeller: 0.04, existingSellerHighValue: 0.03, jewelryMinimum: 1500, otherMinimum: 500, weeklyCap: 400000, startingBid: 1 },
   // Black Friday (BFCM) auction reduction, November 1 to December 1, 2026 (PT). The official page lists two
   // different sets of peak days, so no peak dates are stored here.
@@ -35,7 +35,6 @@ export const changes: readonly Change[] = [
   { date: "Nov 1 – Dec 1, 2026", market: "US", change: "Black Friday Seller LIVE Auction reduction on qualifying auctions with a $1 starting bid, on top of the Q4 policy below. On peak days, new and existing auction sellers both pay 3%. On other days new auction sellers pay 4%; existing auction sellers pay 5% on November 8–11 and get no reduction on the remaining non-peak days. High-value orders (jewelry $1,500 and up, other targeted categories $500 and up) pay 3% throughout. TikTok's page lists two different sets of peak days, so check the dates there.", status: "Official", source: "usAuction" },
   { date: "Nov 1, 2026", market: "US", change: "FBT: fulfillment fee reduced for single-unit items in the 70 lb to 150 lb tiers. Exit Inventory Shipping Fee also changes: the heading of TikTok's rate card page dates it November 1, 2026 and the fee's own section dates it November 10, 2026.", status: "Official", source: "usFbt" },
   { date: "Oct 1 – Dec 31, 2026", market: "US", change: "Seller LIVE Auction referral fee temporarily reduced on auctions with a $1 starting bid: 4% for qualifying new auction sellers, 3% for high-value orders from existing sellers (jewelry $1,500 and up, other targeted categories $500 and up). Capped at $400,000 of qualified auction sales per seller per week. Ends December 31, 2026.", status: "Official", source: "usAuction" },
-  { date: "Aug 2026", market: "US", change: "Sellers widely report an effective referral rate of 8% on settlement lines, above the 6% table rate. TikTok's published table has not changed.", status: "Reported" },
   { date: "Jul 2026", market: "US", change: "Pre-Order and Made-to-Order: eligible sellers can switch the features on themselves in Seller Center, with no Account Manager submission, under refreshed eligibility criteria. No fee change is stated.", status: "Official", source: "usPolicyPulse" },
   { date: "Jul 13, 2026", market: "US", change: "FBT: rate card extended to items over 50 lb, up to 150 lb.", status: "Official", source: "usFbt" },
   { date: "Jul 10, 2026", market: "US", change: "FBT: TX Hub Placement Fee introduced.", status: "Official", source: "usFbt" },
@@ -58,4 +57,4 @@ export function feeAtRates(amount: number, rateList: readonly number[]) {
 }
 
 // Order amounts below are illustrations, not published figures.
-export const examples = { usOrder: 35, usMonthlyOrders: 500, auctionOrder: 600, auctionSmallOrder: 200, euOrder: 100 } as const;
+export const examples = { usOrder: 35, auctionOrder: 600, auctionSmallOrder: 200, euOrder: 100 } as const;
