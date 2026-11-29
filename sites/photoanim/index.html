@@ -132,15 +132,20 @@
         </div>
       </div>
 
-      <!-- Free Daily Pass Panel (5 free conversions/day) -->
+      <!-- Free Daily Pass Panel (5 free conversions/day, email verification required) -->
       <div class="restore-panel" id="free-pass-panel" hidden>
         <div class="panel-head" style="margin-bottom:4px">
           <strong style="font-size:14px">Unlock 5 Free Conversions / Day</strong>
-          <span class="small">Enter your email to activate your free daily pass (General format, 5 conversions/day). Used only for daily quota enforcement — see our <a href="/privacy/">Privacy Policy</a>.</span>
+          <span class="small">Verify a mainstream email address (e.g. Gmail, Outlook, iCloud, Yahoo, Proton, QQ, 163; no disposable emails; one free pass per mailbox) with a 6-digit code to activate 5 free conversions/day (General format). See our <a href="/privacy/">Privacy Policy</a>.</span>
         </div>
-        <div class="restore-row">
-          <input type="email" id="free-pass-email" placeholder="you@example.com" autocomplete="email" aria-label="Email for 5 free conversions per day">
-          <button type="button" class="btn btn-sm" id="claim-free-pass-btn">Activate 5/day Free</button>
+        <div class="restore-row" id="free-pass-email-row">
+          <input type="email" id="free-pass-email" placeholder="you@gmail.com" autocomplete="email" aria-label="Email for 5 free conversions per day">
+          <button type="button" class="btn btn-sm" id="send-free-code-btn">Send verification code</button>
+        </div>
+        <div class="restore-row" id="free-pass-code-row" style="margin-top:8px" hidden>
+          <input type="text" id="free-pass-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="Enter 6-digit code" aria-label="6-digit email verification code">
+          <button type="button" class="btn btn-sm" id="claim-free-pass-btn">Verify &amp; Activate 5/day</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="resend-free-code-btn">Resend code</button>
         </div>
         <div id="free-pass-msg" class="small" role="status" style="margin-top:8px"></div>
       </div>

@@ -34,6 +34,9 @@
     creditsRemaining: 0,
     freeUsedToday: 0,
     freeUsageDate: '',
+    freePassPendingEmail: '',
+    resendCooldownUntil: 0,
+    resendTimerId: null,
     selectedCheckoutPlan: null
   };
 
@@ -515,7 +518,7 @@
         if (els.toggleFreePassBtn) els.toggleFreePassBtn.setAttribute('aria-expanded', 'true');
         if (els.freePassEmail) els.freePassEmail.focus();
       }
-      showToolMsg((res.data && res.data.error) || 'Guest trial used (1/1). Enter your email above to unlock 5 free conversions/day, or upgrade below.', 'warn');
+      showToolMsg((res.data && res.data.error) || 'Guest trial used (1/1). Verify your email above to unlock 5 free conversions/day, or upgrade below.', 'warn');
       return;
     }
 
@@ -573,6 +576,16 @@
         els.convertBtn.textContent = 'Generate Prompt';
 
         if (!res.ok) {
+          if (wasPaid && res.status === 401) {
+            disconnectStoredCreditCode();
+            showToolMsg(
+              state.freePassToken
+                ? 'Your saved credit code is invalid or expired and was removed. Switched back to your 5/day free pass — try generating again.'
+                : 'Your saved credit code is invalid or expired and was removed. Restore a valid code or use free conversions.',
+              'warn'
+            );
+            return;
+          }
           if (res.status === 402 || res.status === 409 || res.status === 429) {
             handleConvertQuotaError(res, wasPaid);
             return;
@@ -637,6 +650,16 @@
       els.convertBtn.textContent = 'Generate Prompt';
 
       if (!res.ok) {
+        if (wasPaid && res.status === 401) {
+          disconnectStoredCreditCode();
+          showToolMsg(
+            state.freePassToken
+              ? 'Your saved credit code is invalid or expired and was removed. Switched back to your 5/day free pass (switch to Single Image mode for free conversions).'
+              : 'Your saved credit code is invalid or expired and was removed. Restore a valid code or upgrade below.',
+            'warn'
+          );
+          return;
+        }
         if (res.status === 402 || res.status === 409 || res.status === 429) {
           handleConvertQuotaError(res, wasPaid);
           return;
@@ -720,19 +743,105 @@
       .catch(function () {});
   }
 
-  function activateFreePass() {
-    if (!els.freePassEmail || !els.claimFreePassBtn || !els.freePassMsg) return;
+  function setFreePassMsg(text, color) {
+    if (!els.freePassMsg) return;
+    els.freePassMsg.textContent = text || '';
+    els.freePassMsg.style.color = color || '';
+  }
+
+  function clearResendCooldown() {
+    if (state.resendTimerId) {
+      clearInterval(state.resendTimerId);
+      state.resendTimerId = null;
+    }
+    state.resendCooldownUntil = 0;
+    if (els.resendFreeCodeBtn) {
+      els.resendFreeCodeBtn.disabled = false;
+      els.resendFreeCodeBtn.textContent = 'Resend code';
+    }
+    if (els.sendFreeCodeBtn) {
+      els.sendFreeCodeBtn.disabled = false;
+    }
+  }
+
+  function startResendCooldown(seconds) {
+    clearResendCooldown();
+    var secs = Math.max(1, Math.ceil(Number(seconds) || 60));
+    state.resendCooldownUntil = Date.now() + secs * 1000;
+
+    function tick() {
+      var left = Math.ceil((state.resendCooldownUntil - Date.now()) / 1000);
+      if (left <= 0) {
+        clearResendCooldown();
+        return;
+      }
+      if (els.resendFreeCodeBtn) {
+        els.resendFreeCodeBtn.disabled = true;
+        els.resendFreeCodeBtn.textContent = 'Resend in ' + left + 's';
+      }
+    }
+
+    tick();
+    state.resendTimerId = setInterval(tick, 1000);
+  }
+
+  function formatFreePassError(data, status, fallback) {
+    var code = data && data.code;
+    if (code === 'INVALID_EMAIL') {
+      return 'Please enter a valid email address.';
+    }
+    if (code === 'DISPOSABLE_EMAIL') {
+      return 'Disposable or temporary email addresses are not accepted. Please use a mainstream email provider (e.g. Gmail, Outlook, iCloud, Yahoo, Proton, QQ, 163).';
+    }
+    if (code === 'EMAIL_DOMAIN_NOT_ALLOWED') {
+      return 'Only mainstream email providers are supported for the free daily pass (e.g. Gmail, Outlook, iCloud, Yahoo, Proton, QQ, 163). Please use a supported mailbox.';
+    }
+    if (code === 'SEND_RATE_LIMITED') {
+      var retry = data && typeof data.retryAfterSeconds === 'number' ? Math.ceil(data.retryAfterSeconds) : null;
+      return retry
+        ? 'Too many verification code requests. Please wait ' + retry + ' seconds before trying again.'
+        : 'Too many verification code requests. Please wait a moment before trying again.';
+    }
+    if (code === 'EMAIL_NOT_CONFIGURED') {
+      return 'Email verification is temporarily unavailable because mail delivery is not configured yet. Please try again later.';
+    }
+    if (code === 'EMAIL_SEND_FAILED') {
+      return 'Could not deliver the verification email right now. Please try again in a moment.';
+    }
+    if (code === 'VERIFICATION_REQUIRED') {
+      return 'Email verification is required. Request a 6-digit verification code first, then enter it to activate your 5/day free pass.';
+    }
+    if (code === 'INVALID_CODE') {
+      var rem = data && typeof data.attemptsRemaining === 'number' ? data.attemptsRemaining : null;
+      return rem !== null
+        ? 'Incorrect verification code. ' + rem + ' attempt' + (rem === 1 ? '' : 's') + ' remaining.'
+        : 'Incorrect verification code. Please check the 6-digit code and try again.';
+    }
+    if (code === 'CODE_EXPIRED' || status === 410) {
+      return 'This verification code has expired or was already used. Click "Resend code" to request a new 6-digit code.';
+    }
+    if (code === 'TOO_MANY_ATTEMPTS') {
+      return 'Too many incorrect attempts for this verification code. Please request a new 6-digit code.';
+    }
+    if (code === 'TOKEN_EMAIL_MISMATCH') {
+      return 'This browser token is linked to a different email address. Please request a new verification code.';
+    }
+    return (data && data.error) || fallback;
+  }
+
+  function sendFreePassCode() {
+    if (!els.freePassEmail || !els.sendFreeCodeBtn) return;
     var email = (els.freePassEmail.value || '').trim();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      els.freePassMsg.textContent = 'Please enter a valid email address.';
-      els.freePassMsg.style.color = '#dc2626';
+      setFreePassMsg('Please enter a valid email address.', '#dc2626');
       return;
     }
-    els.claimFreePassBtn.disabled = true;
-    els.freePassMsg.textContent = 'Activating 5/day free pass…';
-    els.freePassMsg.style.color = '';
 
-    fetch('/api/free-pass', {
+    els.sendFreeCodeBtn.disabled = true;
+    if (els.resendFreeCodeBtn) els.resendFreeCodeBtn.disabled = true;
+    setFreePassMsg('Sending 6-digit verification code…', '');
+
+    fetch('/api/free-pass/send-code', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email })
@@ -743,12 +852,83 @@
         });
       })
       .then(function (res) {
-        els.claimFreePassBtn.disabled = false;
-        if (!res.ok || !res.data || !res.data.token) {
-          els.freePassMsg.textContent = (res.data && res.data.error) || 'Could not activate free pass right now. Please try again.';
-          els.freePassMsg.style.color = '#dc2626';
+        els.sendFreeCodeBtn.disabled = false;
+        if (!res.ok || !res.data || !res.data.sent) {
+          if (res.data && res.data.code === 'SEND_RATE_LIMITED' && typeof res.data.retryAfterSeconds === 'number') {
+            startResendCooldown(res.data.retryAfterSeconds);
+          } else if (els.resendFreeCodeBtn && Date.now() >= state.resendCooldownUntil) {
+            els.resendFreeCodeBtn.disabled = false;
+          }
+          setFreePassMsg(
+            formatFreePassError(res.data, res.status, 'Could not send verification code right now. Please try again.'),
+            '#dc2626'
+          );
           return;
         }
+
+        state.freePassPendingEmail = email;
+        if (els.freePassCodeRow) els.freePassCodeRow.hidden = false;
+        if (els.freePassCode) {
+          els.freePassCode.value = '';
+          els.freePassCode.focus();
+        }
+        var expMin = Math.max(1, Math.round((Number(res.data.expiresInSeconds) || 600) / 60));
+        startResendCooldown(res.data.resendAfterSeconds || 60);
+        setFreePassMsg(
+          'Verification code sent to ' + email + '. Enter the 6-digit code within ' + expMin + ' minutes to activate 5 free conversions/day.',
+          '#059669'
+        );
+      })
+      .catch(function () {
+        els.sendFreeCodeBtn.disabled = false;
+        if (els.resendFreeCodeBtn && Date.now() >= state.resendCooldownUntil) {
+          els.resendFreeCodeBtn.disabled = false;
+        }
+        setFreePassMsg('Could not reach /api/free-pass/send-code right now. Please try again in a moment.', '#b45309');
+      });
+  }
+
+  function activateFreePass() {
+    if (!els.freePassEmail || !els.claimFreePassBtn || !els.freePassMsg) return;
+    var email = (els.freePassEmail.value || '').trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setFreePassMsg('Please enter a valid email address.', '#dc2626');
+      return;
+    }
+    var code = els.freePassCode ? (els.freePassCode.value || '').replace(/\s+/g, '') : '';
+    if (!/^\d{6}$/.test(code)) {
+      setFreePassMsg('Enter the 6-digit verification code sent to your email.', '#dc2626');
+      if (els.freePassCode) els.freePassCode.focus();
+      return;
+    }
+
+    els.claimFreePassBtn.disabled = true;
+    setFreePassMsg('Verifying code…', '');
+
+    fetch('/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, code: code })
+    })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          return { ok: r.ok, status: r.status, data: j };
+        });
+      })
+      .then(function (res) {
+        els.claimFreePassBtn.disabled = false;
+        if (!res.ok || !res.data || !res.data.token) {
+          var errCode = res.data && res.data.code;
+          if (errCode === 'CODE_EXPIRED' || errCode === 'TOO_MANY_ATTEMPTS' || res.status === 410) {
+            if (els.freePassCode) els.freePassCode.value = '';
+          }
+          setFreePassMsg(
+            formatFreePassError(res.data, res.status, 'Verification failed. Your free pass was not activated — please try again.'),
+            '#dc2626'
+          );
+          return;
+        }
+
         state.freePassToken = String(res.data.token).trim();
         try { localStorage.setItem(STORAGE_FREE_TOKEN, state.freePassToken); } catch (e) {}
         if (!isPaid()) state.plan = 'free';
@@ -759,18 +939,49 @@
             localStorage.setItem(STORAGE_FREE, JSON.stringify({ date: state.freeUsageDate, count: state.freeUsedToday }));
           } catch (e) {}
         }
+        state.freePassPendingEmail = '';
+        clearResendCooldown();
         els.freePassEmail.value = '';
-        els.freePassMsg.textContent = 'Free daily pass active: ' + Math.max(0, limit - state.freeUsedToday) + ' of ' + limit + ' free conversions left today.';
-        els.freePassMsg.style.color = '#059669';
+        if (els.freePassCode) els.freePassCode.value = '';
+        if (els.freePassCodeRow) els.freePassCodeRow.hidden = true;
+        var left = Math.max(0, limit - state.freeUsedToday);
+        if (res.data.alreadyClaimed) {
+          setFreePassMsg(
+            'This email has already claimed its free pass — switched to this browser (' + left + ' of ' + limit + ' free conversions left today).',
+            '#059669'
+          );
+          showToolMsg('Free pass moved to this browser: ' + left + ' of ' + limit + ' free conversions left today.', 'ok');
+        } else {
+          setFreePassMsg(
+            'Email verified! Free daily pass active: ' + left + ' of ' + limit + ' free conversions left today.',
+            '#059669'
+          );
+          showToolMsg('Email verified — 5 free conversions/day activated. You can generate prompts now.', 'ok');
+        }
         if (els.toggleFreePassBtn) els.toggleFreePassBtn.setAttribute('aria-expanded', 'false');
         updateQuotaUI();
-        showToolMsg('5 free conversions/day activated. You can generate prompts now.', 'ok');
       })
       .catch(function () {
         els.claimFreePassBtn.disabled = false;
-        els.freePassMsg.textContent = 'Could not reach /api/free-pass right now. Please try again in a moment.';
-        els.freePassMsg.style.color = '#b45309';
+        setFreePassMsg('Could not reach /api/free-pass right now. Please try again in a moment.', '#b45309');
       });
+  }
+
+  function disconnectStoredCreditCode() {
+    var prevHistoryKey = historyKey();
+    state.creditCode = '';
+    state.creditsRemaining = 0;
+    state.resultsPaid = false;
+    try {
+      localStorage.removeItem(STORAGE_CODE);
+      if (prevHistoryKey) localStorage.removeItem(prevHistoryKey);
+    } catch (e) {}
+    loadLocalUsage();
+    updateQuotaUI();
+    renderOutput();
+    if (state.freePassToken) {
+      syncFreeQuota();
+    }
   }
 
   function restoreCreditCode(code, silent) {
@@ -784,13 +995,29 @@
     fetch('/api/credits/status?code=' + encodeURIComponent(clean))
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
-          return { ok: r.ok, data: j };
+          return { ok: r.ok, status: r.status, data: j };
         });
       })
       .then(function (res) {
+        var explicitlyInvalid = res.status === 401 || res.status === 404 || (res.data && res.data.valid === false);
         if (!res.ok || !res.data || res.data.valid === false) {
+          if (explicitlyInvalid && state.creditCode === clean) {
+            disconnectStoredCreditCode();
+            if (silent) {
+              showToolMsg(
+                state.freePassToken
+                  ? 'Saved credit code is invalid or expired and was removed. Switched back to your 5/day free pass.'
+                  : 'Saved credit code is invalid or expired and was removed.',
+                'warn'
+              );
+            }
+          }
           if (!silent) {
-            els.restoreMsg.textContent = (res.data && res.data.error) || 'Credit code not found or expired.';
+            var invalidMsg = (res.data && res.data.error) || 'Credit code not found or expired.';
+            if (explicitlyInvalid && state.freePassToken) {
+              invalidMsg += ' Switched back to your 5/day free pass.';
+            }
+            els.restoreMsg.textContent = invalidMsg;
             els.restoreMsg.style.color = '#dc2626';
           }
           return;
@@ -805,15 +1032,7 @@
               : (typeof res.data.creditsRemaining === 'number' ? res.data.creditsRemaining : 0)));
         if (!isPro && rem <= 0) {
           if (state.creditCode === clean) {
-            var prevHistoryKey = historyKey();
-            state.creditCode = '';
-            state.creditsRemaining = 0;
-            state.resultsPaid = false;
-            try {
-              localStorage.removeItem(STORAGE_CODE);
-              if (prevHistoryKey) localStorage.removeItem(prevHistoryKey);
-            } catch (e) {}
-            loadLocalUsage();
+            disconnectStoredCreditCode();
           }
           if (!silent) {
             els.restoreMsg.textContent = 'This credit code has 0 credits remaining. Top up or subscribe below, or continue with free conversions.';
@@ -902,7 +1121,11 @@
     els.toggleFreePassBtn = qs('toggle-free-pass-btn');
     els.freePassPanel = qs('free-pass-panel');
     els.freePassEmail = qs('free-pass-email');
+    els.sendFreeCodeBtn = qs('send-free-code-btn');
+    els.freePassCodeRow = qs('free-pass-code-row');
+    els.freePassCode = qs('free-pass-code');
     els.claimFreePassBtn = qs('claim-free-pass-btn');
+    els.resendFreeCodeBtn = qs('resend-free-code-btn');
     els.freePassMsg = qs('free-pass-msg');
     els.toggleRestoreBtn = qs('toggle-restore-btn');
     els.restorePanel = qs('restore-panel');
@@ -957,8 +1180,43 @@
       });
     }
 
+    if (els.sendFreeCodeBtn) {
+      els.sendFreeCodeBtn.addEventListener('click', sendFreePassCode);
+    }
+
+    if (els.resendFreeCodeBtn) {
+      els.resendFreeCodeBtn.addEventListener('click', sendFreePassCode);
+    }
+
     if (els.claimFreePassBtn) {
       els.claimFreePassBtn.addEventListener('click', activateFreePass);
+    }
+
+    if (els.freePassEmail) {
+      els.freePassEmail.addEventListener('input', function () {
+        var cur = (els.freePassEmail.value || '').trim();
+        if (state.freePassPendingEmail && cur !== state.freePassPendingEmail) {
+          state.freePassPendingEmail = '';
+          if (els.freePassCodeRow) els.freePassCodeRow.hidden = true;
+          if (els.freePassCode) els.freePassCode.value = '';
+          clearResendCooldown();
+        }
+      });
+      els.freePassEmail.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          sendFreePassCode();
+        }
+      });
+    }
+
+    if (els.freePassCode) {
+      els.freePassCode.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          activateFreePass();
+        }
+      });
     }
 
     els.toggleRestoreBtn.addEventListener('click', function () {
