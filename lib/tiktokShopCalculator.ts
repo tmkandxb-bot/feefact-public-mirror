@@ -24,7 +24,7 @@ export const ratesVerified = "November 29, 2026";
 /** Rate presets of the live TikTok Shop calculator (home, UK and EU pages share them). */
 export const ratePresets: Record<Region, RatePreset[]> = {
   US: [
-    { v: 6, label: "6% — official published table", source: US_TABLE },
+    { v: 6, label: "6% — official published table (for Collectibles, pick the Collectibles preset)", source: US_TABLE },
     {
       v: tiktokShopUsReferral.collectibles.rate * 100,
       k: "6co",
