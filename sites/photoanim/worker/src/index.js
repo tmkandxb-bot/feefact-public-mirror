@@ -278,7 +278,9 @@ async function rollbackQuota(env, caller, count, nowIso) {
     await env.DB.prepare(
       `UPDATE credit_codes
        SET credits_balance = credits_balance + ?1, updated_at = ?2
-       WHERE id = ?3`
+       WHERE id = ?3 AND NOT EXISTS (
+         SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded'
+       )`
     ).bind(count, nowIso, caller.creditCodeRow.id).run();
     return;
   }
@@ -1036,14 +1038,21 @@ export async function handleDodoWebhook(request, env, deps = {}) {
            SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
         ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso),
       ];
-      if (order.credit_code_id && creditsToRevoke > 0) {
+      if (order.credit_code_id && (!isPartial || creditsToRevoke > 0)) {
         stmts.push(
-          env.DB.prepare(
-            `UPDATE credit_codes
-             SET credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
-                 updated_at = ?2
-             WHERE id = ?3 AND changes() > 0`
-          ).bind(creditsToRevoke, nowIso, order.credit_code_id)
+          isPartial
+            ? env.DB.prepare(
+              `UPDATE credit_codes
+               SET credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
+                   updated_at = ?2
+               WHERE id = ?3 AND changes() > 0`
+            ).bind(creditsToRevoke, nowIso, order.credit_code_id)
+            : env.DB.prepare(
+              `UPDATE credit_codes
+               SET credits_balance = 0,
+                   updated_at = ?1
+               WHERE id = ?2 AND changes() > 0`
+            ).bind(nowIso, order.credit_code_id)
         );
       }
 

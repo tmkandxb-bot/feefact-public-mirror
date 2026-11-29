@@ -946,4 +946,54 @@ test('refund regressions: partial status/recovery, split rounding, failed batch 
     .bind(stPartial.creditCode).first();
   // 200 - 121 = 79 remaining (exact match with a single $3.00 refund)
   assert.equal(ccAfter.credits_balance, 79);
+
+  // 5. Partial refund hitting floor during a failing conversion + final refund must leave 0 credits
+  // Simulate a 10-image conversion whose Gemini call triggers a $1.90 partial refund (flooring balance to 0)
+  // before failing and rolling back the 10 reserved credits.
+  const tenImages = Array.from({ length: 10 }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 }));
+  const convFail = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': stPartial.creditCode },
+      body: JSON.stringify({ images: tenImages }),
+    }),
+    env,
+    {
+      fetch: async () => {
+        // $1.90 partial refund arrives mid-flight -> cumulative 490/499 -> revokes 76 (69 -> 0 floor)
+        await sendSignedWebhook(
+          env,
+          {
+            type: 'refund.succeeded',
+            timestamp: new Date(t0).toISOString(),
+            data: { payment_id: 'pay_ref_1', amount: 190 },
+          },
+          { webhookId: 'msg_ref_split_4', nowMs: t0 }
+        );
+        return new Response('upstream failure', { status: 500 });
+      },
+      now: () => t0,
+    }
+  );
+  assert.equal(convFail.status, 502);
+  // Rollback restored 10 reserved credits while order was still partially_refunded
+  const ccMid = await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?1')
+    .bind(stPartial.creditCode).first();
+  assert.equal(ccMid.credits_balance, 10);
+
+  // Final $0.09 refund completes the full refund: must zero the entire balance (not 10 - 3 = 7)
+  const refFinal = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { payment_id: 'pay_ref_1', amount: 9 },
+    },
+    { webhookId: 'msg_ref_split_5', nowMs: t0 }
+  )).json();
+  assert.equal(refFinal.refunded, true);
+  assert.equal(refFinal.partial, false);
+  const ccZero = await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?1')
+    .bind(stPartial.creditCode).first();
+  assert.equal(ccZero.credits_balance, 0);
 });
