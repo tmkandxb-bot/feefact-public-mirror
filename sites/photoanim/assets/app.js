@@ -459,7 +459,7 @@
     fd.append('image', file);
     fd.append('format', isPaid() ? 'all' : 'general');
     var headers = {};
-    if (state.creditCode) headers['X-Credit-Code'] = state.creditCode;
+    if (state.creditCode && isPaid()) headers['X-Credit-Code'] = state.creditCode;
 
     return fetch('/api/convert', { method: 'POST', body: fd, headers: headers })
       .then(function (r) {
@@ -617,18 +617,32 @@
           }
           return;
         }
-        state.creditCode = clean;
         var isPro = res.data.tier === 'pro_monthly' || res.data.plan === 'pro' || res.data.plan === 'pro_monthly';
-        state.plan = isPro ? 'pro' : 'credits';
-        if (isPro) {
-          state.creditsRemaining = typeof res.data.remaining === 'number' ? res.data.remaining : null;
-        } else {
-          state.creditsRemaining = typeof res.data.remaining === 'number'
+        var rem = isPro
+          ? (typeof res.data.remaining === 'number' ? res.data.remaining : null)
+          : (typeof res.data.remaining === 'number'
             ? res.data.remaining
             : (typeof res.data.creditsBalance === 'number'
               ? res.data.creditsBalance
-              : (typeof res.data.creditsRemaining === 'number' ? res.data.creditsRemaining : 0));
+              : (typeof res.data.creditsRemaining === 'number' ? res.data.creditsRemaining : 0)));
+        if (!isPro && rem <= 0) {
+          if (state.creditCode === clean) {
+            state.creditCode = '';
+            state.creditsRemaining = 0;
+            try { localStorage.removeItem(STORAGE_CODE); } catch (e) {}
+            loadLocalUsage();
+          }
+          if (!silent) {
+            els.restoreMsg.textContent = 'This credit code has 0 credits remaining. Top up or subscribe below, or continue with free conversions.';
+            els.restoreMsg.style.color = '#b45309';
+          }
+          updateQuotaUI();
+          renderOutput();
+          return;
         }
+        state.creditCode = clean;
+        state.plan = isPro ? 'pro' : 'credits';
+        state.creditsRemaining = rem;
         try { localStorage.setItem(STORAGE_CODE, clean); } catch (e) {}
         if (!silent) {
           els.restoreMsg.textContent = isPro
