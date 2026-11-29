@@ -9,6 +9,7 @@
   var STORAGE_FREE = 'photoanim.freeUsage';
   var STORAGE_HISTORY = 'photoanim.history';
   var STORAGE_ORDERS = 'photoanim.orders';
+  var STORAGE_PENDING_OPT = 'photoanim.pendingOptimize';
 
   var MAX_FILE_BYTES = 10 * 1024 * 1024;
   var MAX_BATCH = 10;
@@ -19,13 +20,17 @@
   var state = {
     mode: 'single',
     files: [],
+    previewUrls: [],
     activeFormat: 'general',
     results: null,       // { general, midjourney, flux, nano_banana } or batch array
+    resultsPaid: false,
     batchResults: [],
+    currentOptimizePrompt: '',
     creditCode: '',
     plan: 'guest',       // 'guest' | 'free' | 'credits' | 'pro'
     creditsRemaining: 0,
     freeUsedToday: 0,
+    freeUsageDate: '',
     selectedCheckoutPlan: null
   };
 
@@ -42,15 +47,25 @@
     return (state.plan === 'credits' && state.creditsRemaining > 0) || state.plan === 'pro';
   }
 
+  function syncDailyReset() {
+    var today = todayKey();
+    if (state.freeUsageDate !== today) {
+      state.freeUsageDate = today;
+      state.freeUsedToday = 0;
+    }
+  }
+
   function loadLocalUsage() {
     try {
       var code = localStorage.getItem(STORAGE_CODE);
       if (code) state.creditCode = code.trim();
     } catch (e) {}
 
+    var today = todayKey();
+    state.freeUsageDate = today;
     try {
       var raw = JSON.parse(localStorage.getItem(STORAGE_FREE) || '{}');
-      if (raw && raw.date === todayKey() && typeof raw.count === 'number') {
+      if (raw && raw.date === today && typeof raw.count === 'number') {
         state.freeUsedToday = raw.count;
       } else {
         state.freeUsedToday = 0;
@@ -74,30 +89,37 @@
       if (state.creditsRemaining > 0) state.creditsRemaining = Math.max(0, state.creditsRemaining - count);
       return;
     }
+    syncDailyReset();
     if (state.plan === 'guest') {
       try { localStorage.setItem(STORAGE_GUEST, '1'); } catch (e) {}
       state.plan = 'free';
-      state.freeUsedToday = Math.min(FREE_DAILY_LIMIT, state.freeUsedToday + 1);
-    } else {
-      state.freeUsedToday += count;
+      return;
     }
+    state.freeUsedToday += count;
     try {
-      localStorage.setItem(STORAGE_FREE, JSON.stringify({ date: todayKey(), count: state.freeUsedToday }));
+      localStorage.setItem(STORAGE_FREE, JSON.stringify({ date: state.freeUsageDate, count: state.freeUsedToday }));
     } catch (e) {}
   }
 
+  function historyKey() {
+    return state.creditCode ? (STORAGE_HISTORY + '.' + state.creditCode) : '';
+  }
+
   function loadHistory() {
+    var key = historyKey();
+    if (!key) return [];
     try {
-      var list = JSON.parse(localStorage.getItem(STORAGE_HISTORY) || '[]');
+      var list = JSON.parse(localStorage.getItem(key) || '[]');
       return Array.isArray(list) ? list : [];
     } catch (e) { return []; }
   }
 
-  function saveHistoryItem(entry) {
-    if (!isPaid()) return;
+  function saveHistoryItem(entry, allowSave) {
+    var key = historyKey();
+    if (!key || (!isPaid() && !allowSave)) return;
     var list = loadHistory();
     list.unshift(entry);
-    try { localStorage.setItem(STORAGE_HISTORY, JSON.stringify(list.slice(0, 30))); } catch (e) {}
+    try { localStorage.setItem(key, JSON.stringify(list.slice(0, 30))); } catch (e) {}
     renderHistory();
   }
 
@@ -113,6 +135,7 @@
   }
 
   function updateQuotaUI() {
+    syncDailyReset();
     var paid = isPaid();
     if (state.plan === 'pro') {
       els.planBadge.textContent = 'Pro';
@@ -286,7 +309,15 @@
     renderPreviews();
   }
 
+  function revokePreviewUrls() {
+    state.previewUrls.forEach(function (u) {
+      try { URL.revokeObjectURL(u); } catch (e) {}
+    });
+    state.previewUrls = [];
+  }
+
   function renderPreviews() {
+    revokePreviewUrls();
     els.previewContainer.innerHTML = '';
     els.convertBtn.disabled = state.files.length === 0;
     els.clearFilesBtn.hidden = state.files.length === 0;
@@ -298,7 +329,9 @@
       wrap.className = 'preview-single';
       var img = document.createElement('img');
       img.alt = 'Uploaded preview: ' + state.files[0].name;
-      img.src = URL.createObjectURL(state.files[0]);
+      var singleUrl = URL.createObjectURL(state.files[0]);
+      state.previewUrls.push(singleUrl);
+      img.src = singleUrl;
       wrap.appendChild(img);
       els.previewContainer.appendChild(wrap);
       return;
@@ -311,7 +344,9 @@
       item.className = 'preview-item';
       var img = document.createElement('img');
       img.alt = file.name;
-      img.src = URL.createObjectURL(file);
+      var itemUrl = URL.createObjectURL(file);
+      state.previewUrls.push(itemUrl);
+      img.src = itemUrl;
       var rm = document.createElement('button');
       rm.type = 'button';
       rm.className = 'preview-remove';
@@ -330,12 +365,14 @@
 
   function renderOutput() {
     var fmt = state.activeFormat;
-    var locked = PAID_FORMATS.indexOf(fmt) !== -1 && !isPaid();
+    var locked = PAID_FORMATS.indexOf(fmt) !== -1 && !isPaid() && !state.resultsPaid;
+    els.optimizeLink.href = '/ai-prompt-optimizer/';
 
     if (locked) {
       els.outputBox.innerHTML = '<span class="output-placeholder">The <strong>' + formatLabel(fmt) + '</strong> prompt format is available on the $4.99 / 200 Credits pack and $9.99/month Pro plan. Unlock all 4 formats below or restore your credit code above.</span>';
       els.charCount.textContent = 'Locked format';
       els.copyBtn.disabled = true;
+      state.currentOptimizePrompt = '';
       return;
     }
 
@@ -347,7 +384,7 @@
       els.outputBox.textContent = combined;
       els.charCount.textContent = combined.length + ' characters · ' + state.batchResults.length + ' images';
       els.copyBtn.disabled = !combined;
-      els.optimizeLink.href = '/ai-prompt-optimizer/?prompt=' + encodeURIComponent((state.batchResults[0].prompts && state.batchResults[0].prompts[fmt]) || '');
+      state.currentOptimizePrompt = (state.batchResults[0].prompts && state.batchResults[0].prompts[fmt]) || '';
       return;
     }
 
@@ -356,13 +393,14 @@
       els.outputBox.textContent = text;
       els.charCount.textContent = text.length + ' characters';
       els.copyBtn.disabled = false;
-      els.optimizeLink.href = '/ai-prompt-optimizer/?prompt=' + encodeURIComponent(text) + '&format=' + encodeURIComponent(fmt);
+      state.currentOptimizePrompt = text;
       return;
     }
 
     els.outputBox.innerHTML = '<span class="output-placeholder">Your generated prompt will appear here. Upload a photo on the left and click Generate Prompt.</span>';
     els.charCount.textContent = '0 characters';
     els.copyBtn.disabled = true;
+    state.currentOptimizePrompt = '';
   }
 
   function formatLabel(fmt) {
@@ -405,6 +443,7 @@
 
   function runConversion() {
     if (!state.files.length) return;
+    syncDailyReset();
 
     if (!isPaid() && state.plan === 'free' && state.freeUsedToday >= FREE_DAILY_LIMIT) {
       showToolMsg('You have used all 5 free conversions for today. Upgrade to $4.99 / 200 credits or $9.99/mo Pro to continue immediately.', 'warn');
@@ -412,12 +451,15 @@
       return;
     }
 
+    var wasPaid = isPaid();
     els.convertBtn.disabled = true;
     els.convertBtn.textContent = state.files.length > 1 ? 'Converting batch…' : 'Analyzing image…';
     showToolMsg('', '');
 
     if (state.files.length === 1) {
-      convertSingleFile(state.files[0]).then(function (res) {
+      var targetFile = state.files[0];
+      var targetFileName = targetFile.name;
+      convertSingleFile(targetFile).then(function (res) {
         els.convertBtn.disabled = false;
         els.convertBtn.textContent = 'Generate Prompt';
 
@@ -439,17 +481,18 @@
         };
         state.batchResults = [];
         state.results = prompts;
+        state.resultsPaid = wasPaid;
         if (typeof res.data.creditsRemaining === 'number') {
           state.creditsRemaining = res.data.creditsRemaining;
         } else {
           recordLocalConversion(1);
         }
         saveHistoryItem({
-          fileName: state.files[0].name,
+          fileName: targetFileName,
           format: state.activeFormat,
           prompt: prompts[state.activeFormat] || prompts.general || '',
           at: new Date().toLocaleString()
-        });
+        }, wasPaid);
         updateQuotaUI();
         renderOutput();
         showToolMsg('Prompt generated. Image was processed in memory and discarded.', 'ok');
@@ -462,7 +505,8 @@
     }
 
     // Batch mode (up to 10 images, paid users)
-    Promise.all(state.files.map(function (f) {
+    var batchFiles = state.files.slice();
+    Promise.all(batchFiles.map(function (f) {
       return convertSingleFile(f).then(function (res) {
         return { fileName: f.name, res: res };
       }).catch(function () {
@@ -484,7 +528,7 @@
             format: state.activeFormat,
             prompt: prompts[state.activeFormat] || prompts.general || '',
             at: new Date().toLocaleString()
-          });
+          }, wasPaid);
         }
       });
 
@@ -493,10 +537,11 @@
         return;
       }
       state.results = null;
+      state.resultsPaid = wasPaid;
       state.batchResults = succeeded;
       updateQuotaUI();
       renderOutput();
-      showToolMsg('Converted ' + succeeded.length + ' of ' + state.files.length + ' images in memory.', 'ok');
+      showToolMsg('Converted ' + succeeded.length + ' of ' + batchFiles.length + ' images in memory.', 'ok');
     });
   }
 
@@ -659,6 +704,7 @@
     els.clearCodeBtn.addEventListener('click', function () {
       state.creditCode = '';
       state.creditsRemaining = 0;
+      state.resultsPaid = false;
       try { localStorage.removeItem(STORAGE_CODE); } catch (e) {}
       loadLocalUsage();
       els.creditCodeInput.value = '';
@@ -703,11 +749,29 @@
     els.clearFilesBtn.addEventListener('click', function () {
       state.files = [];
       state.results = null;
+      state.resultsPaid = false;
       state.batchResults = [];
+      state.currentOptimizePrompt = '';
+      try { sessionStorage.removeItem(STORAGE_PENDING_OPT); } catch (e) {}
       renderPreviews();
       renderOutput();
       showToolMsg('', '');
     });
+
+    els.optimizeLink.addEventListener('click', function () {
+      try {
+        if (state.currentOptimizePrompt) {
+          sessionStorage.setItem(STORAGE_PENDING_OPT, JSON.stringify({
+            prompt: state.currentOptimizePrompt,
+            format: state.activeFormat
+          }));
+        } else {
+          sessionStorage.removeItem(STORAGE_PENDING_OPT);
+        }
+      } catch (e) {}
+    });
+
+    window.addEventListener('pagehide', revokePreviewUrls);
 
     els.convertBtn.addEventListener('click', runConversion);
 
@@ -730,7 +794,8 @@
     els.checkoutSubmitBtn.addEventListener('click', submitCheckout);
 
     els.clearHistoryBtn.addEventListener('click', function () {
-      try { localStorage.removeItem(STORAGE_HISTORY); } catch (e) {}
+      var key = historyKey();
+      if (key) { try { localStorage.removeItem(key); } catch (e) {} }
       renderHistory();
     });
   }
