@@ -1040,7 +1040,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                currency = ?6,
                next_billing_date = COALESCE(next_billing_date, ?7),
                updated_at = ?8
-           WHERE dodo_subscription_id = ?1 AND mode = ?9 AND credit_code_id IS NULL`
+           WHERE dodo_subscription_id = ?1 AND mode = ?9 AND credit_code_id IS NULL AND status != 'refunded'`
         ).bind(
           subId, cc.id, buyerEmail, productId,
           recurringAmount ?? PLANS.pro_monthly.amountCents, paidCurrency, nextBilling, nowIso, mode
@@ -1239,11 +1239,10 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?1 AND mode = ?2')
           .bind(orderRef, mode).first();
       }
-      if (!order && (subIdFromRefund || (subPayment && subPayment.dodo_subscription_id))) {
-        const lookupSubId = subIdFromRefund || subPayment.dodo_subscription_id;
+      if (!order && !subPayment && subIdFromRefund) {
         order = await env.DB.prepare(
           'SELECT * FROM orders WHERE dodo_subscription_id = ?1 AND mode = ?2 ORDER BY paid_at DESC LIMIT 1'
-        ).bind(lookupSubId, mode).first();
+        ).bind(subIdFromRefund, mode).first();
       }
 
       // Subscription refund (initial OR renewal charge matched via subscription_payments,
@@ -1285,7 +1284,17 @@ export async function handleDodoWebhook(request, env, deps = {}) {
             ).bind(targetSubId, nowIso, eventTsIso, mode)
           );
         }
-        if (targetCodeId) {
+        if (targetSubId) {
+          localStmts.push(
+            env.DB.prepare(
+              `UPDATE credit_codes
+               SET subscription_status = 'refunded',
+                   subscription_expires_at = ?1,
+                   updated_at = ?1
+               WHERE (subscription_id = ?2 AND mode = ?3) OR (?4 IS NOT NULL AND id = ?4)`
+            ).bind(nowIso, targetSubId, mode, targetCodeId)
+          );
+        } else if (targetCodeId) {
           localStmts.push(
             env.DB.prepare(
               `UPDATE credit_codes
@@ -1305,13 +1314,13 @@ export async function handleDodoWebhook(request, env, deps = {}) {
             ).bind(paymentId, nowIso)
           );
         }
-        if (order && (order.status === 'paid' || order.status === 'partially_refunded')) {
+        if (order && (order.status === 'pending' || order.status === 'paid' || order.status === 'partially_refunded')) {
           const baseAmt = order.paid_amount_cents || order.amount_cents;
           localStmts.push(
             env.DB.prepare(
               `UPDATE orders
                SET status = 'refunded', refunded_amount_cents = ?2, refunded_at = COALESCE(refunded_at, ?3)
-               WHERE id = ?1 AND status IN ('paid', 'partially_refunded')`
+               WHERE id = ?1 AND status IN ('pending', 'paid', 'partially_refunded')`
             ).bind(order.id, baseAmt, nowIso)
           );
         }
@@ -1398,10 +1407,21 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       // settlement currency, and consistent with any prior partial refund on the same order).
       const orderBillingCurrency = String(order.paid_currency || order.currency || CURRENCY).toUpperCase();
       const orderSettlementCurrency = String(order.settlement_currency || '').toUpperCase();
+      const priorRefundCurrency = order.refunded_currency ? String(order.refunded_currency).toUpperCase() : '';
       let baseAmount = order.paid_amount_cents || order.amount_cents;
       let activeRefundCurrency = orderBillingCurrency;
-      if (!explicitFull && rawRefund !== null) {
-        if (order.refunded_currency && refundCurrency !== String(order.refunded_currency).toUpperCase()) {
+      if (explicitFull) {
+        const targetFullCurrency = priorRefundCurrency || refundCurrency || orderBillingCurrency;
+        if (
+          orderSettlementCurrency &&
+          targetFullCurrency === orderSettlementCurrency &&
+          order.settlement_amount_cents > 0
+        ) {
+          baseAmount = order.settlement_amount_cents;
+          activeRefundCurrency = orderSettlementCurrency;
+        }
+      } else if (rawRefund !== null) {
+        if (priorRefundCurrency && refundCurrency !== priorRefundCurrency) {
           return json({
             error: 'Refund currency does not match prior partial refund currency on this order.',
             code: 'REFUND_CURRENCY_MISMATCH',

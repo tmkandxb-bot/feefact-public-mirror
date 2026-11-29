@@ -1161,6 +1161,23 @@ test('QA fixes: test-mode lock, refund currency/is_partial/refund_id/409, sub to
   assert.equal(settleRef.partial, true);
   assert.equal(settleRef.creditsRevoked, 101); // ceil(200 * 250 / 499) = 101 (USD settlement denominator)
 
+  // Explicit full refund after a USD settlement partial refund keeps USD units (499, not 460 EUR)
+  const settleFullRef = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 100).toISOString(),
+      data: { refund_id: 'ref_settle_usd_full', payment_id: 'pay_settle_usd', is_partial: false },
+    },
+    { webhookId: 'msg_settle_ref_full', nowMs: t0 }
+  )).json();
+  assert.equal(settleFullRef.refunded, true);
+  assert.equal(settleFullRef.partial, false);
+  const settleOrd = await env.DB.prepare('SELECT refunded_amount_cents, refunded_currency FROM orders WHERE id = ?1')
+    .bind(coSettle.orderId).first();
+  assert.equal(settleOrd.refunded_amount_cents, 499);
+  assert.equal(settleOrd.refunded_currency, 'USD');
+
   // Same-currency EUR partial refund (230 / 460 = 50% -> 100 credits revoked)
   const okEurRef = await (await sendSignedWebhook(
     env,
