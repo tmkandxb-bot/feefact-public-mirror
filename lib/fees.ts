@@ -24,6 +24,8 @@ export const tiktokShopUsReferral = {
   reducedJewelry: ["Diamond", "Gold", "Jade", "Platinum/Carat Gold", "Ruby/Sapphire/Emerald"],
   // Pre-owned: 5% up to the threshold, 3% on the portion of a sale above it.
   preOwned: { rate: 0.05, threshold: 10000, rateAboveThreshold: 0.03 },
+  // Collectibles (all four sub-categories): 6% up to the threshold, 3% on the portion above it.
+  collectibles: { rate: 0.06, threshold: 10000, rateAboveThreshold: 0.03 },
 } as const;
 
 export const tiktokShopRefund = {

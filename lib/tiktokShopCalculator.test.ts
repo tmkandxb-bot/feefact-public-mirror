@@ -26,14 +26,14 @@ describe("TikTok Shop calculator rate presets", () => {
   });
 
   it("drops the unverified US 3% / 30-day new-seller preset (#46)", () => {
-    expect(ratePresets.US.map(p => p.v)).toEqual([6, 8, 5, 5]);
+    expect(ratePresets.US.map(p => p.v)).toEqual([6, 6, 5, 5]);
     expect(JSON.stringify(ratePresets.US)).not.toMatch(/new seller/i);
     expect(loadLive("home", "US").script).not.toMatch(/presetNew/);
   });
 
   it("limits the US 5% preset to the five listed jewelry sub-categories and tiers pre-owned (#3)", () => {
     expect(ratePresets.US[2].label).toBe("5% — Diamond, Gold, Jade, Platinum/Carat Gold, Ruby/Sapphire/Emerald jewelry");
-    expect(ratePresets.US[3]).toMatchObject({ v: 5, over: 10000, overRate: 3 });
+    expect(ratePresets.US[3]).toMatchObject({ v: 5, k: "5po", over: 10000, overRate: 3 });
   });
 
   it("splits the EU new-seller promo by country and adds category rates (#6, #47)", () => {
@@ -41,9 +41,17 @@ describe("TikTok Shop calculator rate presets", () => {
     expect(ratePresets.UK.map(p => p.v)).toEqual([9, 5]);
   });
 
-  it("gives every preset an official source except the reported 8%", () => {
-    const unsourced = Object.values(ratePresets).flat().filter(p => p.source === null);
-    expect(unsourced.map(p => p.label)).toEqual(["8% — reported from Aug 2026"]);
+  it("gives every preset an official source and has no reported 8% preset", () => {
+    const all = Object.values(ratePresets).flat();
+    for (const p of all) expect(p.source).toMatch(/^https:\/\/seller-(us|uk|it)\.tiktok\.com\//);
+    expect(all.map(p => p.v)).not.toContain(8);
+    for (const page of pages) {
+      const { script } = loadLive(page, "US");
+      expect(script).not.toMatch(/reported/i);
+      expect(script).toContain("const altRate = v.rate+2;");
+      expect(script).toContain("Scenario check (hypothetical)");
+      expect(script).toContain("not a fee change TikTok Shop has published or announced for your category");
+    }
   });
 });
 
@@ -59,6 +67,19 @@ describe("netFor", () => {
     expect(netFor({ region: "US", price: 12000, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral).toBe(calcPreOwnedReferralFee(12000));
     expect(netFor({ region: "US", price: 10000, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral).toBe(500);
     expect(netFor({ region: "US", price: 12000, rate: 5 }).referral).toBe(600);
+  });
+
+  it("charges 3% on the Collectibles portion over $10,000", () => {
+    const tier = ratePresets.US[1];
+    expect(tier).toMatchObject({ v: 6, k: "6co", over: 10000, overRate: 3 });
+    const referral = (price: number) => netFor({ region: "US", price, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral;
+    expect(referral(12000)).toBe(660);
+    expect(referral(10000)).toBe(600);
+    expect(referral(100)).toBe(6);
+    expect(referral(11990)).toBeCloseTo(659.7, 10);
+    expect(netFor({ region: "US", price: 11990, rate: tier.v, bship: 10, over: tier.over, overRate: tier.overRate }).referral).toBe(660);
+    // The general 6% preset stays flat.
+    expect(netFor({ region: "US", price: 12000, rate: ratePresets.US[0].v, over: ratePresets.US[0].over, overRate: ratePresets.US[0].overRate }).referral).toBe(720);
   });
 
   it("applies the refund administration fee in the US only (#5)", () => {
