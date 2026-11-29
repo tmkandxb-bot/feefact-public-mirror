@@ -153,7 +153,7 @@
     if (state.plan === 'pro') {
       els.planBadge.textContent = 'Pro';
       els.planBadge.className = 'pill pill-ok';
-      els.quotaText.textContent = 'Pro subscription active · ' + state.creditsRemaining + ' credits remaining · All 4 formats & batch 10 unlocked';
+      els.quotaText.textContent = 'Pro subscription active (1,000/month) · ' + state.creditsRemaining + ' conversions remaining · All 4 formats & batch 10 unlocked';
     } else if (state.plan === 'credits' && state.creditsRemaining > 0) {
       els.planBadge.textContent = 'Credits';
       els.planBadge.className = 'pill pill-ok';
@@ -479,7 +479,7 @@
         if (!res.ok) {
           if (res.status === 402 || res.status === 429) {
             showToolMsg((res.data && res.data.error) || 'Quota reached. Upgrade or restore a credit code to continue.', 'warn');
-            highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro via Dodo Payments.');
+            highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.');
             return;
           }
           showToolMsg((res.data && res.data.error) || 'Conversion service unavailable right now. Please try again in a moment.', 'err');
@@ -603,7 +603,7 @@
     state.selectedCheckoutPlan = plan;
     els.checkoutDrawer.hidden = false;
     els.checkoutPlanLabel.textContent = plan === 'pro_monthly'
-      ? 'Selected: Pro Monthly Subscription ($9.99/month · all 4 formats, batch 10 & history)'
+      ? 'Selected: Pro Monthly Subscription ($9.99/month · 1,000 conversions/month · all 4 formats, batch 10 & history)'
       : 'Selected: 200 Credits Pack ($4.99 one-time · never expires)';
     els.checkoutMsg.textContent = '';
     els.checkoutEmail.focus();
