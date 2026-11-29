@@ -755,11 +755,16 @@ export async function handleDodoWebhook(request, env, deps = {}) {
   const orderRef = typeof metadata.order_id === 'string' ? metadata.order_id : null;
 
   // Idempotency log via Standard Webhooks `webhook-id`.
-  const ins = await env.DB.prepare(
-    `INSERT OR IGNORE INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
-  ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso).run();
-  const duplicate = !ins.meta || ins.meta.changes === 0;
+  // Refund webhooks record their receipt atomically inside the refund batch so a
+  // failed write never causes retries to be skipped.
+  let duplicate = false;
+  if (eventType !== 'refund.succeeded') {
+    const ins = await env.DB.prepare(
+      `INSERT OR IGNORE INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+    ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso).run();
+    duplicate = !ins.meta || ins.meta.changes === 0;
+  }
 
   if (eventType === 'payment.succeeded') {
     // Subscription renewals/activations are handled by subscription.* events.
@@ -971,56 +976,92 @@ export async function handleDodoWebhook(request, env, deps = {}) {
   }
 
   if (eventType === 'refund.succeeded') {
+    const existingReceipt = await env.DB.prepare(
+      'SELECT 1 FROM webhook_events WHERE webhook_id = ?1'
+    ).bind(verify.webhookId).first();
+    if (existingReceipt) {
+      return json({ received: true, duplicate: true, refunded: true });
+    }
+
     const paymentId = String(data.payment_id || '').trim();
-    let order = null;
-    if (paymentId) {
-      order = await env.DB.prepare('SELECT * FROM orders WHERE dodo_payment_id = ?1 AND mode = ?2')
-        .bind(paymentId, mode).first();
-    }
-    if (!order && orderRef) {
-      order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?1 AND mode = ?2')
-        .bind(orderRef, mode).first();
-    }
-    if (!order || (order.status !== 'paid' && order.status !== 'partially_refunded')) {
-      return json({ received: true, duplicate, ignored: 'order_not_refundable' });
-    }
-    if (duplicate) {
-      return json({ received: true, duplicate, refunded: true });
-    }
-
-    const baseAmount = order.paid_amount_cents || order.amount_cents;
-    const prevRefunded = order.refunded_amount_cents || 0;
     const rawRefund = typeof data.amount === 'number' && data.amount > 0 ? data.amount : null;
-    const isPartial = rawRefund !== null && baseAmount > 0 && (prevRefunded + rawRefund) < baseAmount;
-    const nextRefundedAmount = rawRefund !== null
-      ? Math.min(baseAmount, prevRefunded + rawRefund)
-      : baseAmount;
-    const nextStatus = isPartial ? 'partially_refunded' : 'refunded';
-    const creditsToRevoke = order.credits_granted > 0
-      ? (isPartial
-        ? Math.min(order.credits_granted, Math.ceil((order.credits_granted * rawRefund) / baseAmount))
-        : order.credits_granted)
-      : 0;
 
-    const stmts = [
-      env.DB.prepare(
-        `UPDATE orders
-         SET status = ?2, refunded_amount_cents = ?3, refunded_at = ?4
-         WHERE id = ?1 AND status IN ('paid', 'partially_refunded')`
-      ).bind(order.id, nextStatus, nextRefundedAmount, nowIso),
-    ];
-    if (order.credit_code_id && creditsToRevoke > 0) {
-      stmts.push(
+    for (let attempt = 0; attempt < 5; attempt++) {
+      let order = null;
+      if (paymentId) {
+        order = await env.DB.prepare('SELECT * FROM orders WHERE dodo_payment_id = ?1 AND mode = ?2')
+          .bind(paymentId, mode).first();
+      }
+      if (!order && orderRef) {
+        order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?1 AND mode = ?2')
+          .bind(orderRef, mode).first();
+      }
+      if (!order || (order.status !== 'paid' && order.status !== 'partially_refunded')) {
+        return json({ received: true, duplicate: false, ignored: 'order_not_refundable' });
+      }
+
+      const baseAmount = order.paid_amount_cents || order.amount_cents;
+      const prevRefunded = order.refunded_amount_cents || 0;
+      const nextRefundedAmount = rawRefund !== null
+        ? Math.min(baseAmount, prevRefunded + rawRefund)
+        : baseAmount;
+      const isPartial = baseAmount > 0 && nextRefundedAmount < baseAmount;
+      const nextStatus = isPartial ? 'partially_refunded' : 'refunded';
+
+      // Compute credits to revoke from the cumulative refunded total so split
+      // partial refunds revoke the exact same total credits as a single refund.
+      const prevTargetRevoked = order.credits_granted > 0 && baseAmount > 0
+        ? Math.min(order.credits_granted, Math.ceil((order.credits_granted * prevRefunded) / baseAmount))
+        : 0;
+      const nextTargetRevoked = order.credits_granted > 0
+        ? (isPartial
+          ? Math.min(order.credits_granted, Math.ceil((order.credits_granted * nextRefundedAmount) / baseAmount))
+          : order.credits_granted)
+        : 0;
+      const creditsToRevoke = Math.max(0, nextTargetRevoked - prevTargetRevoked);
+
+      // Atomically update the order (with optimistic concurrency check on refunded_amount_cents),
+      // record the webhook receipt, and deduct credits in a single D1 batch transaction.
+      const stmts = [
         env.DB.prepare(
-          `UPDATE credit_codes
-           SET credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
-               updated_at = ?2
-           WHERE id = ?3`
-        ).bind(creditsToRevoke, nowIso, order.credit_code_id)
-      );
+          `UPDATE orders
+           SET status = ?2, refunded_amount_cents = ?3, refunded_at = ?4
+           WHERE id = ?1
+             AND status IN ('paid', 'partially_refunded')
+             AND refunded_amount_cents = ?5
+             AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?6)`
+        ).bind(order.id, nextStatus, nextRefundedAmount, nowIso, prevRefunded, verify.webhookId),
+        env.DB.prepare(
+          `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+           SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
+        ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso),
+      ];
+      if (order.credit_code_id && creditsToRevoke > 0) {
+        stmts.push(
+          env.DB.prepare(
+            `UPDATE credit_codes
+             SET credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
+                 updated_at = ?2
+             WHERE id = ?3 AND changes() > 0`
+          ).bind(creditsToRevoke, nowIso, order.credit_code_id)
+        );
+      }
+
+      const batchRes = await env.DB.batch(stmts);
+      const updated = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
+      if (updated) {
+        return json({ received: true, duplicate: false, refunded: true, partial: isPartial, creditsRevoked: creditsToRevoke });
+      }
+
+      const racedReceipt = await env.DB.prepare(
+        'SELECT 1 FROM webhook_events WHERE webhook_id = ?1'
+      ).bind(verify.webhookId).first();
+      if (racedReceipt) {
+        return json({ received: true, duplicate: true, refunded: true });
+      }
     }
-    await env.DB.batch(stmts);
-    return json({ received: true, duplicate, refunded: true, partial: isPartial, creditsRevoked: creditsToRevoke });
+
+    return json({ error: 'Concurrent refund conflict; please retry.' }, 409);
   }
 
   return json({ received: true, duplicate, ignored: 'unhandled_event' });
