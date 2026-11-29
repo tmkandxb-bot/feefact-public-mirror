@@ -78,22 +78,19 @@ function canonicalIso(value) {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
-// Two period ends closer than this are the same billing period (a monthly period is 28+ days),
-// so a reformatted or slightly shifted date for the period already stored never starts a new count.
-const PRO_SAME_PERIOD_TOLERANCE_MS = 24 * 60 * 60 * 1000;
-
-// Decide which period end to store when Dodo reports one. Returns the stored value untouched
-// when the incoming one is missing, invalid or the same period; `forwardOnly` also ignores
-// an earlier date (used for payments, which may be redelivered late).
-function resolvePeriodEnd(storedEnd, incomingEnd, { forwardOnly = false } = {}) {
-  const incoming = canonicalIso(incomingEnd);
-  if (!incoming) return storedEnd ?? null;
-  const stored = canonicalIso(storedEnd);
-  if (!stored) return String(incomingEnd);
-  const diff = Date.parse(incoming) - Date.parse(stored);
-  if (Math.abs(diff) < PRO_SAME_PERIOD_TOLERANCE_MS) return storedEnd;
-  if (forwardOnly && diff < 0) return storedEnd;
-  return String(incomingEnd);
+// SQL for the period end a credit code should hold once Dodo reports `param` (a canonical ISO
+// time, or NULL when the event carries no valid date). It is decided against the row's current
+// value inside the UPDATE itself, never against a value read earlier, so events handled at the
+// same time cannot undo each other. The stored value is kept when nothing valid is reported or
+// when the reported end is less than a day from it: a monthly period is 28+ days, so that is the
+// same period restated or slightly shifted, and it must not start a new count.
+function periodEndSql(param) {
+  return `CASE
+      WHEN ${param} IS NULL THEN subscription_expires_at
+      WHEN julianday(subscription_expires_at) IS NULL THEN ${param}
+      WHEN ABS(julianday(${param}) - julianday(subscription_expires_at)) < 1.0 THEN subscription_expires_at
+      ELSE ${param}
+    END`;
 }
 
 // Pro Monthly usage is counted per confirmed billing period, identified by the period end Dodo
@@ -1045,27 +1042,25 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         .pop() || null;
       let periodConfirmed = false;
       if (paidThrough) {
-        const sub = await env.DB.prepare(
-          `SELECT c.id AS credit_code_id, c.subscription_expires_at
-           FROM subscriptions s JOIN credit_codes c ON c.id = s.credit_code_id
-           WHERE s.dodo_subscription_id = ?1 AND s.mode = ?2 AND s.status = 'active'
-             AND c.subscription_status = 'active'`
-        ).bind(subId, mode).first();
-        const nextEnd = sub ? resolvePeriodEnd(sub.subscription_expires_at, paidThrough, { forwardOnly: true }) : null;
-        if (sub && nextEnd !== sub.subscription_expires_at) {
-          const adv = await env.DB.batch([
-            env.DB.prepare(
-              `UPDATE credit_codes
-               SET subscription_expires_at = ?2, updated_at = ?3
-               WHERE id = ?1 AND subscription_status = 'active' AND subscription_expires_at IS ?4`
-            ).bind(sub.credit_code_id, nextEnd, nowIso, sub.subscription_expires_at),
-            env.DB.prepare(
-              `UPDATE subscriptions SET next_billing_date = ?2, updated_at = ?3
-               WHERE dodo_subscription_id = ?1 AND mode = ?4 AND status = 'active' AND changes() > 0`
-            ).bind(subId, nextEnd, nowIso, mode),
-          ]);
-          periodConfirmed = Boolean(adv && adv[0] && adv[0].meta && adv[0].meta.changes > 0);
-        }
+        // Forward only (a payment may be redelivered late), decided on the row's current value.
+        const adv = await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE credit_codes
+             SET subscription_expires_at = ?2, updated_at = ?3
+             WHERE id = (
+                 SELECT credit_code_id FROM subscriptions
+                 WHERE dodo_subscription_id = ?1 AND mode = ?4 AND status = 'active'
+               )
+               AND subscription_status = 'active'
+               AND (julianday(subscription_expires_at) IS NULL
+                    OR julianday(?2) - julianday(subscription_expires_at) >= 1.0)`
+          ).bind(subId, paidThrough, nowIso, mode),
+          env.DB.prepare(
+            `UPDATE subscriptions SET next_billing_date = ?2, updated_at = ?3
+             WHERE dodo_subscription_id = ?1 AND mode = ?4 AND status = 'active' AND changes() > 0`
+          ).bind(subId, paidThrough, nowIso, mode),
+        ]);
+        periodConfirmed = Boolean(adv && adv[0] && adv[0].meta && adv[0].meta.changes > 0);
       }
       return json({ received: true, duplicate, handled: 'deferred_to_subscription_event', periodConfirmed });
     }
@@ -1204,11 +1199,8 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       cc = await createCreditCode(env, buyerEmail, mode, nowIso);
       createdFreshCode = true;
     }
-    // Keep the stored period end when this event carries none or only restates the same period.
-    const periodEnd = resolvePeriodEnd(cc.subscription_expires_at, nextBilling);
-    // When the stored value is kept, the write below leaves the column alone instead of writing
-    // back the value read here, so a renewal payment confirming a newer period in between is not undone.
-    const keepPeriodEnd = periodEnd === (cc.subscription_expires_at ?? null) ? 1 : 0;
+    // Canonical ISO time of the period end this event reports, or null when it reports none.
+    const periodEnd = canonicalIso(nextBilling);
 
     // If a termination event (e.g. subscription.cancelled) arrived before subscription.active
     // and created a tombstone with credit_code_id IS NULL, preserve its newer status and
@@ -1234,11 +1226,11 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           `UPDATE credit_codes
            SET subscription_id = ?1,
                subscription_status = (SELECT status FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4),
-               subscription_expires_at = CASE WHEN ?5 = 1 THEN subscription_expires_at ELSE ?2 END,
+               subscription_expires_at = ${periodEndSql('?2')},
                updated_at = ?3
            WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
              AND changes() > 0`
-        ).bind(subId, periodEnd, nowIso, mode, keepPeriodEnd),
+        ).bind(subId, periodEnd, nowIso, mode),
       ];
       if (order && order.status === 'pending') {
         tombStmts.push(
@@ -1295,11 +1287,11 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       env.DB.prepare(
         `UPDATE credit_codes
          SET subscription_id = ?1, subscription_status = 'active',
-             subscription_expires_at = CASE WHEN ?5 = 1 THEN subscription_expires_at ELSE ?2 END,
+             subscription_expires_at = ${periodEndSql('?2')},
              updated_at = ?3
          WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
            AND changes() > 0`
-      ).bind(subId, periodEnd, nowIso, mode, keepPeriodEnd),
+      ).bind(subId, periodEnd, nowIso, mode),
     ];
     if (order && order.status === 'pending') {
       subStmts.push(
