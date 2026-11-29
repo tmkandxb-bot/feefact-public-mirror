@@ -1,5 +1,5 @@
 /* PhotoAnim — Homepage Image-to-Prompt Generator client
-   Connects to photoanim-api Cloudflare Worker (/api/convert, /api/credits, /api/checkout).
+   Connects to photoanim-api Cloudflare Worker (/api/convert, /api/credits/status, /api/checkout).
    Images are kept in memory only and never persisted to disk. */
 (function () {
   'use strict';
@@ -153,7 +153,9 @@
     if (state.plan === 'pro') {
       els.planBadge.textContent = 'Pro';
       els.planBadge.className = 'pill pill-ok';
-      els.quotaText.textContent = 'Pro subscription active (1,000/month) · ' + state.creditsRemaining + ' conversions remaining · All 4 formats & batch 10 unlocked';
+      els.quotaText.textContent = typeof state.creditsRemaining === 'number'
+        ? 'Pro subscription active · ' + state.creditsRemaining + ' of 1,000 conversions remaining this billing period · All 4 formats & batch 10 unlocked'
+        : 'Pro subscription active · 1,000 conversions/month · All 4 formats & batch 10 unlocked';
     } else if (state.plan === 'credits' && state.creditsRemaining > 0) {
       els.planBadge.textContent = 'Credits';
       els.planBadge.className = 'pill pill-ok';
@@ -478,6 +480,14 @@
 
         if (!res.ok) {
           if (res.status === 402 || res.status === 429) {
+            if (res.data && typeof res.data.remaining === 'number') {
+              state.creditsRemaining = res.data.remaining;
+              updateQuotaUI();
+            }
+            if ((res.data && (res.data.code === 'PRO_MONTHLY_LIMIT_REACHED' || res.data.upgradeRequired === false)) || state.plan === 'pro') {
+              showToolMsg((res.data && res.data.error) || 'You have reached your Pro monthly limit of 1,000 conversions for this billing period. Your allowance resets on your renewal date.', 'warn');
+              return;
+            }
             showToolMsg((res.data && res.data.error) || 'Quota reached. Upgrade or restore a credit code to continue.', 'warn');
             highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.');
             return;
@@ -495,8 +505,12 @@
         state.batchResults = [];
         state.results = prompts;
         state.resultsPaid = wasPaid;
-        if (typeof res.data.creditsRemaining === 'number') {
+        if (typeof res.data.remaining === 'number') {
+          state.creditsRemaining = res.data.remaining;
+        } else if (typeof res.data.creditsRemaining === 'number') {
           state.creditsRemaining = res.data.creditsRemaining;
+        } else if (typeof res.data.creditsBalance === 'number') {
+          state.creditsRemaining = res.data.creditsBalance;
         } else {
           recordLocalConversion(1);
         }
@@ -529,12 +543,17 @@
       els.convertBtn.disabled = false;
       els.convertBtn.textContent = 'Generate Prompt';
       var succeeded = [];
+      var proLimitHit = null;
       outcomes.forEach(function (o) {
         if (o.res.ok) {
           var prompts = (o.res.data && o.res.data.prompts) || { general: (o.res.data && o.res.data.prompt) || '' };
           succeeded.push({ fileName: o.fileName, prompts: prompts });
-          if (typeof o.res.data.creditsRemaining === 'number') {
+          if (typeof o.res.data.remaining === 'number') {
+            state.creditsRemaining = o.res.data.remaining;
+          } else if (typeof o.res.data.creditsRemaining === 'number') {
             state.creditsRemaining = o.res.data.creditsRemaining;
+          } else if (typeof o.res.data.creditsBalance === 'number') {
+            state.creditsRemaining = o.res.data.creditsBalance;
           }
           saveHistoryItem({
             fileName: o.fileName,
@@ -542,11 +561,21 @@
             prompt: prompts[state.activeFormat] || prompts.general || '',
             at: new Date().toLocaleString()
           }, wasPaid);
+        } else if (o.res.data && (o.res.data.code === 'PRO_MONTHLY_LIMIT_REACHED' || o.res.data.upgradeRequired === false)) {
+          proLimitHit = o.res.data;
+          if (typeof o.res.data.remaining === 'number') {
+            state.creditsRemaining = o.res.data.remaining;
+          }
         }
       });
 
       if (!succeeded.length) {
-        showToolMsg('Batch conversion failed: could not reach /api/convert or credits were insufficient.', 'err');
+        if (proLimitHit) {
+          updateQuotaUI();
+          showToolMsg(proLimitHit.error || 'You have reached your Pro monthly limit of 1,000 conversions for this billing period. Your allowance resets on your renewal date.', 'warn');
+          return;
+        }
+        showToolMsg('Batch conversion failed: could not reach /api/convert or remaining allowance was insufficient.', 'err');
         return;
       }
       state.results = null;
@@ -566,7 +595,7 @@
     }
     if (!silent) els.restoreMsg.textContent = 'Checking credit code…';
 
-    fetch('/api/credits?code=' + encodeURIComponent(clean))
+    fetch('/api/credits/status?code=' + encodeURIComponent(clean))
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           return { ok: r.ok, data: j };
@@ -581,11 +610,24 @@
           return;
         }
         state.creditCode = clean;
-        state.plan = res.data.plan === 'pro' ? 'pro' : 'credits';
-        state.creditsRemaining = typeof res.data.creditsRemaining === 'number' ? res.data.creditsRemaining : 0;
+        var isPro = res.data.tier === 'pro_monthly' || res.data.plan === 'pro' || res.data.plan === 'pro_monthly';
+        state.plan = isPro ? 'pro' : 'credits';
+        if (isPro) {
+          state.creditsRemaining = typeof res.data.remaining === 'number' ? res.data.remaining : null;
+        } else {
+          state.creditsRemaining = typeof res.data.remaining === 'number'
+            ? res.data.remaining
+            : (typeof res.data.creditsBalance === 'number'
+              ? res.data.creditsBalance
+              : (typeof res.data.creditsRemaining === 'number' ? res.data.creditsRemaining : 0));
+        }
         try { localStorage.setItem(STORAGE_CODE, clean); } catch (e) {}
         if (!silent) {
-          els.restoreMsg.textContent = 'Credit code restored: ' + state.creditsRemaining + ' credits active.';
+          els.restoreMsg.textContent = isPro
+            ? (typeof state.creditsRemaining === 'number'
+              ? 'Pro subscription restored: ' + state.creditsRemaining + ' of 1,000 conversions remaining this billing period.'
+              : 'Pro subscription restored: 1,000 conversions/month active.')
+            : 'Credit code restored: ' + state.creditsRemaining + ' credits active.';
           els.restoreMsg.style.color = '#059669';
         }
         updateQuotaUI();
@@ -593,7 +635,7 @@
       })
       .catch(function () {
         if (!silent) {
-          els.restoreMsg.textContent = 'Could not reach /api/credits right now. Your code is saved locally and will sync when the API is available.';
+          els.restoreMsg.textContent = 'Could not reach /api/credits/status right now. Your code is saved locally and will sync when the API is available.';
           els.restoreMsg.style.color = '#b45309';
         }
       });
