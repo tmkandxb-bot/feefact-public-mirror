@@ -1164,6 +1164,9 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     }
     // Keep the stored period end when this event carries none or only restates the same period.
     const periodEnd = resolvePeriodEnd(cc.subscription_expires_at, nextBilling);
+    // When the stored value is kept, the write below leaves the column alone instead of writing
+    // back the value read here, so a renewal payment confirming a newer period in between is not undone.
+    const keepPeriodEnd = periodEnd === (cc.subscription_expires_at ?? null) ? 1 : 0;
 
     // If a termination event (e.g. subscription.cancelled) arrived before subscription.active
     // and created a tombstone with credit_code_id IS NULL, preserve its newer status and
@@ -1189,11 +1192,11 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           `UPDATE credit_codes
            SET subscription_id = ?1,
                subscription_status = (SELECT status FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4),
-               subscription_expires_at = ?2,
+               subscription_expires_at = CASE WHEN ?5 = 1 THEN subscription_expires_at ELSE ?2 END,
                updated_at = ?3
            WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
              AND changes() > 0`
-        ).bind(subId, periodEnd, nowIso, mode),
+        ).bind(subId, periodEnd, nowIso, mode, keepPeriodEnd),
       ];
       if (order && order.status === 'pending') {
         tombStmts.push(
@@ -1250,10 +1253,11 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       env.DB.prepare(
         `UPDATE credit_codes
          SET subscription_id = ?1, subscription_status = 'active',
-             subscription_expires_at = ?2, updated_at = ?3
+             subscription_expires_at = CASE WHEN ?5 = 1 THEN subscription_expires_at ELSE ?2 END,
+             updated_at = ?3
          WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
            AND changes() > 0`
-      ).bind(subId, periodEnd, nowIso, mode),
+      ).bind(subId, periodEnd, nowIso, mode, keepPeriodEnd),
     ];
     if (order && order.status === 'pending') {
       subStmts.push(
