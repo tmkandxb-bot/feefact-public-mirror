@@ -4049,3 +4049,33 @@ test('free pass: Apple alias domains are one mailbox; the cron purges verificati
   await Promise.all(pending);
   assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 0);
 });
+
+test('free pass: a code superseded while its claim is in flight cannot be consumed', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const email = 'race-claim@gmail.com';
+  const mailbox = fakeMailbox();
+  assert.equal((await sendCode(env, email, { ip: '203.0.113.97', now: () => t0, mailbox })).status, 200);
+  const oldCode = mailbox.last().code;
+
+  // A newer code is recorded after the claim has read the old one as newest, just before it consumes it.
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  let injected = false;
+  env.DB.prepare = sql => {
+    if (!injected && /UPDATE email_verifications SET consumed_at/.test(sql)) {
+      injected = true;
+      env.DB._db.prepare(
+        `INSERT INTO email_verifications (id, email, code_hash, ip_hash, attempts, created_at, expires_at)
+         VALUES ('pa_ver_newer', ?, 'x', 'x', 0, ?, ?)`
+      ).run(email, new Date(t0 + 61 * 1000).toISOString(), new Date(t0 + 661 * 1000).toISOString());
+    }
+    return realPrepare(sql);
+  };
+  const res = await claim(env, { email, code: oldCode }, { ip: '203.0.113.97', now: () => t0 + 61 * 1000 });
+  env.DB.prepare = realPrepare;
+  assert.equal(injected, true);
+  assert.equal(res.status, 410);
+  assert.equal((await res.json()).code, 'CODE_EXPIRED');
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 0);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications WHERE consumed_at IS NOT NULL').get().n, 0);
+});

@@ -794,9 +794,13 @@ export async function handleFreePass(request, env, deps = {}) {
         attemptsRemaining: Math.max(0, VERIFY.MAX_ATTEMPTS - (ver.attempts + 1)),
       });
     }
+    // Re-checked inside the write: a code sent while this request was running retires this one,
+    // so the older code cannot be consumed even if it was the newest when it was read above.
     const consumed = await env.DB.prepare(
-      'UPDATE email_verifications SET consumed_at = ?2 WHERE id = ?1 AND consumed_at IS NULL'
-    ).bind(ver.id, nowIso).run();
+      `UPDATE email_verifications SET consumed_at = ?2
+       WHERE id = ?1 AND consumed_at IS NULL AND expires_at > ?2
+         AND id = (SELECT id FROM email_verifications WHERE email = ?3 ORDER BY created_at DESC, rowid DESC LIMIT 1)`
+    ).bind(ver.id, nowIso, email).run();
     if (!consumed.meta || consumed.meta.changes === 0) {
       return fail(request, env, 410, 'CODE_EXPIRED', 'This code has expired or was already used. Request a new one.');
     }
