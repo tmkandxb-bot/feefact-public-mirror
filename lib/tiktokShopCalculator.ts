@@ -11,8 +11,8 @@ export type RatePreset = {
   over?: number;
   overRate?: number;
   label: string;
-  /** Official source, or null when the rate is 未核实 (not on an official page). */
-  source: string | null;
+  /** Official source. */
+  source: string;
 };
 
 const US_TABLE = tiktokShopUsReferral.source;
@@ -33,7 +33,6 @@ export const ratePresets: Record<Region, RatePreset[]> = {
       label: "6% — Collectibles (3% on the portion over $10,000)",
       source: US_TABLE,
     },
-    { v: 8, label: "8% — reported from Aug 2026", source: null },
     { v: 5, label: `5% — ${tiktokShopUsReferral.reducedJewelry.slice(0, -1).join(", ")}, ${tiktokShopUsReferral.reducedJewelry.at(-1)} jewelry`, source: US_TABLE },
     {
       v: tiktokShopUsReferral.preOwned.rate * 100,

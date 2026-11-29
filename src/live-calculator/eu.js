@@ -1,5 +1,5 @@
 const RATES = {
-  US: [ {v:6,label:'6% — official published table (for Collectibles, pick the Collectibles preset)'}, {v:6,k:'6co',over:10000,overRate:3,label:'6% — Collectibles (3% on the portion over $10,000)'}, {v:8,label:'8% — reported from Aug 2026'}, {v:5,label:'5% — Diamond, Gold, Jade, Platinum/Carat Gold, Ruby/Sapphire/Emerald jewelry'}, {v:5,k:'5po',over:10000,overRate:3,label:'5% — pre-owned (3% on the portion over $10,000)'} ],
+  US: [ {v:6,label:'6% — official published table (for Collectibles, pick the Collectibles preset)'}, {v:6,k:'6co',over:10000,overRate:3,label:'6% — Collectibles (3% on the portion over $10,000)'}, {v:5,label:'5% — Diamond, Gold, Jade, Platinum/Carat Gold, Ruby/Sapphire/Emerald jewelry'}, {v:5,k:'5po',over:10000,overRate:3,label:'5% — pre-owned (3% on the portion over $10,000)'} ],
   UK: [ {v:9,label:'9% — UK standard'}, {v:5,label:'5% — listed Electronics / Beauty & Personal Care device categories'} ],
   EU: [ {v:9,label:'9% — EU standard'}, {v:7,label:'7% — listed Electronics categories'}, {v:4,label:'4% — new seller promo (60 days: FR, DE, ES, IT, IE)'}, {v:2,label:'2% — new seller promo (90 days: PL, NL, BE, CZ, AT, GR, PT, HU)'} ]
 };
@@ -35,8 +35,8 @@ function calc(){
   $('margin').textContent='Margin '+(v.price>0?(r.net/v.price*100).toFixed(1):'0')+'%';
   const mo=r.net*v.orders, mp=$('monthly'); mp.textContent=fmt(mo); mp.className='big '+(mo>=0?'pos':'neg');
   $('monthlyNote').textContent='At '+v.orders+' orders/month · referral fees alone: '+fmt(r.referralExp*v.orders)+'/mo';
-  // Scenario comparison: US compares 6 vs 8; other regions compare current vs +2 points
-  let altRate = (region==='US') ? (v.rate===8?6:8) : v.rate+2;
+  // Scenario comparison: current rate vs +2 points
+  const altRate = v.rate+2;
   const alt=netFor(v.price,altRate,v.cogs,v.ship,v.aff,v.ads,v.ret,v.fbt,v.bs,v.over,v.overRate);
   const dSale=alt.net-r.net, dMo=dSale*v.orders, dYr=dMo*12;
   const rn=$('retNote');
