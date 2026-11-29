@@ -501,12 +501,16 @@
 
         if (!res.ok) {
           if (res.status === 402 || res.status === 429) {
-            if (res.data && typeof res.data.remaining === 'number') {
+            if (wasPaid && res.data && typeof res.data.remaining === 'number') {
               state.creditsRemaining = res.data.remaining;
               updateQuotaUI();
             }
             if ((res.data && (res.data.code === 'PRO_MONTHLY_LIMIT_REACHED' || res.data.upgradeRequired === false)) || state.plan === 'pro') {
-              showToolMsg((res.data && res.data.error) || 'You have reached your Pro monthly limit of 1,000 conversions for this billing period. Your allowance resets on your renewal date.', 'warn');
+              var singleProMsg = (res.data && res.data.error) || 'You have reached your Pro monthly limit of 1,000 conversions for this billing period.';
+              if (singleProMsg.toLowerCase().indexOf('reset') === -1 && singleProMsg.toLowerCase().indexOf('renew') === -1) {
+                singleProMsg += ' Your allowance resets on your renewal date.';
+              }
+              showToolMsg(singleProMsg, 'warn');
               return;
             }
             showToolMsg((res.data && res.data.error) || 'Quota reached. Upgrade or restore a credit code to continue.', 'warn');
@@ -521,14 +525,24 @@
         state.batchResults = [];
         state.results = prompts;
         state.resultsPaid = wasPaid;
-        if (typeof res.data.remaining === 'number') {
-          state.creditsRemaining = res.data.remaining;
-        } else if (typeof res.data.creditsRemaining === 'number') {
-          state.creditsRemaining = res.data.creditsRemaining;
-        } else if (typeof res.data.creditsBalance === 'number') {
-          state.creditsRemaining = res.data.creditsBalance;
+        if (wasPaid) {
+          if (typeof res.data.remaining === 'number') {
+            state.creditsRemaining = res.data.remaining;
+          } else if (typeof res.data.creditsRemaining === 'number') {
+            state.creditsRemaining = res.data.creditsRemaining;
+          } else if (typeof res.data.creditsBalance === 'number') {
+            state.creditsRemaining = res.data.creditsBalance;
+          } else {
+            recordLocalConversion(1);
+          }
         } else {
           recordLocalConversion(1);
+          if (res.data && res.data.tier === 'free' && typeof res.data.remaining === 'number') {
+            state.freeUsedToday = Math.min(FREE_DAILY_LIMIT, Math.max(0, FREE_DAILY_LIMIT - res.data.remaining));
+            try {
+              localStorage.setItem(STORAGE_FREE, JSON.stringify({ date: state.freeUsageDate, count: state.freeUsedToday }));
+            } catch (e) {}
+          }
         }
         saveHistoryItem({
           fileName: targetFileName,
