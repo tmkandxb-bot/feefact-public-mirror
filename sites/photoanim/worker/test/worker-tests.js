@@ -3042,6 +3042,28 @@ test('Pro billing period: no calendar-month fallback, same period end never rese
   }
   assert.equal((await env.DB.prepare("SELECT subscription_expires_at AS e FROM credit_codes WHERE email = 'period-e@example.com'").first()).e, expBefore);
   assert.equal((await quota(codeE, tEnd1 + 400000)).remaining, 990);
+
+  // G. A subscription.renewed without a date is being processed while the renewal payment
+  //    confirms the next period: the event must not write back the old period end it read.
+  await hook(subEvent('sub_period_g', 'period-g@example.com', 'subscription.active', t0, end1), t0);
+  const codeG = await codeOf('period-g@example.com');
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  let interleaved = false;
+  env.DB.prepare = (sql) => {
+    if (!interleaved && /^\s*INSERT INTO subscriptions/.test(sql)) {
+      interleaved = true;
+      realPrepare("UPDATE credit_codes SET subscription_expires_at = ?1 WHERE email = 'period-g@example.com'").bind(end2).run();
+    }
+    return realPrepare(sql);
+  };
+  try {
+    await hook(subEvent('sub_period_g', 'period-g@example.com', 'subscription.renewed', tEnd1, null), tEnd1);
+  } finally {
+    env.DB.prepare = realPrepare;
+  }
+  assert.equal(interleaved, true);
+  assert.equal((await env.DB.prepare("SELECT subscription_expires_at AS e FROM credit_codes WHERE email = 'period-g@example.com'").first()).e, end2);
+  assert.equal((await quota(codeG, tEnd1 + 1000)).remaining, 1000);
 });
 
 test('Pro reservation is tied to the subscription and its period: a refund or a period change landing before the count is taken is not spent against', async () => {
