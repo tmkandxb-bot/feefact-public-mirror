@@ -54,13 +54,13 @@ export default function FeeChangesPage() {
     <section className={card} aria-labelledby="log-heading">
       <h2 id="log-heading" className="text-2xl font-bold">Change log: what changed and when</h2>
       <p className={body}>Newest first. Each Official entry links to the TikTok Shop page it was read on.</p>
-      <div className="mt-6 overflow-x-auto"><table className="w-full text-left text-sm">
+      <div className="mt-6 overflow-x-auto"><table className="block w-full text-left text-sm sm:table">
         <caption className="sr-only">Dated TikTok Shop fee changes with market, status and source</caption>
-        <thead><tr className="border-b text-slate-500"><th scope="col" className={cell}>Date</th><th scope="col" className={cell}>Market</th><th scope="col" className={cell}>Change</th><th scope="col" className="py-2 text-right">Status</th></tr></thead>
-        <tbody>{changes.map(entry => <tr key={entry.date + entry.change} className="border-b align-top last:border-0">
-          <td className={`${cell} whitespace-nowrap`}>{entry.date}</td>
+        <thead className="sr-only sm:not-sr-only sm:table-header-group"><tr className="border-b text-slate-500"><th scope="col" className={cell}>Date</th><th scope="col" className={cell}>Market</th><th scope="col" className={cell}>Change</th><th scope="col" className="py-2 text-right">Status</th></tr></thead>
+        <tbody className="block sm:table-row-group">{changes.map(entry => <tr key={entry.date + entry.change} className="grid grid-cols-[auto_auto_1fr] border-b align-top last:border-0 sm:table-row">
+          <td className={`${cell} whitespace-nowrap font-medium sm:font-normal`}>{entry.date}</td>
           <td className={cell}>{entry.market}</td>
-          <td className={cell}>{entry.change}{entry.source && <> <Source id={entry.source}>Source</Source>.</>}</td>
+          <td className={`${cell} order-last col-span-3 pt-0 sm:pt-2`}>{entry.change}{entry.source && <> <Source id={entry.source}>Source</Source>.</>}</td>
           <td className="py-2 text-right">{entry.status}</td>
         </tr>)}</tbody>
       </table></div>
