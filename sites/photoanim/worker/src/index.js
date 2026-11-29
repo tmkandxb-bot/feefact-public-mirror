@@ -1040,7 +1040,7 @@ export async function handleOrderStatus(request, env) {
   if (!order || order.token_hash !== await sha256Hex(token)) {
     return json({ paid: false }, 404, request, env);
   }
-  if (order.status !== 'paid' || !order.credit_code_id) {
+  if ((order.status !== 'paid' && order.status !== 'partially_refunded') || !order.credit_code_id) {
     return json({ paid: false, status: order.status, plan: order.plan }, 200, request, env);
   }
   const cc = await env.DB.prepare(
@@ -1049,7 +1049,7 @@ export async function handleOrderStatus(request, env) {
 
   return json({
     paid: true,
-    status: 'paid',
+    status: order.status,
     plan: order.plan,
     creditCode: cc ? cc.code : null,
     creditsBalance: cc ? cc.credits_balance : 0,
@@ -1109,22 +1109,22 @@ export async function handleCreditsRecover(request, env) {
   if (orderId) {
     order = await env.DB.prepare(
       `SELECT * FROM orders
-       WHERE id = ?1 AND mode = ?2 AND status = 'paid' AND (email = ?3 OR buyer_email = ?3)`
+       WHERE id = ?1 AND mode = ?2 AND status IN ('paid', 'partially_refunded') AND (email = ?3 OR buyer_email = ?3)`
     ).bind(orderId, mode, email).first();
   } else if (paymentId) {
     order = await env.DB.prepare(
       `SELECT * FROM orders
-       WHERE dodo_payment_id = ?1 AND mode = ?2 AND status = 'paid' AND (email = ?3 OR buyer_email = ?3)`
+       WHERE dodo_payment_id = ?1 AND mode = ?2 AND status IN ('paid', 'partially_refunded') AND (email = ?3 OR buyer_email = ?3)`
     ).bind(paymentId, mode, email).first();
   } else if (sessionId) {
     order = await env.DB.prepare(
       `SELECT * FROM orders
-       WHERE dodo_session_id = ?1 AND mode = ?2 AND status = 'paid' AND (email = ?3 OR buyer_email = ?3)`
+       WHERE dodo_session_id = ?1 AND mode = ?2 AND status IN ('paid', 'partially_refunded') AND (email = ?3 OR buyer_email = ?3)`
     ).bind(sessionId, mode, email).first();
   } else if (token && TOKEN_RE.test(token)) {
     order = await env.DB.prepare(
       `SELECT * FROM orders
-       WHERE token_hash = ?1 AND mode = ?2 AND status = 'paid' AND (email = ?3 OR buyer_email = ?3)
+       WHERE token_hash = ?1 AND mode = ?2 AND status IN ('paid', 'partially_refunded') AND (email = ?3 OR buyer_email = ?3)
        ORDER BY paid_at DESC LIMIT 1`
     ).bind(await sha256Hex(token), mode, email).first();
   }

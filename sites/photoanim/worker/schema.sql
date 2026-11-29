@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS orders (
   amount_cents INTEGER NOT NULL,       -- expected pre-tax price in cents (499 or 999)
   currency TEXT NOT NULL,              -- 'USD'
   mode TEXT NOT NULL,                  -- 'test' or 'live'
-  status TEXT NOT NULL,                -- 'pending' | 'paid' | 'refunded'
+  status TEXT NOT NULL,                -- 'pending' | 'paid' | 'partially_refunded' | 'refunded'
   dodo_session_id TEXT,
   dodo_payment_id TEXT,
   dodo_subscription_id TEXT,
