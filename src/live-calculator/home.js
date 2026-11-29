@@ -1,5 +1,5 @@
 const RATES = {
-  US: [ {v:6,label:'6% — official published table'}, {v:8,label:'8% — reported from Aug 2026'}, {v:5,label:'5% — Diamond, Gold, Jade, Platinum/Carat Gold, Ruby/Sapphire/Emerald jewelry'}, {v:5,k:'5po',over:10000,overRate:3,label:'5% — pre-owned (3% on the portion over $10,000)'} ],
+  US: [ {v:6,label:'6% — official published table'}, {v:6,k:'6co',over:10000,overRate:3,label:'6% — Collectibles (3% on the portion over $10,000)'}, {v:8,label:'8% — reported from Aug 2026'}, {v:5,label:'5% — Diamond, Gold, Jade, Platinum/Carat Gold, Ruby/Sapphire/Emerald jewelry'}, {v:5,k:'5po',over:10000,overRate:3,label:'5% — pre-owned (3% on the portion over $10,000)'} ],
   UK: [ {v:9,label:'9% — UK standard'}, {v:5,label:'5% — listed Electronics / Beauty & Personal Care device categories'} ],
   EU: [ {v:9,label:'9% — EU standard'}, {v:7,label:'7% — listed Electronics categories'}, {v:4,label:'4% — new seller promo (60 days: FR, DE, ES, IT, IE)'}, {v:2,label:'2% — new seller promo (90 days: PL, NL, BE, CZ, AT, GR, PT, HU)'} ]
 };
