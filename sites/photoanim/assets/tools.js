@@ -8,6 +8,7 @@
 
   var STORAGE_CODE = 'photoanim.creditCode';
   var STORAGE_ORDERS = 'photoanim.orders';
+  var STORAGE_PENDING_OPT = 'photoanim.pendingOptimize';
 
   function qs(id) { return document.getElementById(id); }
 
@@ -84,8 +85,18 @@
 
       out.textContent = prompt;
       countEl.textContent = prompt.length + ' characters';
-      optLink.href = '/ai-prompt-optimizer/?prompt=' + encodeURIComponent(prompt) + '&format=' + encodeURIComponent(activeFmt);
+      optLink.href = '/ai-prompt-optimizer/';
     }
+
+    optLink.addEventListener('click', function () {
+      try {
+        sessionStorage.setItem(STORAGE_PENDING_OPT, JSON.stringify({
+          prompt: out.textContent || '',
+          format: activeFmt,
+          ar: bAr.value
+        }));
+      } catch (e) {}
+    });
 
     document.querySelectorAll('[data-bformat]').forEach(function (tab) {
       tab.addEventListener('click', function () {
@@ -143,7 +154,7 @@
     var copyBtn = qs('opt-copy-btn');
     var notesEl = qs('opt-notes');
 
-    var FILLER_RE = /^(please\s+)?(can you\s+)?(create|generate|make|draw|render|give me|show me)\s+(an?\s+)?(image|picture|photo|photograph|illustration|art)\s+(of\s+)?/i;
+    var FILLER_RE = /^(please\s+)?(can you\s+)?(create|generate|make|draw|render|give me|show me)\s+(an?\s+|the\s+)?(image|picture|photo|photograph|illustration|art)\s+(of\s+)?/i;
     var BLOAT_TERMS = [
       /\b(ultra|hyper)\s*-?\s*realistic\b/gi,
       /\bphotorealistic\b/gi,
@@ -169,11 +180,31 @@
 
       var changes = [];
       var cleaned = raw.replace(/\s+/g, ' ');
-      if (FILLER_RE.test(cleaned)) {
-        cleaned = cleaned.replace(FILLER_RE, '');
-        changes.push('stripped conversational prefix');
+      var avoid = '';
+
+      // Extract & strip existing model flags / trailing aspect ratio or avoid clauses
+      var noMatch = cleaned.match(/\s*--no\s+(.+?)(?=\s+--[a-z]+\b|$)/i);
+      if (noMatch) {
+        avoid = noMatch[1].trim().replace(/[.]+$/, '');
+        cleaned = cleaned.replace(noMatch[0], '');
+        changes.push('normalized --no clause');
+      }
+      var avoidMatch = cleaned.match(/\s*(?:Avoid:\s*|Keep the frame completely free of\s+)([^.]+)\.?/i);
+      if (avoidMatch) {
+        if (!avoid) avoid = avoidMatch[1].trim();
+        cleaned = cleaned.replace(avoidMatch[0], '');
+      }
+      if (/\s--(?:ar|stylize|s|v|q)\s+\S+/i.test(cleaned)) {
+        cleaned = cleaned.replace(/\s*--(?:ar|stylize|s|v|q)\s+\S+/gi, '');
+        changes.push('deduplicated model parameters');
+      }
+      if (/\(\s*\d+:\d+\s*(?:aspect ratio|composition)?\s*\)|,?\s*aspect ratio\s+\d+:\d+/i.test(cleaned)) {
+        cleaned = cleaned.replace(/\s*\(\s*\d+:\d+\s*(?:aspect ratio|composition)?\s*\)/gi, '');
+        cleaned = cleaned.replace(/,?\s*aspect ratio\s+\d+:\d+/gi, '');
+        changes.push('normalized aspect ratio');
       }
 
+      // Strip quality buzzwords first so conversational prefixes collapse cleanly
       var bloatRemoved = 0;
       BLOAT_TERMS.forEach(function (re) {
         if (re.test(cleaned)) {
@@ -182,6 +213,12 @@
         }
       });
       if (bloatRemoved > 0) changes.push('removed ' + bloatRemoved + ' redundant quality buzzword(s)');
+
+      cleaned = cleaned.replace(/\s{2,}/g, ' ').trim();
+      if (FILLER_RE.test(cleaned)) {
+        cleaned = cleaned.replace(FILLER_RE, '');
+        changes.push('stripped conversational prefix');
+      }
 
       // Clean leftover duplicate commas / whitespace
       cleaned = cleaned
@@ -209,15 +246,19 @@
         var mjParts = [cleaned].concat(extraCues);
         var stylize = detail === 'concise' ? '100' : (detail === 'detailed' ? '250' : '150');
         result = mjParts.join(', ') + ' --ar ' + ar + ' --stylize ' + stylize;
+        if (avoid) result += ' --no ' + avoid;
       } else if (fmt === 'flux') {
         var fluxTail = extraCues.length ? ', featuring ' + extraCues.join(', ') : '';
         result = 'A natural, well-composed photograph of ' + cleaned + fluxTail + ', framed cleanly in ' + ar + ' aspect ratio.';
+        if (avoid) result += ' Keep the frame completely free of ' + avoid + '.';
       } else if (fmt === 'nano_banana') {
         result = 'Create a clear, cohesive image of ' + cleaned + '. Framing: balanced ' + ar + ' composition.' +
           (light ? ' Lighting: ' + light + '.' : '') +
           (detail === 'detailed' ? ' Texture & detail: realistic physical materials with natural depth of field.' : '');
+        if (avoid) result += ' Avoid: ' + avoid + '.';
       } else {
         result = [cleaned].concat(extraCues).join(', ') + ' (' + ar + ' aspect ratio).';
+        if (avoid) result += ' Avoid: ' + avoid + '.';
       }
 
       outEl.textContent = result;
@@ -229,16 +270,23 @@
         'formatted for <strong>' + fmt.replace('_', ' ') + '</strong> (' + detail + ').';
     }
 
-    // Read query params from homepage or builder handoff
+    // Read handoff payload from sessionStorage (keeps private prompts out of URLs)
     try {
-      var params = new URLSearchParams(window.location.search);
-      var qPrompt = params.get('prompt');
-      var qFmt = params.get('format');
-      if (qPrompt) inputEl.value = qPrompt;
-      if (qFmt && ['general', 'midjourney', 'flux', 'nano_banana'].indexOf(qFmt) !== -1) {
-        formatEl.value = qFmt;
+      var rawPending = sessionStorage.getItem(STORAGE_PENDING_OPT);
+      if (rawPending) {
+        sessionStorage.removeItem(STORAGE_PENDING_OPT);
+        var pending = JSON.parse(rawPending);
+        if (pending && pending.prompt) inputEl.value = pending.prompt;
+        if (pending && pending.format && ['general', 'midjourney', 'flux', 'nano_banana'].indexOf(pending.format) !== -1) {
+          formatEl.value = pending.format;
+        }
+        if (pending && pending.ar) {
+          for (var i = 0; i < arEl.options.length; i++) {
+            if (arEl.options[i].value === pending.ar) { arEl.value = pending.ar; break; }
+          }
+        }
+        if (pending && pending.prompt) runOptimize();
       }
-      if (qPrompt) runOptimize();
     } catch (e) {}
 
     runBtn.addEventListener('click', runOptimize);
