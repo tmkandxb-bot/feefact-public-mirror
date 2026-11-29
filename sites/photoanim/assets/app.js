@@ -1,0 +1,821 @@
+/* PhotoAnim — Homepage Image-to-Prompt Generator client
+   Connects to photoanim-api Cloudflare Worker (/api/convert, /api/credits, /api/checkout).
+   Images are kept in memory only and never persisted to disk. */
+(function () {
+  'use strict';
+
+  var STORAGE_CODE = 'photoanim.creditCode';
+  var STORAGE_GUEST = 'photoanim.guestUsed';
+  var STORAGE_FREE = 'photoanim.freeUsage';
+  var STORAGE_HISTORY = 'photoanim.history';
+  var STORAGE_ORDERS = 'photoanim.orders';
+  var STORAGE_PENDING_OPT = 'photoanim.pendingOptimize';
+
+  var MAX_FILE_BYTES = 2 * 1024 * 1024;
+  var MAX_BATCH = 10;
+  var FREE_DAILY_LIMIT = 5;
+  var ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  var PAID_FORMATS = ['midjourney', 'flux', 'nano_banana'];
+
+  var state = {
+    mode: 'single',
+    files: [],
+    previewUrls: [],
+    activeFormat: 'general',
+    results: null,       // { general, midjourney, flux, nano_banana } or batch array
+    resultsPaid: false,
+    batchResults: [],
+    currentOptimizePrompt: '',
+    creditCode: '',
+    plan: 'guest',       // 'guest' | 'free' | 'credits' | 'pro'
+    creditsRemaining: 0,
+    freeUsedToday: 0,
+    freeUsageDate: '',
+    selectedCheckoutPlan: null
+  };
+
+  var els = {};
+
+  function qs(id) { return document.getElementById(id); }
+
+  function todayKey() {
+    var d = new Date();
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+
+  function isPaid() {
+    return (state.plan === 'credits' && state.creditsRemaining > 0) || state.plan === 'pro';
+  }
+
+  function syncDailyReset() {
+    var today = todayKey();
+    if (state.freeUsageDate !== today) {
+      state.freeUsageDate = today;
+      state.freeUsedToday = 0;
+    }
+  }
+
+  function loadLocalUsage() {
+    try {
+      var code = localStorage.getItem(STORAGE_CODE);
+      if (code) state.creditCode = code.trim();
+    } catch (e) {}
+
+    var today = todayKey();
+    state.freeUsageDate = today;
+    try {
+      var raw = JSON.parse(localStorage.getItem(STORAGE_FREE) || '{}');
+      if (raw && raw.date === today && typeof raw.count === 'number') {
+        state.freeUsedToday = raw.count;
+      } else {
+        state.freeUsedToday = 0;
+      }
+    } catch (e) { state.freeUsedToday = 0; }
+
+    var guestUsed = false;
+    try { guestUsed = localStorage.getItem(STORAGE_GUEST) === '1'; } catch (e) {}
+
+    if (state.creditCode) {
+      state.plan = 'credits';
+    } else if (guestUsed) {
+      state.plan = 'free';
+    } else {
+      state.plan = 'guest';
+    }
+  }
+
+  function recordLocalConversion(count) {
+    if (isPaid()) {
+      if (state.creditsRemaining > 0) state.creditsRemaining = Math.max(0, state.creditsRemaining - count);
+      return;
+    }
+    syncDailyReset();
+    if (state.plan === 'guest') {
+      try { localStorage.setItem(STORAGE_GUEST, '1'); } catch (e) {}
+      state.plan = 'free';
+      return;
+    }
+    state.freeUsedToday += count;
+    try {
+      localStorage.setItem(STORAGE_FREE, JSON.stringify({ date: state.freeUsageDate, count: state.freeUsedToday }));
+    } catch (e) {}
+  }
+
+  function hashCreditCode(code) {
+    var h1 = 0x811c9dc5;
+    var h2 = 0x9e3779b9;
+    for (var i = 0; i < code.length; i++) {
+      var c = code.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= c;
+      h2 = Math.imul(h2, 0x85ebca6b);
+    }
+    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function historyKey() {
+    return state.creditCode ? (STORAGE_HISTORY + '.' + hashCreditCode(state.creditCode)) : '';
+  }
+
+  function loadHistory() {
+    var key = historyKey();
+    if (!key) return [];
+    try {
+      var list = JSON.parse(localStorage.getItem(key) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (e) { return []; }
+  }
+
+  function saveHistoryItem(entry, allowSave) {
+    var key = historyKey();
+    if (!key || (!isPaid() && !allowSave)) return;
+    var list = loadHistory();
+    list.unshift(entry);
+    try { localStorage.setItem(key, JSON.stringify(list.slice(0, 30))); } catch (e) {}
+    renderHistory();
+  }
+
+  function showToolMsg(text, kind) {
+    if (!text) {
+      els.toolMsg.hidden = true;
+      els.toolMsg.textContent = '';
+      return;
+    }
+    els.toolMsg.hidden = false;
+    els.toolMsg.className = 'msg' + (kind ? ' msg-' + kind : '');
+    els.toolMsg.textContent = text;
+  }
+
+  function updateQuotaUI() {
+    syncDailyReset();
+    var paid = isPaid();
+    if (state.plan === 'pro') {
+      els.planBadge.textContent = 'Pro';
+      els.planBadge.className = 'pill pill-ok';
+      els.quotaText.textContent = 'Pro subscription active · ' + state.creditsRemaining + ' credits remaining · All 4 formats & batch 10 unlocked';
+    } else if (state.plan === 'credits' && state.creditsRemaining > 0) {
+      els.planBadge.textContent = 'Credits';
+      els.planBadge.className = 'pill pill-ok';
+      els.quotaText.textContent = state.creditsRemaining + ' credits remaining · All 4 formats, batch 10 & history unlocked';
+    } else if (state.plan === 'free') {
+      var left = Math.max(0, FREE_DAILY_LIMIT - state.freeUsedToday);
+      els.planBadge.textContent = 'Free';
+      els.planBadge.className = 'pill pill-accent';
+      els.quotaText.textContent = left + ' of ' + FREE_DAILY_LIMIT + ' free conversions left today (General format)';
+    } else {
+      els.planBadge.textContent = 'Guest';
+      els.planBadge.className = 'pill pill-accent';
+      els.quotaText.textContent = '1 free guest try · Free tier: 5/day (General format)';
+    }
+
+    els.clearCodeBtn.hidden = !state.creditCode;
+    els.modeBatch.textContent = paid ? 'Batch (up to 10)' : 'Batch (up to 10) 🔒';
+    document.querySelectorAll('[data-lock-tag]').forEach(function (el) {
+      el.hidden = paid;
+    });
+
+    if (paid) {
+      els.historyBadge.textContent = 'Active';
+      els.historyBadge.className = 'pill pill-ok';
+      els.historyLocked.hidden = true;
+      els.historyList.hidden = false;
+      renderHistory();
+    } else {
+      els.historyBadge.textContent = 'Paid feature';
+      els.historyBadge.className = 'pill';
+      els.historyLocked.hidden = false;
+      els.historyList.hidden = true;
+      els.clearHistoryBtn.hidden = true;
+    }
+  }
+
+  function renderHistory() {
+    var list = loadHistory();
+    els.clearHistoryBtn.hidden = !list.length;
+    if (!list.length) {
+      els.historyList.innerHTML = '<p class="small" style="margin:0">No saved prompts yet. Generate a prompt to add it here.</p>';
+      return;
+    }
+    els.historyList.innerHTML = '';
+    list.forEach(function (item) {
+      var card = document.createElement('div');
+      card.className = 'history-item';
+
+      var meta = document.createElement('div');
+      meta.className = 'history-meta';
+      var left = document.createElement('span');
+      left.textContent = (item.fileName || 'Image') + ' · ' + (item.format || 'general').toUpperCase();
+      var right = document.createElement('span');
+      right.textContent = item.at || '';
+      meta.appendChild(left);
+      meta.appendChild(right);
+
+      var text = document.createElement('p');
+      text.className = 'history-prompt';
+      text.textContent = item.prompt || '';
+
+      var actions = document.createElement('div');
+      actions.style.display = 'flex';
+      actions.style.gap = '8px';
+      var copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn btn-secondary btn-sm';
+      copyBtn.textContent = 'Copy';
+      copyBtn.addEventListener('click', function () {
+        copyText(item.prompt || '', copyBtn);
+      });
+      actions.appendChild(copyBtn);
+
+      card.appendChild(meta);
+      card.appendChild(text);
+      card.appendChild(actions);
+      els.historyList.appendChild(card);
+    });
+  }
+
+  function copyText(text, btn) {
+    if (!text) return;
+    var done = function () {
+      if (!btn) return;
+      var old = btn.textContent;
+      btn.textContent = 'Copied';
+      setTimeout(function () { btn.textContent = old; }, 1600);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(done);
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      done();
+    }
+  }
+
+  function highlightPaywall(heading, copy) {
+    if (heading) els.paywallHeading.textContent = heading;
+    if (copy) els.paywallCopy.textContent = copy;
+    els.upgradePanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function setMode(mode) {
+    if (mode === 'batch' && !isPaid()) {
+      highlightPaywall(
+        'Batch upload (up to 10 images) requires Credits or Pro',
+        'Process up to 10 photos in one pass with all 4 prompt formats. Choose $4.99 for 200 one-time credits or $9.99/month Pro.'
+      );
+      showToolMsg('Batch upload (up to 10 images) is a paid feature. Unlock with $4.99 / 200 credits or $9.99/mo Pro, or restore your credit code above.', 'warn');
+      return;
+    }
+    state.mode = mode;
+    els.modeSingle.classList.toggle('active', mode === 'single');
+    els.modeBatch.classList.toggle('active', mode === 'batch');
+    els.fileInput.multiple = mode === 'batch';
+    els.dropzoneTitle.textContent = mode === 'batch'
+      ? 'Drop up to 10 images, or click to select a batch'
+      : 'Drop an image, click to browse, or paste (Ctrl+V)';
+    if (mode === 'single' && state.files.length > 1) {
+      state.files = state.files.slice(0, 1);
+      renderPreviews();
+    }
+  }
+
+  function addFiles(fileList) {
+    var incoming = Array.prototype.slice.call(fileList || []);
+    if (!incoming.length) return;
+    showToolMsg('', '');
+
+    if (incoming.length > 1 && state.mode === 'single') {
+      if (!isPaid()) {
+        incoming = incoming.slice(0, 1);
+        showToolMsg('Single-image mode is active on the free tier. Using the first image — upgrade for batch upload up to 10 images.', 'warn');
+      } else {
+        setMode('batch');
+      }
+    }
+
+    var valid = [];
+    var rejected = 0;
+    incoming.forEach(function (f) {
+      if (ALLOWED_TYPES.indexOf(f.type) === -1 || f.size > MAX_FILE_BYTES) {
+        rejected++;
+      } else {
+        valid.push(f);
+      }
+    });
+
+    if (rejected > 0) {
+      showToolMsg('Skipped ' + rejected + ' unsupported file(s). Please upload JPG, PNG, or WebP images under 2 MB.', 'err');
+    }
+    if (!valid.length) return;
+
+    if (state.mode === 'batch') {
+      state.files = state.files.concat(valid).slice(0, MAX_BATCH);
+    } else {
+      state.files = [valid[0]];
+    }
+    renderPreviews();
+  }
+
+  function revokePreviewUrls() {
+    state.previewUrls.forEach(function (u) {
+      try { URL.revokeObjectURL(u); } catch (e) {}
+    });
+    state.previewUrls = [];
+  }
+
+  function renderPreviews() {
+    revokePreviewUrls();
+    els.previewContainer.innerHTML = '';
+    els.convertBtn.disabled = state.files.length === 0;
+    els.clearFilesBtn.hidden = state.files.length === 0;
+
+    if (!state.files.length) return;
+
+    if (state.mode === 'single') {
+      var wrap = document.createElement('div');
+      wrap.className = 'preview-single';
+      var img = document.createElement('img');
+      img.alt = 'Uploaded preview: ' + state.files[0].name;
+      var singleUrl = URL.createObjectURL(state.files[0]);
+      state.previewUrls.push(singleUrl);
+      img.src = singleUrl;
+      wrap.appendChild(img);
+      els.previewContainer.appendChild(wrap);
+      return;
+    }
+
+    var grid = document.createElement('div');
+    grid.className = 'preview-list';
+    state.files.forEach(function (file, idx) {
+      var item = document.createElement('div');
+      item.className = 'preview-item';
+      var img = document.createElement('img');
+      img.alt = file.name;
+      var itemUrl = URL.createObjectURL(file);
+      state.previewUrls.push(itemUrl);
+      img.src = itemUrl;
+      var rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'preview-remove';
+      rm.setAttribute('aria-label', 'Remove ' + file.name);
+      rm.textContent = '×';
+      rm.addEventListener('click', function () {
+        state.files.splice(idx, 1);
+        renderPreviews();
+      });
+      item.appendChild(img);
+      item.appendChild(rm);
+      grid.appendChild(item);
+    });
+    els.previewContainer.appendChild(grid);
+  }
+
+  function renderOutput() {
+    var fmt = state.activeFormat;
+    var locked = PAID_FORMATS.indexOf(fmt) !== -1 && !isPaid() && !state.resultsPaid;
+    els.optimizeLink.href = '/ai-prompt-optimizer/';
+
+    if (locked) {
+      els.outputBox.innerHTML = '<span class="output-placeholder">The <strong>' + formatLabel(fmt) + '</strong> prompt format is available on the $4.99 / 200 Credits pack and $9.99/month Pro plan. Unlock all 4 formats below or restore your credit code above.</span>';
+      els.charCount.textContent = 'Locked format';
+      els.copyBtn.disabled = true;
+      state.currentOptimizePrompt = '';
+      return;
+    }
+
+    if (state.batchResults && state.batchResults.length) {
+      var combined = state.batchResults.map(function (entry, i) {
+        var p = (entry.prompts && entry.prompts[fmt]) || entry.prompt || '';
+        return '[' + (i + 1) + '. ' + (entry.fileName || 'Image ' + (i + 1)) + ']\n' + p;
+      }).join('\n\n');
+      els.outputBox.textContent = combined;
+      els.charCount.textContent = combined.length + ' characters · ' + state.batchResults.length + ' images';
+      els.copyBtn.disabled = !combined;
+      state.currentOptimizePrompt = (state.batchResults[0].prompts && state.batchResults[0].prompts[fmt]) || '';
+      return;
+    }
+
+    if (state.results && state.results[fmt]) {
+      var text = state.results[fmt];
+      els.outputBox.textContent = text;
+      els.charCount.textContent = text.length + ' characters';
+      els.copyBtn.disabled = false;
+      state.currentOptimizePrompt = text;
+      return;
+    }
+
+    els.outputBox.innerHTML = '<span class="output-placeholder">Your generated prompt will appear here. Upload a photo on the left and click Generate Prompt.</span>';
+    els.charCount.textContent = '0 characters';
+    els.copyBtn.disabled = true;
+    state.currentOptimizePrompt = '';
+  }
+
+  function formatLabel(fmt) {
+    if (fmt === 'midjourney') return 'Midjourney';
+    if (fmt === 'flux') return 'Flux';
+    if (fmt === 'nano_banana') return 'Nano Banana';
+    return 'General';
+  }
+
+  function selectFormat(fmt) {
+    state.activeFormat = fmt;
+    document.querySelectorAll('.tab[data-format]').forEach(function (t) {
+      var active = t.getAttribute('data-format') === fmt;
+      t.classList.toggle('active', active);
+      t.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    if (PAID_FORMATS.indexOf(fmt) !== -1 && !isPaid()) {
+      highlightPaywall(
+        'Unlock ' + formatLabel(fmt) + ' + all 4 prompt formats',
+        'Free conversions output General format. Get Midjourney, Flux, Nano Banana, batch upload (up to 10 images), and prompt history for $4.99 (200 credits, one-time) or $9.99/month.'
+      );
+    }
+    renderOutput();
+  }
+
+  function convertSingleFile(file) {
+    var fd = new FormData();
+    fd.append('image', file);
+    fd.append('format', isPaid() ? 'all' : 'general');
+    var headers = {};
+    if (state.creditCode) headers['X-Credit-Code'] = state.creditCode;
+
+    return fetch('/api/convert', { method: 'POST', body: fd, headers: headers })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          return { ok: r.ok, status: r.status, data: j };
+        });
+      });
+  }
+
+  function runConversion() {
+    if (!state.files.length) return;
+    syncDailyReset();
+
+    if (!isPaid() && state.plan === 'free' && state.freeUsedToday >= FREE_DAILY_LIMIT) {
+      showToolMsg('You have used all 5 free conversions for today. Upgrade to $4.99 / 200 credits or $9.99/mo Pro to continue immediately.', 'warn');
+      highlightPaywall('Daily free limit reached (5/5)', 'Get 200 never-expiring credits for $4.99 one-time or $9.99/month Pro via Dodo Payments.');
+      return;
+    }
+
+    var wasPaid = isPaid();
+    els.convertBtn.disabled = true;
+    els.convertBtn.textContent = state.files.length > 1 ? 'Converting batch…' : 'Analyzing image…';
+    showToolMsg('', '');
+
+    if (state.files.length === 1) {
+      var targetFile = state.files[0];
+      var targetFileName = targetFile.name;
+      convertSingleFile(targetFile).then(function (res) {
+        els.convertBtn.disabled = false;
+        els.convertBtn.textContent = 'Generate Prompt';
+
+        if (!res.ok) {
+          if (res.status === 402 || res.status === 429) {
+            showToolMsg((res.data && res.data.error) || 'Quota reached. Upgrade or restore a credit code to continue.', 'warn');
+            highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro via Dodo Payments.');
+            return;
+          }
+          showToolMsg((res.data && res.data.error) || 'Conversion service unavailable right now. Please try again in a moment.', 'err');
+          return;
+        }
+
+        var prompts = (res.data && res.data.prompts) || {
+          general: (res.data && res.data.prompt) || '',
+          midjourney: (res.data && res.data.midjourney) || '',
+          flux: (res.data && res.data.flux) || '',
+          nano_banana: (res.data && res.data.nano_banana) || ''
+        };
+        state.batchResults = [];
+        state.results = prompts;
+        state.resultsPaid = wasPaid;
+        if (typeof res.data.creditsRemaining === 'number') {
+          state.creditsRemaining = res.data.creditsRemaining;
+        } else {
+          recordLocalConversion(1);
+        }
+        saveHistoryItem({
+          fileName: targetFileName,
+          format: state.activeFormat,
+          prompt: prompts[state.activeFormat] || prompts.general || '',
+          at: new Date().toLocaleString()
+        }, wasPaid);
+        updateQuotaUI();
+        renderOutput();
+        showToolMsg('Prompt generated. Image was processed in memory and discarded.', 'ok');
+      }).catch(function () {
+        els.convertBtn.disabled = false;
+        els.convertBtn.textContent = 'Generate Prompt';
+        showToolMsg('Could not reach /api/convert. If you are previewing static pages locally without the Worker, start photoanim-api to run live vision conversions.', 'err');
+      });
+      return;
+    }
+
+    // Batch mode (up to 10 images, paid users)
+    var batchFiles = state.files.slice();
+    Promise.all(batchFiles.map(function (f) {
+      return convertSingleFile(f).then(function (res) {
+        return { fileName: f.name, res: res };
+      }).catch(function () {
+        return { fileName: f.name, res: { ok: false, data: { error: 'Network error' } } };
+      });
+    })).then(function (outcomes) {
+      els.convertBtn.disabled = false;
+      els.convertBtn.textContent = 'Generate Prompt';
+      var succeeded = [];
+      outcomes.forEach(function (o) {
+        if (o.res.ok) {
+          var prompts = (o.res.data && o.res.data.prompts) || { general: (o.res.data && o.res.data.prompt) || '' };
+          succeeded.push({ fileName: o.fileName, prompts: prompts });
+          if (typeof o.res.data.creditsRemaining === 'number') {
+            state.creditsRemaining = o.res.data.creditsRemaining;
+          }
+          saveHistoryItem({
+            fileName: o.fileName,
+            format: state.activeFormat,
+            prompt: prompts[state.activeFormat] || prompts.general || '',
+            at: new Date().toLocaleString()
+          }, wasPaid);
+        }
+      });
+
+      if (!succeeded.length) {
+        showToolMsg('Batch conversion failed: could not reach /api/convert or credits were insufficient.', 'err');
+        return;
+      }
+      state.results = null;
+      state.resultsPaid = wasPaid;
+      state.batchResults = succeeded;
+      updateQuotaUI();
+      renderOutput();
+      showToolMsg('Converted ' + succeeded.length + ' of ' + batchFiles.length + ' images in memory.', 'ok');
+    });
+  }
+
+  function restoreCreditCode(code, silent) {
+    var clean = (code || '').trim();
+    if (!clean) {
+      if (!silent) els.restoreMsg.textContent = 'Enter a credit code to restore.';
+      return;
+    }
+    if (!silent) els.restoreMsg.textContent = 'Checking credit code…';
+
+    fetch('/api/credits?code=' + encodeURIComponent(clean))
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          return { ok: r.ok, data: j };
+        });
+      })
+      .then(function (res) {
+        if (!res.ok || !res.data || res.data.valid === false) {
+          if (!silent) {
+            els.restoreMsg.textContent = (res.data && res.data.error) || 'Credit code not found or expired.';
+            els.restoreMsg.style.color = '#dc2626';
+          }
+          return;
+        }
+        state.creditCode = clean;
+        state.plan = res.data.plan === 'pro' ? 'pro' : 'credits';
+        state.creditsRemaining = typeof res.data.creditsRemaining === 'number' ? res.data.creditsRemaining : 0;
+        try { localStorage.setItem(STORAGE_CODE, clean); } catch (e) {}
+        if (!silent) {
+          els.restoreMsg.textContent = 'Credit code restored: ' + state.creditsRemaining + ' credits active.';
+          els.restoreMsg.style.color = '#059669';
+        }
+        updateQuotaUI();
+        renderOutput();
+      })
+      .catch(function () {
+        if (!silent) {
+          els.restoreMsg.textContent = 'Could not reach /api/credits right now. Your code is saved locally and will sync when the API is available.';
+          els.restoreMsg.style.color = '#b45309';
+        }
+      });
+  }
+
+  function openCheckoutDrawer(plan) {
+    state.selectedCheckoutPlan = plan;
+    els.checkoutDrawer.hidden = false;
+    els.checkoutPlanLabel.textContent = plan === 'pro_monthly'
+      ? 'Selected: Pro Monthly Subscription ($9.99/month · all 4 formats, batch 10 & history)'
+      : 'Selected: 200 Credits Pack ($4.99 one-time · never expires)';
+    els.checkoutMsg.textContent = '';
+    els.checkoutEmail.focus();
+  }
+
+  function submitCheckout() {
+    var email = (els.checkoutEmail.value || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      els.checkoutMsg.textContent = 'Enter a valid email address for your receipt and credit code.';
+      els.checkoutMsg.style.color = '#dc2626';
+      return;
+    }
+    var plan = state.selectedCheckoutPlan || 'credits_200';
+    els.checkoutSubmitBtn.disabled = true;
+    els.checkoutMsg.textContent = 'Opening Dodo Payments checkout…';
+    els.checkoutMsg.style.color = '';
+
+    fetch('/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: plan, email: email })
+    })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          return { ok: r.ok, data: j };
+        });
+      })
+      .then(function (res) {
+        if (!res.ok || !res.data || !res.data.checkoutUrl) {
+          throw new Error((res.data && res.data.error) || 'Could not start Dodo Payments checkout.');
+        }
+        try {
+          var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
+          orders.unshift({ orderId: res.data.orderId || '', plan: plan, at: Date.now() });
+          localStorage.setItem(STORAGE_ORDERS, JSON.stringify(orders.slice(0, 10)));
+        } catch (e) {}
+        window.location.href = res.data.checkoutUrl;
+      })
+      .catch(function (err) {
+        els.checkoutSubmitBtn.disabled = false;
+        els.checkoutMsg.textContent = (err && err.message) || 'Checkout service unavailable right now. Please try again shortly.';
+        els.checkoutMsg.style.color = '#dc2626';
+      });
+  }
+
+  function init() {
+    els.planBadge = qs('plan-badge');
+    els.quotaText = qs('quota-text');
+    els.toggleRestoreBtn = qs('toggle-restore-btn');
+    els.restorePanel = qs('restore-panel');
+    els.creditCodeInput = qs('credit-code-input');
+    els.restoreCodeBtn = qs('restore-code-btn');
+    els.clearCodeBtn = qs('clear-code-btn');
+    els.restoreMsg = qs('restore-msg');
+    els.modeSingle = qs('mode-single');
+    els.modeBatch = qs('mode-batch');
+    els.dropzone = qs('dropzone');
+    els.dropzoneTitle = qs('dropzone-title');
+    els.fileInput = qs('file-input');
+    els.previewContainer = qs('preview-container');
+    els.convertBtn = qs('convert-btn');
+    els.clearFilesBtn = qs('clear-files-btn');
+    els.toolMsg = qs('tool-msg');
+    els.outputBox = qs('output-box');
+    els.charCount = qs('char-count');
+    els.copyBtn = qs('copy-btn');
+    els.optimizeLink = qs('optimize-link');
+    els.upgradePanel = qs('upgrade-panel');
+    els.paywallHeading = qs('paywall-heading');
+    els.paywallCopy = qs('paywall-copy');
+    els.checkoutDrawer = qs('checkout-drawer');
+    els.checkoutPlanLabel = qs('checkout-plan-label');
+    els.checkoutEmail = qs('checkout-email');
+    els.checkoutSubmitBtn = qs('checkout-submit-btn');
+    els.checkoutMsg = qs('checkout-msg');
+    els.historyBadge = qs('history-badge');
+    els.historyLocked = qs('history-locked');
+    els.historyList = qs('history-list');
+    els.clearHistoryBtn = qs('clear-history-btn');
+    els.historyRestoreLink = qs('history-restore-link');
+
+    if (!els.dropzone) return;
+
+    loadLocalUsage();
+    updateQuotaUI();
+    if (state.creditCode) {
+      els.creditCodeInput.value = state.creditCode;
+      restoreCreditCode(state.creditCode, true);
+    }
+
+    els.toggleRestoreBtn.addEventListener('click', function () {
+      var open = els.restorePanel.hidden;
+      els.restorePanel.hidden = !open;
+      els.toggleRestoreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) els.creditCodeInput.focus();
+    });
+
+    if (els.historyRestoreLink) {
+      els.historyRestoreLink.addEventListener('click', function (e) {
+        e.preventDefault();
+        els.restorePanel.hidden = false;
+        els.toggleRestoreBtn.setAttribute('aria-expanded', 'true');
+        els.creditCodeInput.focus();
+      });
+    }
+
+    els.restoreCodeBtn.addEventListener('click', function () {
+      restoreCreditCode(els.creditCodeInput.value, false);
+    });
+
+    els.clearCodeBtn.addEventListener('click', function () {
+      var prevHistoryKey = historyKey();
+      state.creditCode = '';
+      state.creditsRemaining = 0;
+      state.resultsPaid = false;
+      try {
+        localStorage.removeItem(STORAGE_CODE);
+        if (prevHistoryKey) localStorage.removeItem(prevHistoryKey);
+      } catch (e) {}
+      loadLocalUsage();
+      els.creditCodeInput.value = '';
+      els.restoreMsg.textContent = 'Credit code disconnected from this browser.';
+      els.restoreMsg.style.color = '';
+      updateQuotaUI();
+      renderOutput();
+    });
+
+    els.modeSingle.addEventListener('click', function () { setMode('single'); });
+    els.modeBatch.addEventListener('click', function () { setMode('batch'); });
+
+    els.fileInput.addEventListener('change', function () {
+      addFiles(els.fileInput.files);
+      els.fileInput.value = '';
+    });
+
+    ['dragenter', 'dragover'].forEach(function (evt) {
+      els.dropzone.addEventListener(evt, function (e) {
+        e.preventDefault();
+        els.dropzone.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(function (evt) {
+      els.dropzone.addEventListener(evt, function (e) {
+        e.preventDefault();
+        els.dropzone.classList.remove('dragover');
+      });
+    });
+    els.dropzone.addEventListener('drop', function (e) {
+      if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+    });
+
+    document.addEventListener('paste', function (e) {
+      if (!e.clipboardData || !e.clipboardData.files || !e.clipboardData.files.length) return;
+      var imgs = Array.prototype.filter.call(e.clipboardData.files, function (f) {
+        return f.type && f.type.indexOf('image/') === 0;
+      });
+      if (imgs.length) addFiles(imgs);
+    });
+
+    els.clearFilesBtn.addEventListener('click', function () {
+      state.files = [];
+      state.results = null;
+      state.resultsPaid = false;
+      state.batchResults = [];
+      state.currentOptimizePrompt = '';
+      try { sessionStorage.removeItem(STORAGE_PENDING_OPT); } catch (e) {}
+      renderPreviews();
+      renderOutput();
+      showToolMsg('', '');
+    });
+
+    els.optimizeLink.addEventListener('click', function () {
+      try {
+        if (state.currentOptimizePrompt) {
+          sessionStorage.setItem(STORAGE_PENDING_OPT, JSON.stringify({
+            prompt: state.currentOptimizePrompt,
+            format: state.activeFormat
+          }));
+        } else {
+          sessionStorage.removeItem(STORAGE_PENDING_OPT);
+        }
+      } catch (e) {}
+    });
+
+    window.addEventListener('pagehide', revokePreviewUrls);
+
+    els.convertBtn.addEventListener('click', runConversion);
+
+    document.querySelectorAll('.tab[data-format]').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        selectFormat(tab.getAttribute('data-format'));
+      });
+    });
+
+    els.copyBtn.addEventListener('click', function () {
+      copyText(els.outputBox.textContent || '', els.copyBtn);
+    });
+
+    document.querySelectorAll('[data-checkout-plan]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        openCheckoutDrawer(btn.getAttribute('data-checkout-plan'));
+      });
+    });
+
+    els.checkoutSubmitBtn.addEventListener('click', submitCheckout);
+
+    els.clearHistoryBtn.addEventListener('click', function () {
+      var key = historyKey();
+      if (key) { try { localStorage.removeItem(key); } catch (e) {} }
+      renderHistory();
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
