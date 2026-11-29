@@ -2168,3 +2168,239 @@ test('QA round 3 numeric regressions: incremental refund receipts, rollback with
   assert.equal(isoInitOrd.status, 'paid');
   assert.equal(isoInitOrd.refunded_amount_cents, 0);
 });
+
+test('QA round 4 subscription accounting regressions: concurrent 200+300=500 CAS, renewal 200+300+599=1099 without order, incomplete partial returns 422 after termination', async () => {
+  const env = makeEnv();
+  const t0 = Date.UTC(2026, 10, 29, 15, 0, 0);
+
+  // 1. Concurrent 200 + 300 partial refunds on the same subscription payment both reach PATCH before resuming
+  //    -> BOTH succeed (200), both receipts recorded, AND orders + subscription_payments accumulate 500 (not 300).
+  const coConcSub = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'pro_monthly', email: 'qa4-conc@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_qa4_conc',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_qa4_conc',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_qa4_conc',
+        subscription_id: 'sub_qa4_conc',
+        total_amount: 1099,
+        currency: 'USD',
+        metadata: { order_id: coConcSub.orderId, plan: 'pro_monthly' },
+        customer: { email: 'qa4-conc@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa4_conc_pay', nowMs: t0 }
+  );
+
+  let patchArrived = 0;
+  let releaseBarrier;
+  const barrier = new Promise(resolve => { releaseBarrier = resolve; });
+  const barrierFetch = async () => {
+    patchArrived++;
+    if (patchArrived >= 2) releaseBarrier();
+    await barrier;
+    return new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+  };
+  const [r200, r300] = await Promise.all([
+    sendSignedWebhook(
+      env,
+      {
+        type: 'refund.succeeded',
+        timestamp: new Date(t0 + 1000).toISOString(),
+        data: { refund_id: 'ref_qa4_conc_200', payment_id: 'pay_qa4_conc', amount: 200, currency: 'USD', is_partial: true },
+      },
+      { webhookId: 'msg_qa4_conc_200', nowMs: t0, fetch: barrierFetch }
+    ),
+    sendSignedWebhook(
+      env,
+      {
+        type: 'refund.succeeded',
+        timestamp: new Date(t0 + 1000).toISOString(),
+        data: { refund_id: 'ref_qa4_conc_300', payment_id: 'pay_qa4_conc', amount: 300, currency: 'USD', is_partial: true },
+      },
+      { webhookId: 'msg_qa4_conc_300', nowMs: t0, fetch: barrierFetch }
+    ),
+  ]);
+  assert.equal(r200.status, 200);
+  assert.equal(r300.status, 200);
+  const concOrd = await env.DB.prepare('SELECT status, refunded_amount_cents FROM orders WHERE id = ?1')
+    .bind(coConcSub.orderId).first();
+  assert.equal(concOrd.status, 'partially_refunded');
+  assert.equal(concOrd.refunded_amount_cents, 500);
+  const concSubPay = await env.DB.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?1')
+    .bind('pay_qa4_conc').first();
+  assert.equal(concSubPay.status, 'partially_refunded');
+  assert.equal(concSubPay.refunded_amount_cents, 500);
+  const concReceipts = (await env.DB.prepare(
+    'SELECT refund_id, amount_cents, is_partial FROM processed_refunds WHERE payment_id = ?1 ORDER BY amount_cents'
+  ).bind('pay_qa4_conc').all()).results;
+  assert.equal(concReceipts.length, 2);
+  assert.equal(concReceipts[0].amount_cents, 200);
+  assert.equal(concReceipts[1].amount_cents, 300);
+
+  // 2. Renewal payment (1099 cents) with NO local order:
+  //    200 partial + 300 partial + explicit full refund without amount -> final receipt MUST be 599 (sum 1099, not 1599).
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa4_ren',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2026-12-29T15:00:00Z',
+        customer: { email: 'qa4-ren@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa4_ren_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa4_ren_1099',
+        subscription_id: 'sub_qa4_ren',
+        total_amount: 1099,
+        currency: 'USD',
+        customer: { email: 'qa4-ren@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa4_ren_pay', nowMs: t0 }
+  );
+  const okCancelFetch = async () => new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+  const ren1 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa4_ren_1', payment_id: 'pay_qa4_ren_1099', amount: 200, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa4_ren_r1', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(ren1.status, 200);
+  const ren2 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 3000).toISOString(),
+      data: { refund_id: 'ref_qa4_ren_2', payment_id: 'pay_qa4_ren_1099', amount: 300, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa4_ren_r2', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(ren2.status, 200);
+  const ren3 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 4000).toISOString(),
+      data: { refund_id: 'ref_qa4_ren_3', payment_id: 'pay_qa4_ren_1099', is_partial: false },
+    },
+    { webhookId: 'msg_qa4_ren_r3', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(ren3.status, 200);
+  const renSubPay = await env.DB.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?1')
+    .bind('pay_qa4_ren_1099').first();
+  assert.equal(renSubPay.status, 'refunded');
+  assert.equal(renSubPay.refunded_amount_cents, 1099);
+  const renReceipts = (await env.DB.prepare(
+    'SELECT refund_id, amount_cents, is_partial FROM processed_refunds WHERE payment_id = ?1 ORDER BY refund_id'
+  ).bind('pay_qa4_ren_1099').all()).results;
+  assert.equal(renReceipts.length, 3);
+  assert.equal(renReceipts[0].amount_cents, 200);
+  assert.equal(renReceipts[0].is_partial, 1);
+  assert.equal(renReceipts[1].amount_cents, 300);
+  assert.equal(renReceipts[1].is_partial, 1);
+  assert.equal(renReceipts[2].amount_cents, 599);
+  assert.equal(renReceipts[2].is_partial, 0);
+  assert.equal(renReceipts.reduce((s, r) => s + r.amount_cents, 0), 1099);
+
+  // 3. Incomplete partial subscription refund (is_partial: true, amount: null, currency: null):
+  //    terminates local subscription + cancels at Dodo, then returns 422 (accountingPending: true)
+  //    without guessing full refund (1099) or recording a receipt.
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa4_inc',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2026-12-29T15:00:00Z',
+        customer: { email: 'qa4-inc@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa4_inc_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa4_inc_1099',
+        subscription_id: 'sub_qa4_inc',
+        total_amount: 1099,
+        currency: 'USD',
+        customer: { email: 'qa4-inc@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa4_inc_pay', nowMs: t0 }
+  );
+  let incCancelCalled = 0;
+  const incRes = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa4_inc_1', payment_id: 'pay_qa4_inc_1099', amount: null, currency: null, is_partial: true },
+    },
+    {
+      webhookId: 'msg_qa4_inc_r1',
+      nowMs: t0,
+      fetch: async () => {
+        incCancelCalled++;
+        return new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+      },
+    }
+  );
+  assert.equal(incRes.status, 422);
+  const incBody = await incRes.json();
+  assert.equal(incBody.code, 'REFUND_INCOMPLETE_DATA');
+  assert.equal(incBody.localTerminated, true);
+  assert.equal(incBody.dodoCancelled, true);
+  assert.equal(incBody.accountingPending, true);
+  assert.equal(incCancelCalled, 1);
+  // Local subscription is immediately terminated
+  const incSub = await env.DB.prepare('SELECT status FROM subscriptions WHERE dodo_subscription_id = ?1')
+    .bind('sub_qa4_inc').first();
+  assert.equal(incSub.status, 'refunded');
+  // Financial payment record was NOT guessed as full refund (1099) and no receipt was recorded
+  const incSubPay = await env.DB.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?1')
+    .bind('pay_qa4_inc_1099').first();
+  assert.equal(incSubPay.status, 'paid');
+  assert.equal(incSubPay.refunded_amount_cents, 0);
+  const incReceipt = await env.DB.prepare('SELECT * FROM processed_refunds WHERE refund_id = ?1')
+    .bind('ref_qa4_inc_1').first();
+  assert.equal(incReceipt, null);
+});

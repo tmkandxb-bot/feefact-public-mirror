@@ -1320,84 +1320,186 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           }
         }
 
-        // Step 3: Record financial refund accounting (distinguishing partial vs full refund
-        // from immediate subscription termination) and idempotency receipts atomically.
-        const subBaseAmount = (subPayment && subPayment.amount_cents) ||
-          (order && (order.paid_amount_cents || order.amount_cents)) || 0;
-        const subPrevRefunded = (order && order.refunded_amount_cents) || 0;
+        // Step 3: Financial accounting for subscription refunds.
+        // Do NOT guess full refund when a partial/ambiguous refund omits amount or currency;
+        // local access is already terminated and Dodo subscription cancelled in Steps 1-2.
         const subExplicitFull = data.is_partial === false;
-        const subNextRefunded = subExplicitFull
-          ? (subBaseAmount > 0 ? subBaseAmount : (rawRefund !== null ? subPrevRefunded + rawRefund : subPrevRefunded))
-          : (rawRefund !== null
-            ? (subBaseAmount > 0 ? Math.min(subBaseAmount, subPrevRefunded + rawRefund) : subPrevRefunded + rawRefund)
-            : subBaseAmount);
-        const subIsPartial = subExplicitFull
-          ? false
-          : (subBaseAmount > 0
-            ? subNextRefunded < subBaseAmount
-            : data.is_partial === true);
-        const subNextOrderStatus = subIsPartial ? 'partially_refunded' : 'refunded';
-        const subReceiptAmount = rawRefund !== null
-          ? rawRefund
-          : (subBaseAmount > 0 ? Math.max(0, subNextRefunded - subPrevRefunded) : null);
-        const subReceiptCurrency = refundCurrency ||
-          (subPayment && subPayment.currency) ||
-          (order && (order.paid_currency || order.currency)) || CURRENCY;
+        if ((!subExplicitFull && rawRefund === null) || (rawRefund !== null && !refundCurrency)) {
+          return json({
+            error: 'Subscription terminated, but refund amount/currency is incomplete; financial accounting left pending.',
+            code: 'REFUND_INCOMPLETE_DATA',
+            localTerminated: true,
+            dodoCancelled: Boolean(targetSubId),
+            accountingPending: true,
+            partial: data.is_partial === true,
+          }, 422);
+        }
 
-        const accountingStmts = [];
-        if (subPayment) {
-          accountingStmts.push(
+        // Atomically accumulate refunded_amount_cents on subscription_payments (and linked order)
+        // using optimistic CAS + retry so concurrent refunds never drop updates.
+        for (let subAttempt = 0; subAttempt < 5; subAttempt++) {
+          const dupWhNow = await env.DB.prepare('SELECT 1 FROM webhook_events WHERE webhook_id = ?1')
+            .bind(verify.webhookId).first();
+          if (dupWhNow) {
+            return json({ received: true, duplicate: true });
+          }
+          const dupRefNow = await env.DB.prepare('SELECT 1 FROM processed_refunds WHERE refund_id = ?1')
+            .bind(refundId).first();
+          if (dupRefNow) {
+            return json({ received: true, duplicate: true });
+          }
+
+          const curSubPay = paymentId
+            ? await env.DB.prepare('SELECT * FROM subscription_payments WHERE dodo_payment_id = ?1')
+                .bind(paymentId).first()
+            : null;
+          const curOrder = order
+            ? await env.DB.prepare('SELECT * FROM orders WHERE id = ?1 AND mode = ?2')
+                .bind(order.id, mode).first()
+            : null;
+
+          const subBaseAmount = (curSubPay && curSubPay.amount_cents) ||
+            (curOrder && (curOrder.paid_amount_cents || curOrder.amount_cents)) || 0;
+          const subPrevRefunded = curSubPay
+            ? (curSubPay.refunded_amount_cents || 0)
+            : (curOrder ? (curOrder.refunded_amount_cents || 0) : 0);
+          const subNextRefunded = subExplicitFull
+            ? (subBaseAmount > 0 ? subBaseAmount : (rawRefund !== null ? subPrevRefunded + rawRefund : subPrevRefunded))
+            : (subBaseAmount > 0 ? Math.min(subBaseAmount, subPrevRefunded + rawRefund) : subPrevRefunded + rawRefund);
+          const subIsPartial = subExplicitFull
+            ? false
+            : (subBaseAmount > 0 ? subNextRefunded < subBaseAmount : data.is_partial === true);
+          const subNextOrderStatus = subIsPartial ? 'partially_refunded' : 'refunded';
+          const subReceiptAmount = rawRefund !== null
+            ? rawRefund
+            : (subBaseAmount > 0 ? Math.max(0, subNextRefunded - subPrevRefunded) : null);
+          const subReceiptCurrency = refundCurrency ||
+            (curSubPay && (curSubPay.refunded_currency || curSubPay.currency)) ||
+            (curOrder && (curOrder.refunded_currency || curOrder.paid_currency || curOrder.currency)) || CURRENCY;
+
+          if (curSubPay) {
+            const accountingStmts = [
+              env.DB.prepare(
+                `UPDATE subscription_payments
+                 SET status = ?2,
+                     refunded_amount_cents = ?3,
+                     refunded_currency = COALESCE(refunded_currency, ?4),
+                     refunded_at = COALESCE(refunded_at, ?5)
+                 WHERE dodo_payment_id = ?1
+                   AND refunded_amount_cents = ?6
+                   AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?7)
+                   AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?8)`
+              ).bind(paymentId, subNextOrderStatus, subNextRefunded, subReceiptCurrency, nowIso, subPrevRefunded, verify.webhookId, refundId),
+              env.DB.prepare(
+                `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
+              ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso),
+              env.DB.prepare(
+                `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0`
+              ).bind(
+                refundId,
+                (curOrder && curOrder.id) || curSubPay.order_id || null,
+                paymentId || null,
+                subReceiptAmount,
+                subReceiptCurrency,
+                subIsPartial ? 1 : 0,
+                nowIso
+              ),
+            ];
+            if (curOrder && (curOrder.status === 'pending' || curOrder.status === 'paid' || curOrder.status === 'partially_refunded')) {
+              accountingStmts.push(
+                env.DB.prepare(
+                  `UPDATE orders
+                   SET status = ?2,
+                       refunded_amount_cents = ?3,
+                       refunded_currency = COALESCE(refunded_currency, ?4),
+                       refunded_at = COALESCE(refunded_at, ?5)
+                   WHERE id = ?1 AND status IN ('pending', 'paid', 'partially_refunded')
+                     AND changes() > 0`
+                ).bind(curOrder.id, subNextOrderStatus, subNextRefunded, subReceiptCurrency, nowIso)
+              );
+            }
+            const batchRes = await env.DB.batch(accountingStmts);
+            if ((batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes) > 0) {
+              return json({
+                received: true,
+                duplicate: false,
+                refunded: true,
+                partial: subIsPartial,
+                subscriptionTerminated: true,
+                dodoCancelled: Boolean(targetSubId),
+              });
+            }
+            continue;
+          }
+
+          if (curOrder && (curOrder.status === 'pending' || curOrder.status === 'paid' || curOrder.status === 'partially_refunded')) {
+            const batchRes = await env.DB.batch([
+              env.DB.prepare(
+                `UPDATE orders
+                 SET status = ?2,
+                     refunded_amount_cents = ?3,
+                     refunded_currency = COALESCE(refunded_currency, ?4),
+                     refunded_at = COALESCE(refunded_at, ?5)
+                 WHERE id = ?1 AND status IN ('pending', 'paid', 'partially_refunded')
+                   AND refunded_amount_cents = ?6
+                   AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?7)
+                   AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?8)`
+              ).bind(curOrder.id, subNextOrderStatus, subNextRefunded, subReceiptCurrency, nowIso, subPrevRefunded, verify.webhookId, refundId),
+              env.DB.prepare(
+                `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
+              ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso),
+              env.DB.prepare(
+                `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0`
+              ).bind(
+                refundId,
+                curOrder.id,
+                paymentId || null,
+                subReceiptAmount,
+                subReceiptCurrency,
+                subIsPartial ? 1 : 0,
+                nowIso
+              ),
+            ]);
+            if ((batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes) > 0) {
+              return json({
+                received: true,
+                duplicate: false,
+                refunded: true,
+                partial: subIsPartial,
+                subscriptionTerminated: true,
+                dodoCancelled: Boolean(targetSubId),
+              });
+            }
+            continue;
+          }
+
+          // Fallback when neither subscription_payments nor an editable order exists
+          await env.DB.batch([
             env.DB.prepare(
-              `UPDATE subscription_payments
-               SET status = ?2, refunded_at = COALESCE(refunded_at, ?3)
-               WHERE dodo_payment_id = ?1
-                 AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?4)
-                 AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?5)`
-            ).bind(paymentId, subNextOrderStatus, nowIso, verify.webhookId, refundId)
-          );
-        }
-        if (order && (order.status === 'pending' || order.status === 'paid' || order.status === 'partially_refunded')) {
-          accountingStmts.push(
+              `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+               ON CONFLICT(webhook_id) DO NOTHING`
+            ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso),
             env.DB.prepare(
-              `UPDATE orders
-               SET status = ?2, refunded_amount_cents = ?3,
-                   refunded_currency = COALESCE(refunded_currency, ?4),
-                   refunded_at = COALESCE(refunded_at, ?5)
-               WHERE id = ?1 AND status IN ('pending', 'paid', 'partially_refunded')
-                 AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?6)
-                 AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?7)`
-            ).bind(order.id, subNextOrderStatus, subNextRefunded, subReceiptCurrency, nowIso, verify.webhookId, refundId)
-          );
+              `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+               ON CONFLICT(refund_id) DO NOTHING`
+            ).bind(refundId, (curOrder && curOrder.id) || null, paymentId || null, subReceiptAmount, subReceiptCurrency, subIsPartial ? 1 : 0, nowIso),
+          ]);
+          return json({
+            received: true,
+            duplicate: false,
+            refunded: true,
+            partial: subIsPartial,
+            subscriptionTerminated: true,
+            dodoCancelled: Boolean(targetSubId),
+          });
         }
-        accountingStmts.push(
-          env.DB.prepare(
-            `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(webhook_id) DO NOTHING`
-          ).bind(verify.webhookId, eventType, mode, orderRef, raw, nowIso),
-          env.DB.prepare(
-            `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT(refund_id) DO NOTHING`
-          ).bind(
-            refundId,
-            (order && order.id) || (subPayment && subPayment.order_id) || null,
-            paymentId || null,
-            subReceiptAmount,
-            subReceiptCurrency,
-            subIsPartial ? 1 : 0,
-            nowIso
-          )
-        );
-        await env.DB.batch(accountingStmts);
-        return json({
-          received: true,
-          duplicate: false,
-          refunded: true,
-          partial: subIsPartial,
-          subscriptionTerminated: true,
-          dodoCancelled: Boolean(targetSubId),
-        });
+        return json({ error: 'Concurrent subscription refund conflict; retry webhook.' }, 409);
       }
 
       // Out-of-order one-time refund arriving before payment.succeeded:

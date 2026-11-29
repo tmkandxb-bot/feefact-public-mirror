@@ -122,7 +122,9 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
   order_id TEXT,
   amount_cents INTEGER,
   currency TEXT,
-  status TEXT NOT NULL DEFAULT 'paid', -- 'paid' | 'refunded'
+  status TEXT NOT NULL DEFAULT 'paid', -- 'paid' | 'partially_refunded' | 'refunded'
+  refunded_amount_cents INTEGER NOT NULL DEFAULT 0,
+  refunded_currency TEXT,
   created_at TEXT NOT NULL,
   refunded_at TEXT
 );
