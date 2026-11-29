@@ -75,10 +75,26 @@ CREATE INDEX IF NOT EXISTS subscriptions_email_mode ON subscriptions (email, mod
 
 CREATE TABLE IF NOT EXISTS free_passes (
   token_hash TEXT PRIMARY KEY,         -- sha256(free client token)
-  email TEXT NOT NULL,                 -- lowercased email registered for 5/day free quota
-  created_at TEXT NOT NULL
+  email TEXT NOT NULL,                 -- canonical mailbox (lowercased, +tag dropped, Gmail dots ignored) holding the 5/day free pass
+  created_at TEXT NOT NULL,
+  verified_at TEXT                     -- when the emailed code was confirmed for this token; NULL rows grant nothing
 );
 CREATE INDEX IF NOT EXISTS free_passes_email ON free_passes (email);
+-- One mailbox holds one free pass: at most one verified token per (canonical) email.
+CREATE UNIQUE INDEX IF NOT EXISTS free_passes_one_verified_per_email ON free_passes (email) WHERE verified_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS email_verifications (
+  id TEXT PRIMARY KEY,                 -- pa_ver_...
+  email TEXT NOT NULL,                 -- canonical mailbox the code was issued for
+  code_hash TEXT NOT NULL,             -- sha256(id:email:code); the 6-digit code itself is never stored
+  ip_hash TEXT NOT NULL,               -- sha256 of the requesting IP, for the per-IP send cap
+  attempts INTEGER NOT NULL DEFAULT 0, -- wrong + right guesses made against this code (max 5)
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,            -- created_at + 10 minutes
+  consumed_at TEXT                     -- set once when the code is accepted; a code works once
+);
+CREATE INDEX IF NOT EXISTS email_verifications_email_created ON email_verifications (email, created_at);
+CREATE INDEX IF NOT EXISTS email_verifications_ip_created ON email_verifications (ip_hash, created_at);
 
 CREATE TABLE IF NOT EXISTS quota_usage (
   subject_key TEXT NOT NULL,           -- 'guest:<hash>', 'free:<email_hash>' or 'free_ip:<ip_hash>'

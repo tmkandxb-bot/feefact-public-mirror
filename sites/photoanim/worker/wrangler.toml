@@ -9,6 +9,10 @@ routes = [
   { pattern = "photoanim.net/api/*", zone_name = "photoanim.net" },
 ]
 
+# Hourly: delete free-pass verification records older than 24 h.
+[triggers]
+crons = ["0 * * * *"]
+
 [vars]
 DODO_ENVIRONMENT = "test"             # Locked to Test Mode in this build.
 SITE_ORIGIN = "https://photoanim.net"
@@ -16,6 +20,8 @@ GEMINI_MODEL = "gemini-2.5-flash"     # Vision model
 # Dodo Payments Test Mode product IDs (pdt_xxx). Created in Dodo dashboard; not secret.
 DODO_PRODUCT_ID_CREDITS_200 = ""      # $4.99 USD one-time (200 credits)
 DODO_PRODUCT_ID_PRO_MONTHLY = ""      # $9.99 USD / month subscription
+# Sender of free-pass verification emails; must be on a domain verified in Resend. Not secret.
+FREE_PASS_EMAIL_FROM = ""             # e.g. "PhotoAnim <verify@photoanim.net>"
 
 [[d1_databases]]
 binding = "DB"
@@ -26,3 +32,4 @@ database_id = ""                      # from `wrangler d1 create photoanim`
 #   GEMINI_API_KEY               Dedicated Google AI Studio key for photoanim.net
 #   DODO_PAYMENTS_API_KEY        Dodo Payments Test Mode API key
 #   DODO_PAYMENTS_WEBHOOK_KEY    Dodo Payments Test Mode webhook signing secret (whsec_...)
+#   RESEND_API_KEY               Resend API key (sending access only) for free-pass verification emails

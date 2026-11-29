@@ -1,4 +1,4 @@
-// PhotoAnim API Worker: /api/convert, /api/quota, /api/free-pass,
+// PhotoAnim API Worker: /api/convert, /api/quota, /api/free-pass/send-code, /api/free-pass,
 // /api/checkout, /api/dodo-webhook, /api/order-status,
 // /api/credits/status, /api/credits/recover, /api/history.
 //
@@ -6,12 +6,23 @@
 import { CURRENCY, PLANS, QUOTAS, DISCLAIMER, getPlan, productIdForPlan, planForProductId } from './pricing.js';
 import { isDodoTestMode, dodoMode, createCheckoutSession, cancelSubscription, verifyDodoWebhook } from './dodo.js';
 import { convertImageToPrompts } from './gemini.js';
+import { isEmailConfigured, sendVerificationEmail } from './email.js';
+import { canonicalEmail, emailDomainRefusal } from './email-domains.js';
 
 const enc = new TextEncoder();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const ORDER_RE = /^pa_ord_[a-f0-9]{24}$/;
 const CREDIT_CODE_RE = /^PA-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const VERIFY_CODE_RE = /^\d{6}$/;
+const VERIFY = Object.freeze({
+  CODE_TTL_MS: 10 * 60 * 1000,
+  RESEND_COOLDOWN_MS: 60 * 1000,
+  WINDOW_MS: 24 * 60 * 60 * 1000,
+  MAX_SENDS_PER_EMAIL: 5,     // per rolling 24 h
+  MAX_SENDS_PER_IP: 10,       // per rolling 24 h
+  MAX_ATTEMPTS: 5,            // wrong guesses per code
+});
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function allowedOrigin(request, env) {
@@ -272,7 +283,7 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
   ).trim();
   if (clientToken && TOKEN_RE.test(clientToken)) {
     const fp = await env.DB.prepare(
-      'SELECT email FROM free_passes WHERE token_hash = ?1'
+      'SELECT email FROM free_passes WHERE token_hash = ?1 AND verified_at IS NOT NULL'
     ).bind(await sha256Hex(clientToken)).first();
     if (fp) {
       const subjectKey = 'free:' + await sha256Hex(fp.email);
@@ -384,7 +395,7 @@ async function reserveQuota(env, caller, count, nowIso) {
   }
 
   // Guest (lifetime limit 1) or Free (daily limit 5): atomic conditional increment.
-  // For free tier, also enforce a per-IP daily cap so rotating unverified emails cannot bypass 5/day.
+  // For free tier, also enforce a per-IP daily cap so rotating emails cannot bypass 5/day.
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
   const reserved = [];
   for (const key of keys) {
@@ -608,31 +619,203 @@ export async function handleQuota(request, env, deps = {}) {
   }, 200, request, env);
 }
 
-export async function handleFreePass(request, env, deps = {}) {
-  if (!env.DB) return json({ error: 'Service not configured.' }, 503, request, env);
+function verificationCode() {
+  // Uniform 6 digits: reject the top of the uint32 range that would bias the modulo.
+  const buf = new Uint32Array(1);
+  const limit = 4294000000;
+  do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+  return String(buf[0] % 1000000).padStart(6, '0');
+}
+
+function verificationCodeHash(id, email, code) {
+  return sha256Hex(`${id}:${email}:${code}`);
+}
+
+function fail(request, env, status, code, error, extra = {}) {
+  return json({ error, code, ...extra }, status, request, env);
+}
+
+// Validates the address against the format, the disposable blacklist and the provider allowlist.
+// `email` is the canonical mailbox (the identity of the free pass); `address` is where mail is sent.
+function parseFreePassEmail(request, env, input) {
+  const address = String((input && input.email) || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(address) || address.length > 254) {
+    return { response: fail(request, env, 400, 'INVALID_EMAIL', 'Enter a valid email address.') };
+  }
+  const refusal = emailDomainRefusal(address);
+  if (refusal === 'DISPOSABLE_EMAIL') {
+    return { response: fail(request, env, 403, refusal, 'Temporary or disposable email addresses cannot claim the free pass.') };
+  }
+  if (refusal) {
+    return { response: fail(request, env, 403, refusal, 'Use an address from a major email provider (Gmail, Outlook, Yahoo, iCloud, QQ, 163 and similar).') };
+  }
+  return { address, email: canonicalEmail(address) };
+}
+
+// Verification records (email, code hash, IP hash) live 24 h: long enough for the send caps, no longer.
+export async function purgeOldVerifications(env, nowMs = Date.now()) {
+  await env.DB.prepare('DELETE FROM email_verifications WHERE created_at <= ?1')
+    .bind(new Date(nowMs - VERIFY.WINDOW_MS).toISOString()).run();
+}
+
+export async function handleFreePassSendCode(request, env, deps = {}) {
+  if (!env.DB) return fail(request, env, 503, 'SERVICE_NOT_CONFIGURED', 'Service not configured.');
   let input;
-  try { input = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400, request, env); }
-  const email = String((input && input.email) || '').trim().toLowerCase();
-  if (!EMAIL_RE.test(email) || email.length > 254) {
-    return json({ error: 'Enter a valid email address.' }, 400, request, env);
+  try { input = await request.json(); } catch { return fail(request, env, 400, 'INVALID_JSON', 'Invalid JSON.'); }
+  const { response, address, email } = parseFreePassEmail(request, env, input);
+  if (response) return response;
+  if (!isEmailConfigured(env)) {
+    return fail(request, env, 503, 'EMAIL_NOT_CONFIGURED', 'Email verification is not available yet.');
   }
-  const clientToken = String((input && input.token) || '').trim() || `pa_free_${randomHex(20)}`;
-  if (!TOKEN_RE.test(clientToken)) {
-    return json({ error: 'Invalid client token.' }, 400, request, env);
-  }
+
   const nowMs = deps.now ? deps.now() : Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const tokenHash = await sha256Hex(clientToken);
-  const existing = await env.DB.prepare(
-    'SELECT email FROM free_passes WHERE token_hash = ?1'
-  ).bind(tokenHash).first();
-  if (existing && existing.email !== email) {
-    return json({ error: 'Token is already bound to another email.' }, 409, request, env);
+  const cooldownStart = new Date(nowMs - VERIFY.RESEND_COOLDOWN_MS).toISOString();
+  const windowStart = new Date(nowMs - VERIFY.WINDOW_MS).toISOString();
+  const expiresAt = new Date(nowMs + VERIFY.CODE_TTL_MS).toISOString();
+  const ipHash = await sha256Hex('verify_ip:' + (clientIp(request) || 'unknown'));
+
+  await purgeOldVerifications(env, nowMs);
+
+  const id = `pa_ver_${randomHex(12)}`;
+  const code = verificationCode();
+  // One statement checks the cooldown and both 24 h caps and records the send, so parallel requests cannot exceed them.
+  const ins = await env.DB.prepare(
+    `INSERT INTO email_verifications (id, email, code_hash, ip_hash, attempts, created_at, expires_at)
+     SELECT ?1, ?2, ?3, ?4, 0, ?5, ?6
+     WHERE NOT EXISTS (SELECT 1 FROM email_verifications WHERE email = ?2 AND created_at > ?7)
+       AND (SELECT COUNT(*) FROM email_verifications WHERE email = ?2 AND created_at > ?8) < ?9
+       AND (SELECT COUNT(*) FROM email_verifications WHERE ip_hash = ?4 AND created_at > ?8) < ?10`
+  ).bind(
+    id, email, await verificationCodeHash(id, email, code), ipHash, nowIso, expiresAt,
+    cooldownStart, windowStart, VERIFY.MAX_SENDS_PER_EMAIL, VERIFY.MAX_SENDS_PER_IP
+  ).run();
+
+  if (!ins.meta || ins.meta.changes === 0) {
+    const recent = await env.DB.prepare(
+      'SELECT created_at FROM email_verifications WHERE email = ?1 AND created_at > ?2 ORDER BY created_at DESC LIMIT 1'
+    ).bind(email, cooldownStart).first();
+    let retryAfterSeconds;
+    if (recent) {
+      retryAfterSeconds = Math.ceil((Date.parse(recent.created_at) + VERIFY.RESEND_COOLDOWN_MS - nowMs) / 1000);
+    } else {
+      // A 24 h cap: the next send opens when the oldest counted send leaves the window.
+      const emailCount = await env.DB.prepare(
+        'SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM email_verifications WHERE email = ?1 AND created_at > ?2'
+      ).bind(email, windowStart).first();
+      const scope = emailCount && emailCount.n >= VERIFY.MAX_SENDS_PER_EMAIL
+        ? emailCount
+        : await env.DB.prepare(
+          'SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM email_verifications WHERE ip_hash = ?1 AND created_at > ?2'
+        ).bind(ipHash, windowStart).first();
+      retryAfterSeconds = scope && scope.oldest
+        ? Math.ceil((Date.parse(scope.oldest) + VERIFY.WINDOW_MS - nowMs) / 1000)
+        : VERIFY.RESEND_COOLDOWN_MS / 1000;
+    }
+    retryAfterSeconds = Math.max(1, retryAfterSeconds);
+    return fail(request, env, 429, 'SEND_RATE_LIMITED', 'Too many verification emails. Try again later.', { retryAfterSeconds });
   }
+
+  const sent = await sendVerificationEmail(
+    env,
+    { to: address, code, ttlMinutes: VERIFY.CODE_TTL_MS / 60000, idempotencyKey: id },
+    deps.fetch || fetch
+  );
+  if (!sent.ok) {
+    // Nothing was delivered: drop the record so the user can retry at once and the code can never be used.
+    await env.DB.prepare('DELETE FROM email_verifications WHERE id = ?1').bind(id).run();
+    return fail(request, env, 502, 'EMAIL_SEND_FAILED', 'Could not send the verification email. Try again.');
+  }
+
+  return json({
+    sent: true,
+    expiresInSeconds: VERIFY.CODE_TTL_MS / 1000,
+    resendAfterSeconds: VERIFY.RESEND_COOLDOWN_MS / 1000,
+  }, 200, request, env);
+}
+
+export async function handleFreePass(request, env, deps = {}) {
+  if (!env.DB) return fail(request, env, 503, 'SERVICE_NOT_CONFIGURED', 'Service not configured.');
+  let input;
+  try { input = await request.json(); } catch { return fail(request, env, 400, 'INVALID_JSON', 'Invalid JSON.'); }
+  const { response, email } = parseFreePassEmail(request, env, input);
+  if (response) return response;
+  const suppliedToken = String((input && input.token) || '').trim();
+  if (suppliedToken && !TOKEN_RE.test(suppliedToken)) {
+    return fail(request, env, 400, 'INVALID_TOKEN', 'Invalid client token.');
+  }
+  const code = String((input && input.code) || '').trim();
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const existing = suppliedToken
+    ? await env.DB.prepare(
+      'SELECT email FROM free_passes WHERE token_hash = ?1 AND verified_at IS NOT NULL'
+    ).bind(await sha256Hex(suppliedToken)).first()
+    : null;
+  if (existing && existing.email !== email) {
+    return fail(request, env, 409, 'TOKEN_EMAIL_MISMATCH', 'Token is already bound to another email.');
+  }
+
+  let clientToken = suppliedToken;
+  let alreadyClaimed = true;
+  // A token that already passed verification for this email only re-reads its quota; anything else needs a code.
   if (!existing) {
-    await env.DB.prepare(
-      'INSERT INTO free_passes (token_hash, email, created_at) VALUES (?1, ?2, ?3)'
-    ).bind(tokenHash, email, nowIso).run();
+    if (!code) {
+      return fail(request, env, 403, 'VERIFICATION_REQUIRED', 'Verify your email with the code we sent before claiming the free pass.');
+    }
+    if (!VERIFY_CODE_RE.test(code)) {
+      return fail(request, env, 400, 'INVALID_CODE', 'The verification code is 6 digits.');
+    }
+    // Only the newest code for an email counts; sending a new one retires the older ones.
+    const ver = await env.DB.prepare(
+      `SELECT id, code_hash, attempts, expires_at, consumed_at FROM email_verifications
+       WHERE email = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1`
+    ).bind(email).first();
+    if (!ver) {
+      return fail(request, env, 403, 'VERIFICATION_REQUIRED', 'Request a verification code first.');
+    }
+    if (ver.consumed_at || ver.expires_at <= nowIso) {
+      return fail(request, env, 410, 'CODE_EXPIRED', 'This code has expired or was already used. Request a new one.');
+    }
+    // Count the attempt before comparing, so parallel guesses cannot exceed the limit.
+    const attempt = await env.DB.prepare(
+      `UPDATE email_verifications SET attempts = attempts + 1
+       WHERE id = ?1 AND consumed_at IS NULL AND attempts < ?2 AND expires_at > ?3`
+    ).bind(ver.id, VERIFY.MAX_ATTEMPTS, nowIso).run();
+    if (!attempt.meta || attempt.meta.changes === 0) {
+      return fail(request, env, 429, 'TOO_MANY_ATTEMPTS', 'Too many wrong codes. Request a new one.');
+    }
+    if ((await verificationCodeHash(ver.id, email, code)) !== ver.code_hash) {
+      return fail(request, env, 400, 'INVALID_CODE', 'That code is not correct.', {
+        attemptsRemaining: Math.max(0, VERIFY.MAX_ATTEMPTS - (ver.attempts + 1)),
+      });
+    }
+    // Re-checked inside the write: a code sent while this request was running retires this one,
+    // so the older code cannot be consumed even if it was the newest when it was read above.
+    const consumed = await env.DB.prepare(
+      `UPDATE email_verifications SET consumed_at = ?2
+       WHERE id = ?1 AND consumed_at IS NULL AND expires_at > ?2
+         AND id = (SELECT id FROM email_verifications WHERE email = ?3 ORDER BY created_at DESC, rowid DESC LIMIT 1)`
+    ).bind(ver.id, nowIso, email).run();
+    if (!consumed.meta || consumed.meta.changes === 0) {
+      return fail(request, env, 410, 'CODE_EXPIRED', 'This code has expired or was already used. Request a new one.');
+    }
+
+    // One mailbox holds one free pass: verifying again moves that same pass (and its usage so far today)
+    // to this browser and retires every token issued for the mailbox before. Nothing is refreshed or added.
+    clientToken = suppliedToken || `pa_free_${randomHex(20)}`;
+    const tokenHash = await sha256Hex(clientToken);
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        'DELETE FROM free_passes WHERE email = ?1 AND token_hash != ?2 AND verified_at IS NOT NULL'
+      ).bind(email, tokenHash),
+      env.DB.prepare(
+        `INSERT INTO free_passes (token_hash, email, created_at, verified_at) VALUES (?1, ?2, ?3, ?3)
+         ON CONFLICT(token_hash) DO UPDATE SET email = excluded.email, verified_at = excluded.verified_at`
+      ).bind(tokenHash, email, nowIso),
+    ]);
+    alreadyClaimed = Boolean(results[0] && results[0].meta && results[0].meta.changes > 0);
   }
 
   const subjectKey = 'free:' + await sha256Hex(email);
@@ -652,6 +835,7 @@ export async function handleFreePass(request, env, deps = {}) {
   return json({
     tier: 'free',
     token: clientToken,
+    alreadyClaimed,
     dailyLimit: QUOTAS.FREE_DAILY_LIMIT,
     remaining: Math.max(0, QUOTAS.FREE_DAILY_LIMIT - used),
     features: featuresForTier('free'),
@@ -2240,6 +2424,9 @@ export default {
       if (pathname === '/api/quota') {
         return request.method === 'GET' ? handleQuota(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
+      if (pathname === '/api/free-pass/send-code') {
+        return request.method === 'POST' ? handleFreePassSendCode(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
       if (pathname === '/api/free-pass') {
         return request.method === 'POST' ? handleFreePass(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
@@ -2275,5 +2462,9 @@ export default {
       console.error(err && err.stack || err);
       return json({ error: 'Server error.' }, 500, request, env);
     }
+  },
+  // Hourly cron: removes verification records even when nobody requests a new code.
+  async scheduled(event, env, ctx) {
+    if (env.DB) ctx.waitUntil(purgeOldVerifications(env));
   },
 };
