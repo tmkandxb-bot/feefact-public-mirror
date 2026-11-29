@@ -596,20 +596,28 @@ export async function handleConvert(request, env, deps = {}) {
   }
 
   // Persist text-only prompt history for paid users (NEVER image data).
+  // Best-effort: a D1 history write error must never discard prompts the user already paid for.
   let historyId = null;
+  let historySaved = false;
   if (caller.isPaid && caller.creditCodeRow) {
-    historyId = 'pa_hist_' + randomHex(12);
-    await env.DB.prepare(
-      `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
-    ).bind(
-      historyId,
-      caller.creditCodeRow.id,
-      JSON.stringify(requestedFormats),
-      JSON.stringify(results),
-      images.length,
-      nowIso
-    ).run();
+    const candidateId = 'pa_hist_' + randomHex(12);
+    try {
+      await env.DB.prepare(
+        `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+      ).bind(
+        candidateId,
+        caller.creditCodeRow.id,
+        JSON.stringify(requestedFormats),
+        JSON.stringify(results),
+        images.length,
+        nowIso
+      ).run();
+      historyId = candidateId;
+      historySaved = true;
+    } catch (histErr) {
+      console.error('Prompt history save failed:', histErr && histErr.message);
+    }
   }
 
   const remaining = caller.tier === 'pro_monthly'
@@ -626,6 +634,7 @@ export async function handleConvert(request, env, deps = {}) {
     tier: caller.tier,
     remaining,
     historyId,
+    historySaved,
     model: modelUsed,
     disclaimer: DISCLAIMER,
   }, 200, request, env);
