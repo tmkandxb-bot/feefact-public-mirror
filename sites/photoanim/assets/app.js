@@ -609,6 +609,9 @@
             els.freePassPanel.hidden = false;
             if (els.toggleFreePassBtn) els.toggleFreePassBtn.setAttribute('aria-expanded', 'true');
           }
+          if (PAID_FORMATS.indexOf(state.activeFormat) !== -1) {
+            selectFormat('general');
+          }
         }
         saveHistoryItem({
           fileName: targetFileName,
