@@ -655,6 +655,12 @@ function parseFreePassEmail(request, env, input) {
   return { address, email: canonicalEmail(address) };
 }
 
+// Verification records (email, code hash, IP hash) live 24 h: long enough for the send caps, no longer.
+export async function purgeOldVerifications(env, nowMs = Date.now()) {
+  await env.DB.prepare('DELETE FROM email_verifications WHERE created_at <= ?1')
+    .bind(new Date(nowMs - VERIFY.WINDOW_MS).toISOString()).run();
+}
+
 export async function handleFreePassSendCode(request, env, deps = {}) {
   if (!env.DB) return fail(request, env, 503, 'SERVICE_NOT_CONFIGURED', 'Service not configured.');
   let input;
@@ -672,7 +678,7 @@ export async function handleFreePassSendCode(request, env, deps = {}) {
   const expiresAt = new Date(nowMs + VERIFY.CODE_TTL_MS).toISOString();
   const ipHash = await sha256Hex('verify_ip:' + (clientIp(request) || 'unknown'));
 
-  await env.DB.prepare('DELETE FROM email_verifications WHERE created_at <= ?1').bind(windowStart).run();
+  await purgeOldVerifications(env, nowMs);
 
   const id = `pa_ver_${randomHex(12)}`;
   const code = verificationCode();
@@ -2430,5 +2436,9 @@ export default {
       console.error(err && err.stack || err);
       return json({ error: 'Server error.' }, 500, request, env);
     }
+  },
+  // Hourly cron: removes verification records even when nobody requests a new code.
+  async scheduled(event, env, ctx) {
+    if (env.DB) ctx.waitUntil(purgeOldVerifications(env));
   },
 };

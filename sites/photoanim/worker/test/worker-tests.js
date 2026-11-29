@@ -11,6 +11,7 @@ import worker, {
   handleCreditsRecover,
   handleFreePass,
   handleFreePassSendCode,
+  purgeOldVerifications,
   handleQuota,
   handleHistoryList,
   handleHistoryDelete,
@@ -4024,4 +4025,27 @@ test('free pass: send-code fails closed without the email secret or when the pro
   assert.equal(routed.status, 403);
   const wrongMethod = await worker.fetch(new Request('https://photoanim.net/api/free-pass/send-code'), makeEnv());
   assert.equal(wrongMethod.status, 405);
+});
+
+test('free pass: Apple alias domains are one mailbox; the cron purges verification records after 24 h', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const first = await (await claimFreePass(env, 'sam@me.com', { ip: '203.0.113.95', now: () => t0 })).json();
+  assert.equal(first.alreadyClaimed, false);
+  assert.equal((await convertWith(env, first.token, { ip: '203.0.113.95', now: () => t0 })).status, 200);
+  const again = await (await claimFreePass(env, 'sam@icloud.com', { ip: '203.0.113.96', now: () => t0 + 120 * 1000 })).json();
+  assert.equal(again.alreadyClaimed, true);
+  assert.equal(again.remaining, 4);
+  assert.equal(env.DB._db.prepare('SELECT email FROM free_passes').get().email, 'sam@icloud.com');
+
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 2);
+  await purgeOldVerifications(env, t0 + 24 * 3600 * 1000 - 1000);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 2);
+  await purgeOldVerifications(env, t0 + 24 * 3600 * 1000);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 1);
+  env.DB._db.prepare("UPDATE email_verifications SET created_at = '2000-01-01T00:00:00.000Z'").run();
+  const pending = [];
+  await worker.scheduled({}, env, { waitUntil: p => pending.push(p) });
+  await Promise.all(pending);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 0);
 });

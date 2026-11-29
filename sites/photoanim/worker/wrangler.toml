@@ -9,6 +9,10 @@ routes = [
   { pattern = "photoanim.net/api/*", zone_name = "photoanim.net" },
 ]
 
+# Hourly: delete free-pass verification records older than 24 h.
+[triggers]
+crons = ["0 * * * *"]
+
 [vars]
 DODO_ENVIRONMENT = "test"             # Locked to Test Mode in this build.
 SITE_ORIGIN = "https://photoanim.net"
