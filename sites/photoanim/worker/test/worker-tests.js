@@ -612,3 +612,186 @@ test('multipart/form-data upload works in memory and history blocks guest/free u
   assert.equal(histBlocked.status, 402);
   assert.equal((await histBlocked.json()).code, 'PAYWALL_HISTORY');
 });
+
+test('review regressions: isolated codes, IP cap, partial refund, stale sub, adaptive currency, oversized body, history failure', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+
+  // 1. Two orders for same email get distinct isolated credit codes (SEC_0001 + BUG_0002)
+  const makeOrder = async (email, sessionId) => {
+    const co = await (await handleCheckout(
+      new Request('https://photoanim.net/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan: 'credits_200', email, token: BROWSER_TOKEN }),
+      }),
+      env,
+      {
+        fetch: async () => new Response(JSON.stringify({
+          session_id: sessionId,
+          checkout_url: `https://test.checkout.dodopayments.com/session/${sessionId}`,
+        }), { status: 200 }),
+        now: () => t0,
+      }
+    )).json();
+    return co.orderId;
+  };
+
+  const ord1 = await makeOrder('dup@example.com', 'cks_dup_1');
+  const ord2 = await makeOrder('dup@example.com', 'cks_dup_2');
+
+  // Fulfill ord1 with localized EUR payment settled in USD (BUG_0007)
+  const wh1 = await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    timestamp: new Date(t0).toISOString(),
+    data: {
+      payment_id: 'pay_dup_1',
+      total_amount: 460,
+      currency: 'EUR',
+      settlement_amount: 499,
+      settlement_currency: 'USD',
+      customer: { email: 'dup@example.com' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: ord1 },
+    },
+  }, { webhookId: 'msg_dup_1', nowMs: t0 });
+  assert.equal((await wh1.json()).fulfilled, true);
+
+  const wh2 = await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    timestamp: new Date(t0).toISOString(),
+    data: {
+      payment_id: 'pay_dup_2',
+      total_amount: 499,
+      currency: 'USD',
+      customer: { email: 'dup@example.com' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: ord2 },
+    },
+  }, { webhookId: 'msg_dup_2', nowMs: t0 });
+  assert.equal((await wh2.json()).fulfilled, true);
+
+  const st1 = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${ord1}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  const st2 = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${ord2}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.notEqual(st1.creditCode, st2.creditCode);
+
+  // 2. Partial refund on ord1 revokes proportional credits only, and never touches ord2 (BUG_0004 + BUG_0002)
+  const partRef = await sendSignedWebhook(env, {
+    type: 'refund.succeeded',
+    timestamp: new Date(t0).toISOString(),
+    data: { payment_id: 'pay_dup_1', amount: 250, metadata: { order_id: ord1 } },
+  }, { webhookId: 'msg_part_ref', nowMs: t0 });
+  const partBody = await partRef.json();
+  assert.equal(partBody.partial, true);
+  assert.equal(partBody.creditsRevoked, 101); // ceil(200 * 250 / 499) = 101
+
+  const cc1After = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': st1.creditCode } }),
+    env
+  )).json();
+  const cc2After = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': st2.creditCode } }),
+    env
+  )).json();
+  assert.equal(cc1After.creditsBalance, 99);
+  assert.equal(cc2After.creditsBalance, 200);
+
+  // 3. Stale subscription.on_hold after newer subscription.renewed is ignored (BUG_0003)
+  await sendSignedWebhook(env, {
+    type: 'subscription.renewed',
+    timestamp: '2026-11-29T12:05:00Z',
+    data: {
+      subscription_id: 'sub_order_test',
+      product_id: 'pdt_test_pro_monthly',
+      recurring_pre_tax_amount: 999,
+      currency: 'USD',
+      next_billing_date: '2026-12-29T12:05:00Z',
+      customer: { email: 'sub@example.com' },
+    },
+  }, { webhookId: 'msg_sub_new', nowMs: t0 });
+
+  const staleHold = await sendSignedWebhook(env, {
+    type: 'subscription.on_hold',
+    timestamp: '2026-11-29T12:01:00Z',
+    data: { subscription_id: 'sub_order_test' },
+  }, { webhookId: 'msg_sub_old_hold', nowMs: t0 });
+  assert.equal((await staleHold.json()).ignored, 'stale_subscription_event');
+
+  // 4. Per-IP daily cap stops free-pass email rotation from same IP (SEC_0002)
+  const ip = '198.51.100.99';
+  const fpA = await (await handleFreePass(
+    new Request('https://photoanim.net/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ email: 'a@example.com' }),
+    }),
+    env,
+    { now: () => t0 }
+  )).json();
+  for (let i = 0; i < 5; i++) {
+    const r = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, 'X-Client-Token': fpA.token },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+      }),
+      env,
+      { fetch: fakeGeminiFetch(['general']), now: () => t0 }
+    );
+    assert.equal(r.status, 200);
+  }
+  const fpB = await (await handleFreePass(
+    new Request('https://photoanim.net/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ email: 'b@example.com' }),
+    }),
+    env,
+    { now: () => t0 }
+  )).json();
+  const blockedB = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, 'X-Client-Token': fpB.token },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']), now: () => t0 }
+  );
+  assert.equal(blockedB.status, 402);
+  assert.equal((await blockedB.json()).code, 'FREE_QUOTA_EXCEEDED');
+
+  // 5. Oversized Content-Length rejected with 413 before buffering (SEC_0003)
+  const tooBig = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': String(80 * 1024 * 1024) },
+      body: '{}',
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(tooBig.status, 413);
+
+  // 6. Best-effort history: prompts still returned if prompt_history table write fails (BUG_0005)
+  env.DB._db.exec('DROP TABLE prompt_history');
+  const convNoHist = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': st2.creditCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), now: () => t0 }
+  );
+  assert.equal(convNoHist.status, 200);
+  const convNoHistBody = await convNoHist.json();
+  assert.equal(convNoHistBody.historySaved, false);
+  assert.ok(convNoHistBody.results[0].prompts.midjourney);
+});
