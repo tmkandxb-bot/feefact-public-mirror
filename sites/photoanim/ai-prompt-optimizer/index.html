@@ -168,22 +168,30 @@
       <p><strong>Optimized for Flux:</strong> "A candid natural-light photograph of a vintage red bicycle leaning against a weathered stone wall in a narrow European alley, warm golden hour side-lighting with soft shadows, shot on a 50mm lens with natural film texture and balanced 3:2 framing."</p>
       <p><strong>Optimized for Midjourney:</strong> "vintage red bicycle leaning against weathered stone wall in narrow alley, warm golden hour side-lighting, soft shadows, 50mm lens, natural film texture --ar 3:2 --stylize 150"</p>
 
-      <h3>Pairing photo extraction with prompt optimization</h3>
-      <p>A fast workflow for art directors, designers, and ecommerce teams is to start with a real reference photograph on our <a href="/">Image to Prompt Generator</a>, extract the scene's baseline lighting and composition, and then send that prompt here to adapt it for a different aspect ratio, lighting mood, or model family. If you want to assemble a scene from scratch with guided dropdowns, try our <a href="/image-prompt-generator/">Image Prompt Generator</a>.</p>
+      <h3>Pairing photo extraction with an AI prompt optimizer</h3>
+      <p>A fast workflow for art directors, designers, and ecommerce teams is to start with a real reference photograph on our <a href="/">Image to Prompt Generator</a>, extract the scene's baseline lighting and composition, and then send that prompt into this AI prompt optimizer to adapt it for a different aspect ratio, lighting mood, or model family. If you want to assemble a scene from scratch with guided dropdowns, try our <a href="/image-prompt-generator/">Image Prompt Generator</a>.</p>
 
       <h2>Frequently asked questions</h2>
       <div class="faq">
         <details>
-          <summary>Why remove words like "8k" and "masterpiece" from image prompts?</summary>
+          <summary>Why isn't my AI-generated image accurate, and how does an AI prompt optimizer help?</summary>
+          <p>Draft prompts often bury the main subject under conversational requests ("please create an image of...") and conflicting buzzwords. This AI prompt optimizer strips filler and legacy tags first, then rebuilds the prompt in clean syntax for your chosen model.</p>
+        </details>
+        <details>
+          <summary>Why does the AI prompt optimizer remove words like "8k", "masterpiece", and "trending on artstation"?</summary>
           <p>Modern models such as Midjourney v6+, Flux, and Nano Banana already default to high resolution. Legacy quality tags often bias outputs toward generic CGI shine rather than natural photography or intentional illustration.</p>
         </details>
         <details>
-          <summary>Can I optimize prompts extracted from my uploaded photos?</summary>
-          <p>Yes. After generating a prompt on the <a href="/">homepage</a>, click "Optimize prompt" under the output box to carry the text straight into this tool.</p>
+          <summary>How do prompts differ between Midjourney, Flux, and Nano Banana in the AI prompt optimizer?</summary>
+          <p>Selecting Midjourney adds clean <code>--ar</code>, <code>--stylize</code>, and <code>--no</code> flags without duplicating existing parameters; Flux rewrites the prompt into natural photographic prose; and Nano Banana structures the scene, camera, lighting, and exclusions clearly.</p>
         </details>
         <details>
-          <summary>Does PhotoAnim store the prompts I optimize here?</summary>
-          <p>No. The AI Prompt Optimizer runs completely in your browser. Nothing you paste on this page is sent to a server. PhotoAnim does not generate images, videos or audio.</p>
+          <summary>Can I send prompts from uploaded photos straight into the AI prompt optimizer?</summary>
+          <p>Yes. After generating a prompt on our <a href="/">Image to Prompt Generator</a>, click "Optimize prompt" under the output box to carry the text privately into this AI prompt optimizer via browser session storage (never in the URL).</p>
+        </details>
+        <details>
+          <summary>Does this AI prompt optimizer store my prompts or generate images?</summary>
+          <p>No. The AI prompt optimizer runs completely in your browser—nothing you paste is sent to a server. PhotoAnim does not generate images, videos or audio.</p>
         </details>
       </div>
     </div>
