@@ -16,6 +16,7 @@ const body = "mt-4 leading-relaxed text-slate-700";
 const note = "mt-4 text-sm leading-relaxed text-slate-500";
 const cell = "py-2 pr-4 align-top";
 const num = "py-2 pl-4 text-right tabular-nums";
+const tierNum = "py-2 pl-2 text-right tabular-nums sm:pl-4";
 const percent = (rate: number) => `${Number((rate * 100).toFixed(2))}%`;
 const usd = (amount: number) => `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const usd0 = (amount: number) => `$${amount.toLocaleString("en-US")}`;
@@ -76,9 +77,9 @@ export default function ReferralFeePage() {
     <section className={card} aria-labelledby="tier-heading">
       <h2 id="tier-heading" className="text-2xl font-bold">Sales above {threshold}: Collectibles and Pre-Owned</h2>
       <p className={body}>In Collectibles and Pre-Owned, any part of a sale over {threshold} is charged {percent(us.overTenThousand)}. The first {threshold} is still charged the category rate.</p>
-      <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm">
-        <thead><tr className="border-b text-slate-500"><th scope="col" className="py-2">Sale</th><th scope="col" className={num}>Most categories ({percent(us.standard)})</th><th scope="col" className={num}>Collectibles</th><th scope="col" className={num}>Pre-Owned</th></tr></thead>
-        <tbody>{highValueSales.map(sale => <tr key={sale} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{usd0(sale)}</th><td className={num}>{usd(referralFee(sale, us.standard))}</td><td className={num}>{usd(referralFee(sale, collectibles.rate, true))}</td><td className={num}>{usd(referralFee(sale, preOwned.rate, true))}</td></tr>)}</tbody>
+      <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-xs sm:text-sm">
+        <thead><tr className="border-b align-bottom text-slate-500"><th scope="col" className="py-2">Sale</th><th scope="col" className={tierNum}>Collectibles</th><th scope="col" className={tierNum}>Pre-Owned</th><th scope="col" className={tierNum}>Most categories ({percent(us.standard)})</th></tr></thead>
+        <tbody>{highValueSales.map(sale => <tr key={sale} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{usd0(sale)}</th><td className={tierNum}>{usd0(referralFee(sale, collectibles.rate, true))}</td><td className={tierNum}>{usd0(referralFee(sale, preOwned.rate, true))}</td><td className={tierNum}>{usd0(referralFee(sale, us.standard))}</td></tr>)}</tbody>
       </table></div>
       <p className={note}>How the {usd0(split)} Collectibles row is worked out: {percent(collectibles.rate)} × {threshold} + {percent(us.overTenThousand)} × {usd0(over)} = {usd0(us.highValueThreshold * collectibles.rate)} + {usd0(over * us.overTenThousand)} = {usd0(referralFee(split, collectibles.rate, true))}. Sale amounts are examples.</p>
     </section>
