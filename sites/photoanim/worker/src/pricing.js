@@ -29,7 +29,8 @@ export const QUOTAS = Object.freeze({
   FREE_DAILY_LIMIT: 5,
   FREE_BATCH_MAX: 1,
   PAID_BATCH_MAX: 10,
-  MAX_IMAGE_BYTES: 10 * 1024 * 1024,
+  MAX_IMAGE_BYTES: 5 * 1024 * 1024,          // 5 MiB per image (10x base64 ~67 MiB < 100 MiB CF ingress cap)
+  MAX_REQUEST_BYTES: 75 * 1024 * 1024,       // 75 MiB hard request body cap
   ALLOWED_MIME_TYPES: Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/gif']),
   ALL_FORMATS: Object.freeze(['midjourney', 'flux', 'nano_banana', 'general']),
   FREE_FORMATS: Object.freeze(['general']),

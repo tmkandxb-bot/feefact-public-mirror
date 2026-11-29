@@ -294,6 +294,13 @@ async function rollbackQuota(env, caller, count, nowIso) {
 }
 
 async function parseConvertRequest(request) {
+  const contentLength = Number(request.headers.get('Content-Length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > QUOTAS.MAX_REQUEST_BYTES) {
+    const err = new Error('Request payload exceeds maximum allowed size (75 MB).');
+    err.status = 413;
+    throw err;
+  }
+
   const ct = (request.headers.get('Content-Type') || '').toLowerCase();
   if (ct.includes('multipart/form-data')) {
     const form = await request.formData();
@@ -305,10 +312,31 @@ async function parseConvertRequest(request) {
         }
       }
     }
+    if (files.length > QUOTAS.PAID_BATCH_MAX) {
+      const err = new Error(`Maximum ${QUOTAS.PAID_BATCH_MAX} images per batch.`);
+      err.status = 400;
+      throw err;
+    }
     const images = [];
-    for (const file of files) {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (typeof file.size === 'number' && file.size > QUOTAS.MAX_IMAGE_BYTES) {
+        const err = new Error(`Image #${i + 1} exceeds 5 MB limit.`);
+        err.status = 413;
+        throw err;
+      }
       const mimeType = String(file.type || '').toLowerCase();
+      if (!QUOTAS.ALLOWED_MIME_TYPES.includes(mimeType)) {
+        const err = new Error(`Image #${i + 1} has unsupported MIME type. Allowed: JPEG, PNG, WebP, GIF.`);
+        err.status = 400;
+        throw err;
+      }
       const buf = new Uint8Array(await file.arrayBuffer());
+      if (buf.byteLength > QUOTAS.MAX_IMAGE_BYTES) {
+        const err = new Error(`Image #${i + 1} exceeds 5 MB limit.`);
+        err.status = 413;
+        throw err;
+      }
       images.push({
         mimeType,
         byteLength: buf.byteLength,
@@ -331,7 +359,13 @@ async function parseConvertRequest(request) {
     };
   }
 
-  const body = await request.json();
+  const rawText = await request.text();
+  if (rawText.length > QUOTAS.MAX_REQUEST_BYTES) {
+    const err = new Error('Request payload exceeds maximum allowed size (75 MB).');
+    err.status = 413;
+    throw err;
+  }
+  const body = JSON.parse(rawText);
   const rawImages = Array.isArray(body && body.images)
     ? body.images
     : body && body.image
@@ -434,15 +468,23 @@ export async function handleConvert(request, env, deps = {}) {
     return json({ error: 'Conversion service is not configured.' }, 503, request, env);
   }
 
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  // Pre-validate header credit code before buffering large uploads.
+  if (request.headers.get('X-Credit-Code')) {
+    const preAuth = await resolveCaller(request, env, {}, nowMs);
+    if (preAuth.error) return json({ error: preAuth.error }, preAuth.status, request, env);
+  }
+
   let parsed;
   try {
     parsed = await parseConvertRequest(request);
-  } catch {
-    return json({ error: 'Invalid request payload.' }, 400, request, env);
+  } catch (err) {
+    const status = err && err.status ? err.status : 400;
+    return json({ error: (err && err.status ? err.message : 'Invalid request payload.') }, status, request, env);
   }
 
-  const nowMs = deps.now ? deps.now() : Date.now();
-  const nowIso = new Date(nowMs).toISOString();
   const caller = await resolveCaller(request, env, {
     creditCode: parsed.creditCode,
     clientToken: parsed.clientToken,
@@ -466,7 +508,7 @@ export async function handleConvert(request, env, deps = {}) {
     }
     if (img.byteLength <= 0 || img.byteLength > QUOTAS.MAX_IMAGE_BYTES) {
       return json({
-        error: `Image #${i + 1} must be valid base64/binary data under 10 MB.`,
+        error: `Image #${i + 1} must be valid base64/binary data under 5 MB.`,
       }, 400, request, env);
     }
   }
