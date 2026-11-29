@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   currency TEXT NOT NULL,
   next_billing_date TEXT,
   cancelled_at TEXT,
+  last_event_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

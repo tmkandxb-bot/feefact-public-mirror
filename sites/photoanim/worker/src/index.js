@@ -849,10 +849,15 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       return json({ received: true, duplicate, fulfilled: false });
     }
 
+    const eventTsMs = event.timestamp ? Date.parse(String(event.timestamp)) : NaN;
+    const eventTsIso = Number.isFinite(eventTsMs) ? new Date(eventTsMs).toISOString() : nowIso;
     const nextBilling = data.next_billing_date ? String(data.next_billing_date) : null;
     const existingSub = await env.DB.prepare(
-      'SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?2'
+      'SELECT credit_code_id, last_event_at FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?2'
     ).bind(subId, mode).first();
+    if (existingSub && existingSub.last_event_at && Date.parse(existingSub.last_event_at) > Date.parse(eventTsIso)) {
+      return json({ received: true, duplicate, ignored: 'stale_subscription_event' });
+    }
     let cc = null;
     if (existingSub && existingSub.credit_code_id) {
       cc = await env.DB.prepare('SELECT * FROM credit_codes WHERE id = ?1')
@@ -862,36 +867,40 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       cc = await createCreditCode(env, buyerEmail, mode, nowIso);
     }
 
-    await env.DB.prepare(
-      `INSERT INTO subscriptions (
-         dodo_subscription_id, credit_code_id, email, product_id, mode, status,
-         amount_cents, currency, next_billing_date, created_at, updated_at
-       ) VALUES (?1, ?2, ?3, ?4, ?5, 'active', ?6, ?7, ?8, ?9, ?9)
-       ON CONFLICT(dodo_subscription_id) DO UPDATE SET
-         status = 'active',
-         next_billing_date = excluded.next_billing_date,
-         cancelled_at = NULL,
-         updated_at = excluded.updated_at`
-    ).bind(
-      subId, cc.id, buyerEmail, productId, mode,
-      recurringAmount ?? PLANS.pro_monthly.amountCents, paidCurrency, nextBilling, nowIso
-    ).run();
-
-    await env.DB.prepare(
-      `UPDATE credit_codes
-       SET subscription_id = ?1, subscription_status = 'active',
-           subscription_expires_at = ?2, updated_at = ?3
-       WHERE id = ?4`
-    ).bind(subId, nextBilling, nowIso, cc.id).run();
-
+    const subStmts = [
+      env.DB.prepare(
+        `INSERT INTO subscriptions (
+           dodo_subscription_id, credit_code_id, email, product_id, mode, status,
+           amount_cents, currency, next_billing_date, last_event_at, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, 'active', ?6, ?7, ?8, ?9, ?10, ?10)
+         ON CONFLICT(dodo_subscription_id) DO UPDATE SET
+           status = 'active',
+           next_billing_date = excluded.next_billing_date,
+           cancelled_at = NULL,
+           last_event_at = excluded.last_event_at,
+           updated_at = excluded.updated_at`
+      ).bind(
+        subId, cc.id, buyerEmail, productId, mode,
+        recurringAmount ?? PLANS.pro_monthly.amountCents, paidCurrency, nextBilling, eventTsIso, nowIso
+      ),
+      env.DB.prepare(
+        `UPDATE credit_codes
+         SET subscription_id = ?1, subscription_status = 'active',
+             subscription_expires_at = ?2, updated_at = ?3
+         WHERE id = ?4`
+      ).bind(subId, nextBilling, nowIso, cc.id),
+    ];
     if (order && order.status === 'pending') {
-      await env.DB.prepare(
-        `UPDATE orders
-         SET status = 'paid', dodo_subscription_id = ?2, buyer_email = ?3,
-             paid_amount_cents = ?4, amount_check = 'ok', credit_code_id = ?5, paid_at = ?6
-         WHERE id = ?1 AND status = 'pending'`
-      ).bind(order.id, subId, buyerEmail, recurringAmount ?? order.amount_cents, cc.id, nowIso).run();
+      subStmts.push(
+        env.DB.prepare(
+          `UPDATE orders
+           SET status = 'paid', dodo_subscription_id = ?2, buyer_email = ?3,
+               paid_amount_cents = ?4, amount_check = 'ok', credit_code_id = ?5, paid_at = ?6
+           WHERE id = ?1 AND status = 'pending'`
+        ).bind(order.id, subId, buyerEmail, recurringAmount ?? order.amount_cents, cc.id, nowIso)
+      );
     }
+    await env.DB.batch(subStmts);
 
     return json({ received: true, duplicate, fulfilled: true });
   }
@@ -911,21 +920,32 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       'subscription.on_hold': 'on_hold',
     };
     const nextStatus = statusMap[eventType];
+    const eventTsMs = event.timestamp ? Date.parse(String(event.timestamp)) : NaN;
+    const eventTsIso = Number.isFinite(eventTsMs) ? new Date(eventTsMs).toISOString() : nowIso;
+    const existingSub = await env.DB.prepare(
+      'SELECT last_event_at FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?2'
+    ).bind(subId, mode).first();
+    if (existingSub && existingSub.last_event_at && Date.parse(existingSub.last_event_at) > Date.parse(eventTsIso)) {
+      return json({ received: true, duplicate, ignored: 'stale_subscription_event' });
+    }
+
     const cancelledAt = eventType === 'subscription.cancelled'
       ? String(data.cancelled_at || nowIso)
       : null;
 
-    await env.DB.prepare(
-      `UPDATE subscriptions
-       SET status = ?2, cancelled_at = COALESCE(?3, cancelled_at), updated_at = ?4
-       WHERE dodo_subscription_id = ?1 AND mode = ?5`
-    ).bind(subId, nextStatus, cancelledAt, nowIso, mode).run();
-
-    await env.DB.prepare(
-      `UPDATE credit_codes
-       SET subscription_status = ?2, updated_at = ?3
-       WHERE subscription_id = ?1 AND mode = ?4`
-    ).bind(subId, nextStatus, nowIso, mode).run();
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE subscriptions
+         SET status = ?2, cancelled_at = COALESCE(?3, cancelled_at),
+             last_event_at = ?4, updated_at = ?5
+         WHERE dodo_subscription_id = ?1 AND mode = ?6`
+      ).bind(subId, nextStatus, cancelledAt, eventTsIso, nowIso, mode),
+      env.DB.prepare(
+        `UPDATE credit_codes
+         SET subscription_status = ?2, updated_at = ?3
+         WHERE subscription_id = ?1 AND mode = ?4`
+      ).bind(subId, nextStatus, nowIso, mode),
+    ]);
 
     return json({ received: true, duplicate, status: nextStatus });
   }
