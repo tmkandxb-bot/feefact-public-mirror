@@ -52,8 +52,9 @@ export const DISPOSABLE_DOMAINS = new Set([
   'linshiyouxiang.net', 'bccto.me', 'chacuo.net', '027168.com',
 ]);
 
-// Lowercase, drop a "+tag", and for Gmail ignore dots and the googlemail.com spelling:
-// all of these deliver to the same mailbox, so they must count as the same free pass.
+// Lowercase, drop a "+tag", for Gmail ignore dots and the googlemail.com spelling, and fold Apple's
+// me.com / mac.com spellings into icloud.com: all of these deliver to the same mailbox, so they must
+// count as the same free pass.
 export function canonicalEmail(email) {
   const at = email.lastIndexOf('@');
   let local = email.slice(0, at).toLowerCase();
@@ -61,6 +62,7 @@ export function canonicalEmail(email) {
   const plus = local.indexOf('+');
   if (plus > 0) local = local.slice(0, plus);
   if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'me.com' || domain === 'mac.com') domain = 'icloud.com';
   if (domain === 'gmail.com') local = local.replace(/\./g, '');
   return `${local}@${domain}`;
 }
