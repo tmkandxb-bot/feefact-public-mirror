@@ -13,8 +13,8 @@ DODO_ENVIRONMENT = "test"             # Locked to Test Mode in this build.
 SITE_ORIGIN = "https://photoanim.net"
 GEMINI_MODEL = "gemini-2.5-flash"     # Vision model
 # Dodo Payments Test Mode product IDs (pdt_xxx). Created in Dodo dashboard; not secret.
-DODO_PRODUCT_ID_CREDITS_200 = ""      # $4.99 USD one-time (200 credits)
-DODO_PRODUCT_ID_PRO_MONTHLY = ""      # $9.99 USD / month subscription
+DODO_PRODUCT_ID_CREDITS_200 = "pdt_0Nt20e6HPDcJFTse36MlP8ED"      # $4.99 USD one-time (200 credits)
+DODO_PRODUCT_ID_PRO_MONTHLY = "pdt_0Nt21ZKvuNWYRJGbV4yne"      # $9.99 USD / month subscription
 
 [[d1_databases]]
 binding = "DB"
