@@ -6,7 +6,7 @@ export const verifiedOn = "November 29, 2026";
 
 export const sources = {
   usReferral: { title: "TikTok Shop US: Referral Fees by Category", url: "https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en", pageDate: "December 1, 2026", readOn: "December 6, 2026" },
-  usAuction: { title: "TikTok Shop US: 26Q4 Seller LIVE Auction Referral Fee Reduction Policy", url: "https://seller-us.tiktok.com/university/essay?knowledge_id=6219480922474258", pageDate: "November 27, 2026" },
+  usAuction: { title: "TikTok Shop US: 26Q4 Seller LIVE Auction Referral Fee Reduction Policy", url: "https://seller-us.tiktok.com/university/essay?knowledge_id=6219480922474258", pageDate: "December 4, 2026", readOn: "December 6, 2026" },
   usFbt: { title: "TikTok Shop US: FBT Rate Card & FAQ", url: "https://seller-us.tiktok.com/university/essay?knowledge_id=3507056320268087&lang=en", pageDate: "November 10, 2026" },
   usPolicyPulse: { title: "TikTok Shop US: Policy Pulse (October 2026)", url: "https://seller-us.tiktok.com/university/essay?knowledge_id=3634802985453313&lang=en", pageDate: "November 5, 2026" },
   usLogistics: { title: "TikTok Shop US: Logistics & Fulfillment", url: "https://seller-us.tiktok.com/university/essay?knowledge_id=7740101263378189&lang=en", pageDate: "September 9, 2026" },
@@ -20,9 +20,6 @@ export type SourceKey = keyof typeof sources;
 export const rates = {
   us: { standard: 0.06, jewelryAndPreOwned: 0.05 },
   auction: { newSeller: 0.04, existingSellerHighValue: 0.03, jewelryMinimum: 1500, otherMinimum: 500, weeklyCap: 400000, startingBid: 1 },
-  // Black Friday (BFCM) auction reduction, November 1 to December 1, 2026 (PT). The official page lists two
-  // different sets of peak days, so no peak dates are stored here.
-  auctionBlackFriday: { peakDay: 0.03, newSellerOtherDays: 0.04, existingSellerNov8to11: 0.05, highValue: 0.03 },
   uk: { standard: 0.09 },
   eu: { standard: 0.09, electronics: 0.07, newSellerTierOne: 0.04, newSellerTierOneDays: 60, newSellerTierTwo: 0.02, newSellerTierTwoDays: 90 },
   signatureService: 3.95,
@@ -69,7 +66,6 @@ export type Change = { date: string; market: "US" | "UK" | "EU"; change: string;
 
 // Newest first.
 export const changes: readonly Change[] = [
-  { date: "Nov 1 – Dec 1, 2026", market: "US", change: "Black Friday Seller LIVE Auction reduction on qualifying auctions with a $1 starting bid, on top of the Q4 policy below. On peak days, new and existing auction sellers both pay 3%. On other days new auction sellers pay 4%; existing auction sellers pay 5% on November 8–11 and get no reduction on the remaining non-peak days. High-value orders (jewelry $1,500 and up, other targeted categories $500 and up) pay 3% throughout. TikTok's page lists two different sets of peak days, so check the dates there.", status: "Official", source: "usAuction" },
   { date: "Nov 1, 2026", market: "US", change: "FBT: fulfillment fee reduced for single-unit items in the 70 lb to 150 lb tiers. Exit Inventory Shipping Fee also changes: the heading of TikTok's rate card page dates it November 1, 2026 and the fee's own section dates it November 10, 2026.", status: "Official", source: "usFbt" },
   { date: "Oct 30 – Dec 31, 2026", market: "US", change: "High-Value Product Referral Fee Promotion: in the listed categories, the part of a sale above the category threshold ($1,500, $3,000 or $4,500) is charged 2.9%. The category's own 5% or 6% still applies up to the threshold. Applied automatically, with no enrollment. TikTok's table page dated December 1, 2026 carries this policy and no longer has the earlier note that charged 3% on the part of a Collectibles or Pre-Owned sale above $10,000.", status: "Official", source: "usReferral" },
   { date: "Oct 1 – Dec 31, 2026", market: "US", change: "Seller LIVE Auction referral fee temporarily reduced on auctions with a $1 starting bid: 4% for qualifying new auction sellers, 3% for high-value orders from existing sellers (jewelry $1,500 and up, other targeted categories $500 and up). Capped at $400,000 of qualified auction sales per seller per week. Ends December 31, 2026.", status: "Official", source: "usAuction" },
@@ -95,4 +91,4 @@ export function feeAtRates(amount: number, rateList: readonly number[]) {
 }
 
 // Order amounts below are illustrations, not published figures.
-export const examples = { usOrder: 35, auctionOrder: 600, auctionSmallOrder: 200, euOrder: 100 } as const;
+export const examples = { usOrder: 35, auctionOrder: 600, euOrder: 100 } as const;
