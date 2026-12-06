@@ -26,7 +26,7 @@ function makeEnv(overrides = {}) {
     DB: d1(),
     DODO_ENVIRONMENT: 'test',
     SITE_ORIGIN: 'https://photoanim.net',
-    GEMINI_MODEL: 'gemini-2.5-flash',
+    GEMINI_MODEL: 'gemini-3.5-flash-lite',
     GEMINI_API_KEY: 'fake-gemini-key',
     DODO_PAYMENTS_API_KEY: 'fake-dodo-api-key',
     DODO_PAYMENTS_WEBHOOK_KEY: WEBHOOK_SECRET,
