@@ -4,8 +4,10 @@ import { baseExample, exceptions, highValueSales, referralFee, standardCategorie
 
 const description = "TikTok Shop's US referral fee from the official table: 6% for most categories, 5% for five fine-jewelry sub-categories and Pre-Owned. UK and EU: 9%.";
 
+const title = "TikTok Shop Referral Fee by Category: Official Rates";
+
 export const metadata: Metadata = {
-  title: "TikTok Shop Referral Fee by Category: Official Rates",
+  title,
   description,
   alternates: { canonical: "https://feefact.com/tiktok-shop-referral-fee/" },
 };
@@ -39,12 +41,13 @@ export default function ReferralFeePage() {
     { question: "Is the referral fee the same for every category?", answer: `No. Of the ${topLevelCategoryCount} top-level US categories, ${standardCategories.length} have a base rate of ${percent(us.standard)} in every sub-category. Jewelry Accessories & Derivatives has five sub-categories at ${percent(us.jewelryAndPreOwned)}, and Pre-Owned is ${percent(us.jewelryAndPreOwned)}. ${promoShort}; up to the threshold the category rate still applies.` },
     { question: "What is the referral fee calculated on?", answer: "On customer payment plus platform discount, minus tax. TikTok's page states that this base includes the shipping fee paid by the customer." },
     { question: "What is the referral fee in the UK and EU?", answer: `The UK commission fee is ${percent(uk.standard)}, VAT included. The EU commission is ${percent(eu.standard)}, with ${percent(eu.electronics)} for the listed Electronics categories. Both markets publish reductions for eligible sellers.` },
+    { question: "Does affiliate commission stack on top of the referral fee?", answer: "Yes. Creator commission is set by the seller and is charged separately from the referral fee." },
     { question: "How do I check the rate I am actually charged?", answer: "Divide the referral fee on a settlement line by its fee base and compare the result with the rate for that product's category. The Settlement Checker does this for every line of a settlement file." },
   ];
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
   return <main className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
-    <h1 className="text-4xl font-bold tracking-tight">TikTok Shop Referral Fee: The Official Rate for Every Category</h1>
+    <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
     <p className="mt-5 text-lg text-slate-600">The US referral fee by category, how the fee base is worked out, and the UK and EU rates, taken only from TikTok Shop&apos;s own published pages.</p>
     <p className="mt-3 text-sm text-slate-500">Maintained by FeeFact · We re-verify rates monthly · Rates last verified: {verifiedOn}</p>
 
@@ -136,7 +139,7 @@ export default function ReferralFeePage() {
         <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fee-changes/"><h3 className="font-semibold">Fee Change Log</h3><p className="mt-1 text-sm text-slate-500">Every verified fee change, dated, with its official source.</p></a>
         <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fees/"><h3 className="font-semibold">All TikTok Shop Fees</h3><p className="mt-1 text-sm text-slate-500">The full breakdown of every fee a seller pays.</p></a>
       </div>
-      <p className={note}>More: <a className="underline" href="/tiktok-shop-new-seller-referral-fee/">New Seller Referral Fee</a> · <a className="underline" href="/tiktok-shop-refund-fee/">Refund Fee</a> · <a className="underline" href="/tiktok-shop-shipping-fees/">Shipping Fees</a> · <a className="underline" href="/tiktok-shop-settlement-checker/">Settlement Checker</a></p>
+      <p className={note}>More: <a className="underline" href="/tiktok-shop-new-seller-referral-fee/">New Seller Referral Fee</a> · <a className="underline" href="/tiktok-shop-refund-fee/">Refund Fee</a> · <a className="underline" href="/tiktok-shop-shipping-fees/">Shipping Fees</a> · <a className="underline" href="/tiktok-shop-settlement-checker/">Settlement Checker</a> · <a className="underline" href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a className="underline" href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a className="underline" href="/tiktok-shop-affiliate-commission/">Affiliate Commission</a> · <a className="underline" href="/how-to-check-tiktok-shop-settlement/">How to check your settlement</a></p>
     </div>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
   </main>;

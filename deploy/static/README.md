@@ -1,6 +1,6 @@
 # FeeFact: five-page Worker asset handoff
 
-This is a one-time export from mirror main `361bbc39e2a0ed956db33e5eecd1ff8efbef731c`, using the five pre-rendered Next pages and the public production HTML for the existing site header, footer, CTA and related links. `app/` and `lib/` remain the source for fee content; do not edit rates in this snapshot. The HTML embeds its CSS and contains no runtime JS, Next chunks, fonts, or image asset dependencies. FAQ JSON-LD is included as data, not as executable JavaScript.
+This is a one-time export based on mirror main `361bbc39e2a0ed956db33e5eecd1ff8efbef731c` and the source revisions in PR #101. It combines five pre-rendered Next pages with the public production site header and footer and preserves existing CTA and related-tool link destinations without duplicating groups. `app/` and `lib/` remain the source for fee content; do not edit rates in this snapshot. The HTML embeds its CSS and contains no runtime JS, Next chunks, fonts, or image asset dependencies. FAQ JSON-LD is included as data, not as executable JavaScript.
 
 ## Apply and preview (site owner)
 
@@ -43,6 +43,6 @@ The five pages use December 6, 2026 for FeeFact’s verification date, including
 17. SERP top 10 comparison 未核实. Concrete content additions include threshold examples, country-by-country eligibility, return-shipping rules and the FBT rate card.
 18. UGC detail noindex/robots not applicable; no UGC pages added.
 19. GSC, Crawler Hints and IndexNow 未核实; no production access.
-20. Screaming Frog pre/post crawls 未核实. Once the owner sets launch day D, schedule the rescan on D+1 and review on D+14 (e.g. Dec 7 and Dec 20 for a Dec 6 launch); calendar dates 未核实 until launch is booked.
+20. Screaming Frog pre/post crawls 未核实. For a December 6, 2026 launch, schedule the rescan for December 7 and the review for December 20, 2026. For a December 7 launch, schedule the rescan for December 8 and the review for December 21, 2026. If launch moves, use D+1 and D+14.
 
 Production bundle, Worker preview and deployment remain owner-side; the five static files were checked locally, not against the staged bundle.

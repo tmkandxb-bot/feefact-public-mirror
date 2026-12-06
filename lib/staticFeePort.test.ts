@@ -38,6 +38,11 @@ describe("static fee page handoff", () => {
     expect(manifest).toContain(`${createHash("sha256").update(html).digest("hex")}  ${path}\n`);
     expect(html).toContain(`href="https://feefact.com/${route}/" rel="canonical"`);
     expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+    const title = html.match(/<title>([^<]+)<\/title>/)?.[1] ?? "";
+    expect(title).toMatch(/^TikTok Shop .+/);
+    expect(title.length).toBeLessThan(60);
+    expect(html.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1]).toBe(title);
+    expect(html.match(/>Related FeeFact tools<\/strong>/g)).toHaveLength(1);
     expect(html).toContain(`✓ Rates verified ${verifiedOn}`);
     expect(html).toContain(`Rates last verified ${verifiedOn}.`);
     expect(html).toMatch(new RegExp(`last verified: (?:<!-- -->)?${verifiedOn}`, "i"));
@@ -45,5 +50,21 @@ describe("static fee page handoff", () => {
     expect(html.match(/<script\b[^>]*>/g)).toEqual(['<script type="application/ld+json">']);
     expect(html).not.toMatch(/\/_next\/|(?<![\d.])8%|\b3% (?:promo|[·—] new seller)/i);
     for (const figure of figures) expect(html).toContain(figure);
+  });
+
+  it("keeps one fee-change alerts CTA with a link to pricing", () => {
+    const html = readFileSync(join(root, "site/tiktok-shop-fee-changes/index.html"), "utf8");
+    expect(html.match(/>Fee-change alerts<\/strong>/g)).toHaveLength(1);
+    expect(html).toMatch(/Fee-change alerts<\/strong>[^\n]+href="\/pricing\/">FeeFact Pro/);
+  });
+
+  it("keeps the referral commission FAQ in sync with its JSON-LD without an unverified range", () => {
+    const html = readFileSync(join(root, "site/tiktok-shop-referral-fee/index.html"), "utf8");
+    const question = "Does affiliate commission stack on top of the referral fee?";
+    const answer = "Yes. Creator commission is set by the seller and is charged separately from the referral fee.";
+    const json = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)![1]);
+    expect(html).toContain(`${question}</h3><p class="mt-2 leading-relaxed text-slate-600">${answer}</p>`);
+    expect(json.mainEntity.find(({ name }: { name: string }) => name === question).acceptedAnswer.text).toBe(answer);
+    expect(html).not.toMatch(/5[–-]20%/);
   });
 });
