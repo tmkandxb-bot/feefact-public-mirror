@@ -19,6 +19,16 @@ describe("static fee page handoff", () => {
     expect(manifest.trim().split("\n")).toHaveLength(pages.length);
   });
 
+  it.each([
+    ["tiktok-shop-refund-fee", "return-shipping"],
+    ["tiktok-shop-shipping-fees", "fbt-heading"],
+  ])("%s offsets the in-page destination below the sticky header", (route, target) => {
+    const html = readFileSync(join(root, "site", route, "index.html"), "utf8");
+    expect(html).toContain(`href="#${target}"`);
+    expect(html).toContain(`id="${target}"`);
+    expect(html).toContain(`#${target} { scroll-margin-top:`);
+  });
+
   it.each(pages)("%s is self-contained and carries the merged figures", (route, figures) => {
     const path = `site/${route}/index.html`;
     expect(readdirSync(join(root, "site", route))).toEqual(["index.html"]);
