@@ -28,7 +28,7 @@ function Extra({ id, children }: { id: keyof typeof extraSources; children?: Rea
 }
 
 export default function NewSellerReferralFeePage() {
-  const { us, uk, eu, auction, auctionBlackFriday: bfcm } = rates;
+  const { us, uk, eu, auction } = rates;
   const electronics = euTiers.map(tier => newSellerSaving(monthlyExample.order, tier.rate, eu.electronics));
   const [tierOne, tierTwo] = euTiers;
   const tierText = (tier: typeof euTiers[number]) => `${percent(tier.rate)} for ${tier.days} calendar days in ${list(tier.countries)}`;
@@ -81,7 +81,7 @@ export default function NewSellerReferralFeePage() {
       <ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-slate-700">
         <li>The <Extra id="usReferralUpdates">Referral Fee Updates</Extra> page says new sellers already enrolled in promotional plans continue on them. It gives no rate and no duration.</li>
         <li>The <Extra id="usSignUp">US seller sign-up page</Extra> advertises new-seller rewards and ad credits and states a {percent(us.standard)} commission.</li>
-        <li>One published reduction does name new sellers: the <Source id="usAuction">Seller LIVE Auction policy</Source> charges qualifying new auction sellers {percent(auction.newSeller)} on auctions with a ${auction.startingBid} starting bid, until December 31, 2026. From November 1 to December 1, 2026 the Black Friday reduction on top of it lowers that to {percent(bfcm.peakDay)} on peak days and on qualifying high-value orders. Both apply to auctions only.</li>
+        <li>One published reduction does name new sellers: the <Source id="usAuction">Seller LIVE Auction policy</Source> charges qualifying new auction sellers {percent(auction.newSeller)} on auctions with a ${auction.startingBid} starting bid, until December 31, 2026. It applies to auctions only.</li>
       </ul>
       <p className={note}>Earlier versions of this page stated a US new-seller rate. We could not find it on any official US page, so it has been removed.</p>
     </section>
@@ -97,9 +97,9 @@ export default function NewSellerReferralFeePage() {
 
     <section className={card} aria-labelledby="sources-heading">
       <h2 id="sources-heading" className="text-2xl font-bold">Official sources</h2>
-      <p className={body}>All read on {verifiedOn}.</p>
+      <p className={body}>Read on {verifiedOn}, unless a later date is shown.</p>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
-        {(["euCommission", "usReferral", "usAuction", "ukCommission"] as const).map(id => <li key={id}><Source id={id} /> — page dated {sources[id].pageDate}</li>)}
+        {(["euCommission", "usReferral", "usAuction", "ukCommission"] as const).map(id => <li key={id}><Source id={id} /> — page dated {sources[id].pageDate}{"readOn" in sources[id] ? `, read ${sources[id].readOn}` : ""}</li>)}
         {(Object.keys(extraSources) as (keyof typeof extraSources)[]).map(id => <li key={id}><Extra id={id} /></li>)}
       </ul>
     </section>

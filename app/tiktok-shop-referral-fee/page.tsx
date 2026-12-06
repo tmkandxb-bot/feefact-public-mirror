@@ -26,7 +26,7 @@ function Source({ id, children }: { id: SourceKey; children?: React.ReactNode })
 }
 
 export default function ReferralFeePage() {
-  const { us, uk, eu, auction, auctionBlackFriday: bfcm } = rates;
+  const { us, uk, eu, auction } = rates;
   const promoPeriod = `${promo.from} to ${promo.through}`;
   const thresholdList = highValueThresholds.map(usd0).join(", ").replace(/, ([^,]*)$/, " or $1");
   const [lowTier, midTier, highTier] = highValueThresholds;
@@ -106,7 +106,7 @@ export default function ReferralFeePage() {
 
     <section className={card} aria-labelledby="reduced-heading">
       <h2 id="reduced-heading" className="text-2xl font-bold">A temporary US reduction: Seller LIVE Auction</h2>
-      <p className={body}>Until December 31, 2026, the <Source id="usAuction">Seller LIVE Auction policy</Source> lowers the referral fee on auctions with a ${auction.startingBid} starting bid: {percent(auction.newSeller)} for qualifying new auction sellers and {percent(auction.existingSellerHighValue)} on high-value orders from existing sellers, up to {usd0(auction.weeklyCap)} of qualified auction sales per seller per week. From November 1 to December 1, 2026 a Black Friday reduction applies on top: on its peak days qualifying new and existing auction sellers both pay {percent(bfcm.peakDay)}, and qualifying high-value orders pay {percent(bfcm.highValue)} throughout. Both apply to auctions only. The dated entries are in the <a className={link} href="/tiktok-shop-fee-changes/">fee change log</a>.</p>
+      <p className={body}>Until December 31, 2026, the <Source id="usAuction">Seller LIVE Auction policy</Source> lowers the referral fee on auctions with a ${auction.startingBid} starting bid: {percent(auction.newSeller)} for qualifying new auction sellers and {percent(auction.existingSellerHighValue)} on high-value orders from existing sellers, up to {usd0(auction.weeklyCap)} of qualified auction sales per seller per week. It applies to auctions only. The dated entries are in the <a className={link} href="/tiktok-shop-fee-changes/">fee change log</a>.</p>
     </section>
 
     <section className={card} aria-labelledby="check-heading">
@@ -121,9 +121,9 @@ export default function ReferralFeePage() {
 
     <section className={card} aria-labelledby="sources-heading">
       <h2 id="sources-heading" className="text-2xl font-bold">Official sources</h2>
-      <p className={body}>All read on {verifiedOn}.</p>
+      <p className={body}>Read on {verifiedOn}, unless a later date is shown.</p>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
-        {(["usReferral", "ukCommission", "euCommission", "usAuction"] as const).map(id => <li key={id}><Source id={id} /> — page dated {sources[id].pageDate}</li>)}
+        {(["usReferral", "ukCommission", "euCommission", "usAuction"] as const).map(id => <li key={id}><Source id={id} /> — page dated {sources[id].pageDate}{"readOn" in sources[id] ? `, read ${sources[id].readOn}` : ""}</li>)}
       </ul>
     </section>
 
