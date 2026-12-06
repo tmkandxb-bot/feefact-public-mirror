@@ -27,13 +27,12 @@ const th = "py-3 pr-4 font-medium";
 const td = "py-3 pr-4";
 
 export default function RefundFeePage() {
-  const [promo, jewelry, , reported] = refund.referralRates;
+  const [jewelry, , reported] = refund.referralRates;
   const [exemptA, exemptB] = refund.exemptions;
   const { preOwned, reducedJewelry } = referral;
   const faqs = [
     { question: "Is the admin fee charged on every refund?", answer: `No. It is charged on most refunded US orders, deducted automatically from the referral fee being returned, but TikTok Shop's policy lists two cases with no refund administration fee: ${exemptA}, and ${exemptB}. On every other refund the fee applies and there is nothing to opt out of.` },
     { question: `Does the ${cap} cap apply per order or per SKU?`, answer: `Per SKU. A refunded order with two different SKUs can incur up to ${cap} on each one — the cap does not pool across the order.` },
-    { question: `Do new sellers on the ${percent(promo.rate)} promo pay the admin fee too?`, answer: `Yes, but ${share} of a smaller referral fee. A refunded ${whole(35)} order costs ${money(adminFee(35, promo.rate))} in admin fees at ${percent(promo.rate)}, against ${money(adminFee(35))} at ${percent(standard)} — the promo quietly cuts your refund cost as well as your referral fee.` },
     { question: "Can I avoid the admin fee?", answer: "Only in the two exempt cases above; otherwise it is charged automatically on refunds. The lever is the return rate itself: accurate sizing charts, honest photos and clear descriptions. Every point of return rate you cut is admin fees you never pay, before you count the return shipping you also save." },
     ...returnShippingFaqs,
   ];
@@ -131,7 +130,7 @@ export default function RefundFeePage() {
     </section>
 
     <section className="mt-14 max-w-3xl" aria-labelledby="faq-heading"><h2 id="faq-heading" className="text-2xl font-bold">Frequently asked questions</h2>{faqs.map(faq => <div key={faq.question} className="mt-6"><h3 className="font-semibold">{faq.question}</h3><p className="mt-2 leading-relaxed text-slate-600">{faq.answer}</p></div>)}</section>
-    <p className="mt-12 text-sm text-slate-500">FeeFact is an independent tool, not affiliated with TikTok or ByteDance. <Link className="text-indigo-700 underline" href="/">All FeeFact tools</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-affiliate-commission">TikTok Shop affiliate commission</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-shipping-fees">TikTok Shop shipping fees</Link> · <Link className="text-indigo-700 underline" href="/tools/batch-sku-profit">Batch SKU profit calculator</Link></p>
+    <p className="mt-12 text-sm text-slate-500">FeeFact is an independent tool, not affiliated with TikTok or ByteDance. <Link className="text-indigo-700 underline" href="/">All FeeFact tools</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-affiliate-commission">TikTok Shop affiliate commission</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-shipping-fees">TikTok Shop shipping fees</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-vs-amazon-fees">TikTok Shop vs Amazon fees</Link> · <Link className="text-indigo-700 underline" href="/tools/batch-sku-profit">Batch SKU profit calculator</Link></p>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
   </main>;
 }

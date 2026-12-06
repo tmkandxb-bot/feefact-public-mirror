@@ -19,7 +19,7 @@ DODO_PRODUCT_ID_PRO_MONTHLY = ""      # $9.99 USD / month subscription
 [[d1_databases]]
 binding = "DB"
 database_name = "photoanim"
-database_id = ""                      # from `wrangler d1 create photoanim`
+database_id = "3ae95119-561a-427a-9c09-75a1aa84d9d4"                      # created 2026-11-29 via `wrangler d1 create photoanim` (WNAM)
 
 # Secrets (set with `wrangler secret put`, NEVER committed to git):
 #   GEMINI_API_KEY               Dedicated Google AI Studio key for photoanim.net
