@@ -10,6 +10,8 @@ import worker, {
   handleCreditsStatus,
   handleCreditsRecover,
   handleFreePass,
+  handleFreePassSendCode,
+  purgeOldVerifications,
   handleQuota,
   handleHistoryList,
   handleHistoryDelete,
@@ -30,8 +32,50 @@ function makeEnv(overrides = {}) {
     DODO_PAYMENTS_WEBHOOK_KEY: WEBHOOK_SECRET,
     DODO_PRODUCT_ID_CREDITS_200: 'pdt_test_credits_200',
     DODO_PRODUCT_ID_PRO_MONTHLY: 'pdt_test_pro_monthly',
+    RESEND_API_KEY: 'fake-resend-key',
+    FREE_PASS_EMAIL_FROM: 'PhotoAnim <verify@photoanim.net>',
     ...overrides,
   };
+}
+
+// Stands in for the Resend API and keeps what was "delivered", so tests read the code from the mailbox like a user would.
+function fakeMailbox() {
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    assert.equal(String(url), 'https://api.resend.com/emails');
+    assert.equal(init.headers.Authorization, 'Bearer fake-resend-key');
+    const body = JSON.parse(init.body);
+    sent.push({ to: body.to[0], from: body.from, code: body.text.match(/\b(\d{6})\b/)[1], idempotencyKey: init.headers['Idempotency-Key'] });
+    return new Response(JSON.stringify({ id: 'email_' + sent.length }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  return { sent, fetch: fetchFn, last: () => sent[sent.length - 1] };
+}
+
+function freePassRequest(path, body, ip) {
+  return new Request('https://photoanim.net' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(ip ? { 'CF-Connecting-IP': ip } : {}) },
+    body: JSON.stringify(body),
+  });
+}
+
+function sendCode(env, email, { ip, now, mailbox } = {}) {
+  return handleFreePassSendCode(
+    freePassRequest('/api/free-pass/send-code', { email }, ip), env,
+    { ...(now ? { now } : {}), fetch: (mailbox || fakeMailbox()).fetch }
+  );
+}
+
+function claim(env, body, { ip, now } = {}) {
+  return handleFreePass(freePassRequest('/api/free-pass', body, ip), env, now ? { now } : {});
+}
+
+// Full verified claim: request a code, read it from the fake mailbox, submit it.
+async function claimFreePass(env, email, { ip, now, token } = {}) {
+  const mailbox = fakeMailbox();
+  const sendRes = await sendCode(env, email, { ip, now, mailbox });
+  assert.equal(sendRes.status, 200);
+  return claim(env, { email, code: mailbox.last().code, ...(token ? { token } : {}) }, { ip, now });
 }
 
 function fakeGeminiFetch(formatsRequested) {
@@ -171,15 +215,7 @@ test('free pass gives 5 conversions per UTC day and resets next day', async () =
   const day1 = Date.parse('2026-11-29T10:00:00Z');
   const day2 = Date.parse('2026-11-30T01:00:00Z');
 
-  const fpRes = await handleFreePass(
-    new Request('https://photoanim.net/api/free-pass', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'user@example.com' }),
-    }),
-    env,
-    { now: () => day1 }
-  );
+  const fpRes = await claimFreePass(env, 'user@gmail.com', { now: () => day1 });
   assert.equal(fpRes.status, 200);
   const fp = await fpRes.json();
   assert.equal(fp.dailyLimit, 5);
@@ -725,15 +761,7 @@ test('review regressions: isolated codes, IP cap, partial refund, stale sub, ada
 
   // 4. Per-IP daily cap stops free-pass email rotation from same IP (SEC_0002)
   const ip = '198.51.100.99';
-  const fpA = await (await handleFreePass(
-    new Request('https://photoanim.net/api/free-pass', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
-      body: JSON.stringify({ email: 'a@example.com' }),
-    }),
-    env,
-    { now: () => t0 }
-  )).json();
+  const fpA = await (await claimFreePass(env, 'a@gmail.com', { ip: ip, now: () => t0 })).json();
   for (let i = 0; i < 5; i++) {
     const r = await handleConvert(
       new Request('https://photoanim.net/api/convert', {
@@ -746,15 +774,7 @@ test('review regressions: isolated codes, IP cap, partial refund, stale sub, ada
     );
     assert.equal(r.status, 200);
   }
-  const fpB = await (await handleFreePass(
-    new Request('https://photoanim.net/api/free-pass', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
-      body: JSON.stringify({ email: 'b@example.com' }),
-    }),
-    env,
-    { now: () => t0 }
-  )).json();
+  const fpB = await (await claimFreePass(env, 'b@gmail.com', { ip: ip, now: () => t0 })).json();
   const blockedB = await handleConvert(
     new Request('https://photoanim.net/api/convert', {
       method: 'POST',
@@ -1612,15 +1632,7 @@ test('QA fixes: test-mode lock, refund currency/is_partial/refund_id/409, sub to
 
   // QA #7: handleFreePass returns remaining consistent with per-IP daily cap
   const sharedIp = '198.51.100.200';
-  const fpFirst = await (await handleFreePass(
-    new Request('https://photoanim.net/api/free-pass', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': sharedIp },
-      body: JSON.stringify({ email: 'ip1@example.com' }),
-    }),
-    env,
-    { now: () => t0 }
-  )).json();
+  const fpFirst = await (await claimFreePass(env, 'ip1@gmail.com', { ip: sharedIp, now: () => t0 })).json();
   assert.equal(fpFirst.remaining, 5);
   for (let i = 0; i < 5; i++) {
     const r = await handleConvert(
@@ -1634,15 +1646,7 @@ test('QA fixes: test-mode lock, refund currency/is_partial/refund_id/409, sub to
     );
     assert.equal(r.status, 200);
   }
-  const fpSecond = await (await handleFreePass(
-    new Request('https://photoanim.net/api/free-pass', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': sharedIp },
-      body: JSON.stringify({ email: 'ip2@example.com' }),
-    }),
-    env,
-    { now: () => t0 }
-  )).json();
+  const fpSecond = await (await claimFreePass(env, 'ip2@gmail.com', { ip: sharedIp, now: () => t0 })).json();
   assert.equal(fpSecond.remaining, 0);
 
   // QA #4b: Concurrent first subscription.active deliveries bind only a single active credit code
@@ -3570,14 +3574,7 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
   const deps = { now: () => nowMs };
 
   // Free pass.
-  const fp = await (await handleFreePass(
-    new Request('https://photoanim.net/api/free-pass', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.20' },
-      body: JSON.stringify({ email: 'abort-free@example.com' }),
-    }),
-    env, deps
-  )).json();
+  const fp = await (await claimFreePass(env, 'abort-free@gmail.com', { ip: '203.0.113.20', now: deps.now })).json();
 
   // Credit pack (200 credits).
   const co = await (await handleCheckout(
@@ -3927,4 +3924,352 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
   } finally {
     env.DB.prepare = realPrepare;
   }
+});
+
+function convertWith(env, token, { ip, now } = {}) {
+  return handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Client-Token': token, ...(ip ? { 'CF-Connecting-IP': ip } : {}) },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']), ...(now ? { now } : {}) }
+  );
+}
+
+test('free pass: no code, a wrong code and an expired code grant nothing; the right code grants exactly 5 that day', async () => {
+  const env = makeEnv();
+  const ip = '203.0.113.50';
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const now = () => t0;
+  const email = 'verify-me@gmail.com';
+  const token = 'tok_unverified_0123456789abcdef012345';
+
+  // 1. Not verified: email alone (the old behaviour) is refused, before and after a code was sent.
+  let res = await claim(env, { email, token }, { ip, now });
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, 'VERIFICATION_REQUIRED');
+  res = await claim(env, { email, token, code: '123456' }, { ip, now });
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, 'VERIFICATION_REQUIRED');
+
+  const mailbox = fakeMailbox();
+  res = await sendCode(env, email, { ip, now, mailbox });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { sent: true, expiresInSeconds: 600, resendAfterSeconds: 60 });
+  assert.equal(mailbox.sent.length, 1);
+  assert.equal(mailbox.last().to, email);
+  assert.equal(mailbox.last().from, 'PhotoAnim <verify@photoanim.net>');
+  const code = mailbox.last().code;
+  // The code is stored only as a hash.
+  const row = env.DB._db.prepare('SELECT * FROM email_verifications').get();
+  assert.equal(JSON.stringify(row).includes(code), false);
+
+  res = await claim(env, { email, token }, { ip, now });
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, 'VERIFICATION_REQUIRED');
+  // The unverified token is a guest: 1 lifetime trial, never the 5/day free tier.
+  const guestQuota = await (await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers: { 'X-Client-Token': token, 'CF-Connecting-IP': ip } }), env, { now }
+  )).json();
+  assert.equal(guestQuota.tier, 'guest');
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 0);
+
+  // 2. Wrong code.
+  const wrong = code === '000000' ? '000001' : '000000';
+  res = await claim(env, { email, token, code: wrong }, { ip, now });
+  assert.equal(res.status, 400);
+  let body = await res.json();
+  assert.equal(body.code, 'INVALID_CODE');
+  assert.equal(body.attemptsRemaining, 4);
+  res = await claim(env, { email, token, code: 'abc' }, { ip, now });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).code, 'INVALID_CODE');
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 0);
+
+  // 3. Expired code: the right code, 10 minutes later.
+  res = await claim(env, { email, token, code }, { ip, now: () => t0 + 10 * 60 * 1000 });
+  assert.equal(res.status, 410);
+  assert.equal((await res.json()).code, 'CODE_EXPIRED');
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 0);
+
+  // 4. Right code inside the window: 5 conversions that day, the 6th is refused, next UTC day is 5 again.
+  res = await claim(env, { email, token, code }, { ip, now: () => t0 + 9 * 60 * 1000 });
+  assert.equal(res.status, 200);
+  body = await res.json();
+  assert.equal(body.tier, 'free');
+  assert.equal(body.token, token);
+  assert.equal(body.alreadyClaimed, false);
+  assert.equal(body.dailyLimit, 5);
+  assert.equal(body.remaining, 5);
+  for (let i = 0; i < 5; i++) {
+    const r = await convertWith(env, token, { ip, now });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).remaining, 4 - i);
+  }
+  const sixth = await convertWith(env, token, { ip, now });
+  assert.equal(sixth.status, 402);
+  assert.equal((await sixth.json()).code, 'FREE_QUOTA_EXCEEDED');
+  const nextDay = await convertWith(env, token, { ip, now: () => t0 + 24 * 3600 * 1000 });
+  assert.equal(nextDay.status, 200);
+
+  // A code works once.
+  res = await claim(env, { email, code }, { ip, now: () => t0 + 9 * 60 * 1000 });
+  assert.equal(res.status, 410);
+  assert.equal((await res.json()).code, 'CODE_EXPIRED');
+  // The verified token re-reads its quota without a new code.
+  res = await claim(env, { email, token }, { ip, now });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).remaining, 0);
+  // ...but not for another mailbox.
+  res = await claim(env, { email: 'someone-else@gmail.com', token }, { ip, now });
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).code, 'TOKEN_EMAIL_MISMATCH');
+});
+
+test('free pass: guessing is capped at 5 per code, a new code retires the old one, sends are rate limited', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const email = 'limits@outlook.com';
+  const mailbox = fakeMailbox();
+  const ip = '203.0.113.60';
+
+  assert.equal((await sendCode(env, email, { ip, now: () => t0, mailbox })).status, 200);
+  const first = mailbox.last().code;
+  const wrong = first === '111111' ? '222222' : '111111';
+  for (let i = 0; i < 5; i++) {
+    const r = await claim(env, { email, code: wrong }, { ip, now: () => t0 });
+    assert.equal(r.status, 400);
+    assert.equal((await r.json()).attemptsRemaining, 4 - i);
+  }
+  // After 5 wrong guesses even the right code is refused.
+  let res = await claim(env, { email, code: first }, { ip, now: () => t0 });
+  assert.equal(res.status, 429);
+  assert.equal((await res.json()).code, 'TOO_MANY_ATTEMPTS');
+
+  // Cooldown: a second send inside 60 s is refused and sends no email.
+  res = await sendCode(env, email, { ip, now: () => t0 + 30 * 1000, mailbox });
+  assert.equal(res.status, 429);
+  let body = await res.json();
+  assert.equal(body.code, 'SEND_RATE_LIMITED');
+  assert.equal(body.retryAfterSeconds, 30);
+  assert.equal(mailbox.sent.length, 1);
+
+  // A new code after the cooldown retires the old one.
+  assert.equal((await sendCode(env, email, { ip, now: () => t0 + 61 * 1000, mailbox })).status, 200);
+  const second = mailbox.last().code;
+  if (second !== first) {
+    res = await claim(env, { email, code: first }, { ip, now: () => t0 + 62 * 1000 });
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).code, 'INVALID_CODE');
+  }
+  res = await claim(env, { email, code: second }, { ip, now: () => t0 + 63 * 1000 });
+  assert.equal(res.status, 200);
+
+  // Per-email cap: 5 sends per 24 h (2 used above).
+  for (let i = 2; i < 5; i++) {
+    assert.equal((await sendCode(env, email, { ip, now: () => t0 + i * 120 * 1000, mailbox })).status, 200);
+  }
+  res = await sendCode(env, email, { ip, now: () => t0 + 3600 * 1000, mailbox });
+  assert.equal(res.status, 429);
+  body = await res.json();
+  assert.equal(body.code, 'SEND_RATE_LIMITED');
+  assert.equal(body.retryAfterSeconds, 23 * 3600);
+  assert.equal(mailbox.sent.length, 5);
+  // The window rolls: 24 h after the first send one more is allowed.
+  assert.equal((await sendCode(env, email, { ip, now: () => t0 + 24 * 3600 * 1000, mailbox })).status, 200);
+
+  // Per-IP cap: 10 sends per 24 h across different mailboxes.
+  const env2 = makeEnv();
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await sendCode(env2, `ipcap${i}@gmail.com`, { ip, now: () => t0, mailbox })).status, 200);
+  }
+  res = await sendCode(env2, 'ipcap10@gmail.com', { ip, now: () => t0, mailbox });
+  assert.equal(res.status, 429);
+  assert.equal((await res.json()).code, 'SEND_RATE_LIMITED');
+  assert.equal((await sendCode(env2, 'ipcap10@gmail.com', { ip: '203.0.113.61', now: () => t0, mailbox })).status, 200);
+
+  // Parallel sends for one mailbox: exactly one email goes out.
+  const env3 = makeEnv();
+  const mb3 = fakeMailbox();
+  const statuses = (await Promise.all([0, 1, 2, 3].map(() => sendCode(env3, 'race@gmail.com', { ip, now: () => t0, mailbox: mb3 })))).map(r => r.status);
+  assert.deepEqual(statuses.sort(), [200, 429, 429, 429]);
+  assert.equal(mb3.sent.length, 1);
+});
+
+test('free pass: one mailbox is one pass (no refresh, no stacking, aliases included)', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const now = () => t0;
+  const ipA = '203.0.113.70';
+  const ipB = '203.0.113.71';
+
+  const first = await (await claimFreePass(env, 'jane.doe@gmail.com', { ip: ipA, now })).json();
+  assert.equal(first.alreadyClaimed, false);
+  for (let i = 0; i < 3; i++) assert.equal((await convertWith(env, first.token, { ip: ipA, now })).status, 200);
+
+  // Same mailbox again, from another browser and IP, 2 minutes later: same pass, usage carried over.
+  const later = () => t0 + 120 * 1000;
+  const again = await (await claimFreePass(env, 'jane.doe@gmail.com', { ip: ipB, now: later })).json();
+  assert.equal(again.alreadyClaimed, true);
+  assert.equal(again.remaining, 2);
+  assert.notEqual(again.token, first.token);
+  // The earlier token is retired: it is a guest now, so two browsers cannot each hold the pass.
+  const oldQuota = await (await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers: { 'X-Client-Token': first.token, 'CF-Connecting-IP': ipA } }), env, { now: later }
+  )).json();
+  assert.equal(oldQuota.tier, 'guest');
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 1);
+
+  assert.equal((await convertWith(env, again.token, { ip: ipB, now: later })).status, 200);
+  assert.equal((await convertWith(env, again.token, { ip: ipB, now: later })).status, 200);
+  const over = await convertWith(env, again.token, { ip: ipB, now: later });
+  assert.equal(over.status, 402);
+  assert.equal((await over.json()).code, 'FREE_QUOTA_EXCEEDED');
+
+  // Aliases of the same Gmail mailbox share the cooldown and the pass.
+  const mailbox = fakeMailbox();
+  let res = await sendCode(env, 'JaneDoe+promo@googlemail.com', { ip: '203.0.113.72', now: () => t0 + 150 * 1000, mailbox });
+  assert.equal(res.status, 429);
+  res = await sendCode(env, 'JaneDoe+promo@googlemail.com', { ip: '203.0.113.72', now: () => t0 + 200 * 1000, mailbox });
+  assert.equal(res.status, 200);
+  assert.equal(mailbox.last().to, 'janedoe+promo@googlemail.com');
+  const alias = await (await claim(env, { email: 'j.a.n.e.doe@gmail.com', code: mailbox.last().code }, { ip: '203.0.113.72', now: () => t0 + 210 * 1000 })).json();
+  assert.equal(alias.alreadyClaimed, true);
+  assert.equal(alias.remaining, 0);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 1);
+  assert.equal(env.DB._db.prepare('SELECT email FROM free_passes').get().email, 'janedoe@gmail.com');
+});
+
+test('free pass: disposable domains and non-mainstream domains are refused at send and at claim', async () => {
+  const env = makeEnv();
+  const mailbox = fakeMailbox();
+  const cases = [
+    ['someone@mailinator.com', 'DISPOSABLE_EMAIL'],
+    ['someone@10minutemail.com', 'DISPOSABLE_EMAIL'],
+    ['someone@inbox.yopmail.com', 'DISPOSABLE_EMAIL'],
+    ['someone@example.com', 'EMAIL_DOMAIN_NOT_ALLOWED'],
+    ['someone@my-small-company.io', 'EMAIL_DOMAIN_NOT_ALLOWED'],
+    ['someone@gmail.com.evil.io', 'EMAIL_DOMAIN_NOT_ALLOWED'],
+    ['someone@notgmail.com', 'EMAIL_DOMAIN_NOT_ALLOWED'],
+  ];
+  for (const [email, code] of cases) {
+    let res = await sendCode(env, email, { mailbox });
+    assert.equal(res.status, 403, email);
+    assert.equal((await res.json()).code, code, email);
+    res = await claim(env, { email, code: '123456' });
+    assert.equal(res.status, 403, email);
+    assert.equal((await res.json()).code, code, email);
+  }
+  let res = await sendCode(env, 'not-an-email', { mailbox });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).code, 'INVALID_EMAIL');
+  assert.equal(mailbox.sent.length, 0);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 0);
+
+  for (const email of ['a@gmail.com', 'a@outlook.com', 'a@yahoo.com', 'a@icloud.com', 'a@qq.com', 'a@163.com', 'a@proton.me']) {
+    assert.equal((await sendCode(env, email, { ip: '203.0.113.80', mailbox })).status, 200, email);
+  }
+});
+
+test('free pass: send-code fails closed without the email secret or when the provider fails, and leaks nothing to logs', async () => {
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  for (const overrides of [{ RESEND_API_KEY: '' }, { FREE_PASS_EMAIL_FROM: '' }]) {
+    const env = makeEnv(overrides);
+    const mailbox = fakeMailbox();
+    const res = await sendCode(env, 'a@gmail.com', { mailbox });
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).code, 'EMAIL_NOT_CONFIGURED');
+    assert.equal(mailbox.sent.length, 0);
+    assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 0);
+  }
+
+  const env = makeEnv();
+  const logged = [];
+  const origError = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  let providerBody;
+  try {
+    let res = await handleFreePassSendCode(
+      freePassRequest('/api/free-pass/send-code', { email: 'fail@gmail.com' }, '203.0.113.90'), env,
+      { now: () => t0, fetch: async (url, init) => { providerBody = init.body; return new Response('{"message":"secret upstream detail"}', { status: 500 }); } }
+    );
+    assert.equal(res.status, 502);
+    assert.equal((await res.json()).code, 'EMAIL_SEND_FAILED');
+    res = await handleFreePassSendCode(
+      freePassRequest('/api/free-pass/send-code', { email: 'fail@gmail.com' }, '203.0.113.90'), env,
+      { now: () => t0, fetch: async () => { throw new Error('network down'); } }
+    );
+    assert.equal(res.status, 502);
+  } finally {
+    console.error = origError;
+  }
+  // Nothing delivered: no usable code is left and the user can retry at once.
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 0);
+  const code = JSON.parse(providerBody).text.match(/\b(\d{6})\b/)[1];
+  const res = await claim(env, { email: 'fail@gmail.com', code }, { now: () => t0 });
+  assert.equal(res.status, 403);
+  assert.equal(logged.length, 2);
+  assert.equal(logged.some(l => l.includes('fail@gmail.com') || l.includes(code) || l.includes('secret upstream detail')), false);
+  assert.equal((await sendCode(env, 'fail@gmail.com', { ip: '203.0.113.90', now: () => t0 })).status, 200);
+
+  // Routed through the Worker entry point.
+  const routed = await worker.fetch(freePassRequest('/api/free-pass/send-code', { email: 'x@mailinator.com' }), makeEnv());
+  assert.equal(routed.status, 403);
+  const wrongMethod = await worker.fetch(new Request('https://photoanim.net/api/free-pass/send-code'), makeEnv());
+  assert.equal(wrongMethod.status, 405);
+});
+
+test('free pass: Apple alias domains are one mailbox; the cron purges verification records after 24 h', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const first = await (await claimFreePass(env, 'sam@me.com', { ip: '203.0.113.95', now: () => t0 })).json();
+  assert.equal(first.alreadyClaimed, false);
+  assert.equal((await convertWith(env, first.token, { ip: '203.0.113.95', now: () => t0 })).status, 200);
+  const again = await (await claimFreePass(env, 'sam@icloud.com', { ip: '203.0.113.96', now: () => t0 + 120 * 1000 })).json();
+  assert.equal(again.alreadyClaimed, true);
+  assert.equal(again.remaining, 4);
+  assert.equal(env.DB._db.prepare('SELECT email FROM free_passes').get().email, 'sam@icloud.com');
+
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 2);
+  await purgeOldVerifications(env, t0 + 24 * 3600 * 1000 - 1000);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 2);
+  await purgeOldVerifications(env, t0 + 24 * 3600 * 1000);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 1);
+  env.DB._db.prepare("UPDATE email_verifications SET created_at = '2000-01-01T00:00:00.000Z'").run();
+  const pending = [];
+  await worker.scheduled({}, env, { waitUntil: p => pending.push(p) });
+  await Promise.all(pending);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 0);
+});
+
+test('free pass: a code superseded while its claim is in flight cannot be consumed', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const email = 'race-claim@gmail.com';
+  const mailbox = fakeMailbox();
+  assert.equal((await sendCode(env, email, { ip: '203.0.113.97', now: () => t0, mailbox })).status, 200);
+  const oldCode = mailbox.last().code;
+
+  // A newer code is recorded after the claim has read the old one as newest, just before it consumes it.
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  let injected = false;
+  env.DB.prepare = sql => {
+    if (!injected && /UPDATE email_verifications SET consumed_at/.test(sql)) {
+      injected = true;
+      env.DB._db.prepare(
+        `INSERT INTO email_verifications (id, email, code_hash, ip_hash, attempts, created_at, expires_at)
+         VALUES ('pa_ver_newer', ?, 'x', 'x', 0, ?, ?)`
+      ).run(email, new Date(t0 + 61 * 1000).toISOString(), new Date(t0 + 661 * 1000).toISOString());
+    }
+    return realPrepare(sql);
+  };
+  const res = await claim(env, { email, code: oldCode }, { ip: '203.0.113.97', now: () => t0 + 61 * 1000 });
+  env.DB.prepare = realPrepare;
+  assert.equal(injected, true);
+  assert.equal(res.status, 410);
+  assert.equal((await res.json()).code, 'CODE_EXPIRED');
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 0);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications WHERE consumed_at IS NOT NULL').get().n, 0);
 });
