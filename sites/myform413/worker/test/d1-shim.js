@@ -6,6 +6,18 @@ export function d1() {
   const db = new DatabaseSync(':memory:');
   db.exec(fs.readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
   return {
+    async batch(statements) {
+      db.exec('BEGIN');
+      try {
+        const results = [];
+        for (const statement of statements) results.push(await statement.run());
+        db.exec('COMMIT');
+        return results;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
     prepare(sql) {
       const q = sql.replace(/\?(\d+)/g, ':p$1');
       let params = {};

@@ -13,11 +13,9 @@ import { d1 } from './d1-shim.js';
 const port = Number(process.argv[2] || 8413);
 const origin = `http://localhost:${port}`;
 const roots = [process.env.MF413_SITE_DIR, new URL('../../', import.meta.url).pathname].filter(Boolean);
-const api = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const hook = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const env = {
-  DB: d1(), WAFFO_ENVIRONMENT: 'test', SITE_ORIGIN: origin, WAFFO_MERCHANT_ID: 'MER_local',
-  WAFFO_PRIVATE_KEY: api.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  DB: d1(), WAFFO_ENVIRONMENT: 'test', SITE_ORIGIN: origin, WAFFO_STORE_SLUG: 'local-test-store',
   WAFFO_WEBHOOK_PUBLIC_KEY: hook.publicKey.export({ type: 'spki', format: 'pem' }),
   WAFFO_PRODUCT_ID_STANDARD: 'PROD_local_29', WAFFO_PRODUCT_ID_FIRST: 'PROD_local_19',
 };
@@ -59,8 +57,9 @@ http.createServer(async (req, res) => {
     }
     const event = {
       id: 'PAY_' + m[1], eventType: 'order.completed', eventId: 'PAY_' + m[1], storeId: 'STO_local', mode: 'test',
+      timestamp: new Date().toISOString(),
       data: { orderId: 'ORD_' + m[1], buyerEmail: s.buyerEmail, currency: s.currency, paymentStatus: 'succeeded',
-        listPrice: { subtotal: price, total: price }, orderMerchantExternalId: s.orderMerchantExternalId },
+        listPrice: { subtotal: price, total: price } },
     };
     const raw = JSON.stringify(event), t = Date.now();
     const v1 = crypto.sign('sha256', Buffer.from(`${t}.${raw}`), hook.privateKey).toString('base64');

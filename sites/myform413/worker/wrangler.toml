@@ -12,8 +12,10 @@ routes = [
 ]
 
 [vars]
-WAFFO_ENVIRONMENT = "test"            # Test Mode only. Switching to "prod" is the owner's step.
+WAFFO_ENVIRONMENT = "test"
 SITE_ORIGIN = "https://myform413.com"
+# Public Test storefront slug (not an API credential).
+WAFFO_STORE_SLUG = ""
 # Test Mode one-time products (PROD_xxx): $29.00 USD and $19.00 USD. Not secret.
 WAFFO_PRODUCT_ID_STANDARD = ""
 WAFFO_PRODUCT_ID_FIRST = ""
@@ -23,7 +25,5 @@ binding = "DB"
 database_name = "myform413"
 database_id = ""                      # from `wrangler d1 create myform413`
 
-# Secrets (set with `wrangler secret put`, never committed):
-#   WAFFO_MERCHANT_ID         merchant ID (MER_xxx)
-#   WAFFO_PRIVATE_KEY         Test Mode API private key (PEM)
+# Runtime verification config (never committed):
 #   WAFFO_WEBHOOK_PUBLIC_KEY  Test Mode webhook public key (PEM)
