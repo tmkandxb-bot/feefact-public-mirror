@@ -31,7 +31,7 @@
     freePassToken: '',
     guestUsed: false,
     plan: 'guest',       // 'guest' | 'free' | 'credits' | 'pro'
-    creditsRemaining: 0,
+    creditsRemaining: null,
     freeUsedToday: 0,
     freeUsageDate: '',
     freePassPendingEmail: '',
@@ -87,9 +87,8 @@
     try { guestUsed = localStorage.getItem(STORAGE_GUEST) === '1'; } catch (e) {}
     state.guestUsed = guestUsed;
 
-    if (state.creditCode) {
+    if (state.creditCode && state.creditsRemaining !== 0) {
       state.plan = 'credits';
-      if (state.creditsRemaining === 0) state.creditsRemaining = null;
     } else if (state.freePassToken) {
       state.plan = 'free';
     } else {
@@ -1032,7 +1031,9 @@
               : (typeof res.data.creditsRemaining === 'number' ? res.data.creditsRemaining : 0)));
         if (!isPro && rem <= 0) {
           if (state.creditCode === clean) {
-            disconnectStoredCreditCode();
+            state.creditsRemaining = 0;
+            loadLocalUsage();
+            if (state.freePassToken) syncFreeQuota();
           }
           if (!silent) {
             els.restoreMsg.textContent = 'This credit code has 0 credits remaining. Top up or subscribe below, or continue with free conversions.';
