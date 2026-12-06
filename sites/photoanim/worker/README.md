@@ -1,0 +1,51 @@
+# photoanim-api Worker
+
+Cloudflare Worker backend for `photoanim.net` (`/api/*`). Static pages are served separately by Cloudflare Pages.
+
+> PhotoAnim does not generate images, videos or audio. Uploaded images are processed strictly in memory via Gemini Vision and are never written to disk, D1, KV, R2, or logs.
+
+## Pricing & Quotas (Owner-Approved)
+
+| Tier | Limit / Price | Batch Max | Prompt Formats | Prompt History |
+| --- | --- | --- | --- | --- |
+| Guest | 1 trial (lifetime) | 1 image | `general` | No |
+| Free Pass (email) | 5 / day (UTC) | 1 image | `general` | No |
+| Credits Pack (`credits_200`) | **$4.99 USD** one-time / **200 credits** | 10 images | All 4 (`midjourney`, `flux`, `nano_banana`, `general`) | Yes (text only) |
+| Pro Monthly (`pro_monthly`) | **$9.99 USD / month** subscription | 10 images | All 4 (`midjourney`, `flux`, `nano_banana`, `general`) | Yes (text only) |
+
+## Endpoints
+
+- `GET /api/health` — Service status, Dodo mode (`test` or `misconfigured`), and disclaimer.
+- `GET /api/quota` — Current caller tier, remaining quota/credits, and feature flags (reads `X-Credit-Code` or `X-Client-Token`).
+- `POST /api/free-pass` — `{ email, token? }` registers a free browser token for 5 conversions/UTC day. Email is format-validated only (no ownership verification); daily limits are enforced per email AND per client IP, so users behind a shared network (NAT/office Wi-Fi) share the per-IP daily cap of 5/day, and `remaining` reflects `min(emailRemaining, ipRemaining)`.
+- `POST /api/convert` — Accepts `multipart/form-data` (`image`/`images`) or JSON (`{ images: [{ mimeType, data }], formats? }`). Streams and enforces the 2 MB/image and 28 MB request body cap even without `Content-Length`, processes batches with bounded concurrency (`2`), deducts credits atomically (tracking unapplied refund revocation debt so rollback on Gemini failure never exceeds `granted - used - revoked`, and blocking rollback on full refunds), logs only fixed error codes/statuses on upstream failure (never raw upstream bodies), and saves text-only prompt history for paid users.
+- `POST /api/checkout` — `{ plan: "credits_200" | "pro_monthly", email, token }` creates a Dodo Payments **Test Mode** Checkout Session (`https://test.dodopayments.com/checkouts`; any non-`test` `DODO_ENVIRONMENT` is rejected with 503 without making external requests) and returns `{ orderId, checkoutUrl }`.
+- `POST /api/dodo-webhook` — Verifies Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`, HMAC-SHA256 with `DODO_PAYMENTS_WEBHOOK_KEY`), deduplicates by `webhook-id` (and `refund_id` for refunds), rejects incomplete refund payloads (`422`) instead of guessing (explicit full refunds `is_partial: false` with no `amount` may omit `currency` and record incremental receipt amounts), matches refunds against billing or Adaptive Currency settlement currency, handles out-of-order refunds (`409` retry) and subscription termination tombstones (preserving paid grace periods on pre-arrival cancellations while keeping `refunded` terminal), and processes `payment.succeeded`, `subscription.active`, `subscription.renewed`, `subscription.cancelled`, `subscription.expired`, `subscription.failed`, `subscription.on_hold`, and `refund.succeeded`.
+  - **Subscription refund behavior:** Pro Monthly grants unlimited conversions while active (no separate per-cycle credit balance). Initial and renewal subscription charges are recorded in `subscription_payments` (tracking billing & Adaptive Currency settlement currencies plus per-`payment_id` cumulative `refunded_amount_cents`) so `payment_id`-only `refund.succeeded` webhooks reliably identify the subscription without touching unrelated initial or one-time orders. Subscription refunds immediately terminate local access (`status = 'refunded'`), call Dodo Test Mode `PATCH /subscriptions/{id}` (`{ status: 'cancelled' }`) — verifying remote status via `GET /subscriptions/{id}` on `409` and only accepting `cancelled`/`expired`, returning `502` without recording financial refund totals or idempotency receipts on `404`, active `409`, or other failures so Dodo retries — and then record financial partial/full refund accounting (`partially_refunded` vs `refunded`, optimistic CAS accumulation per `payment_id`, per-receipt `is_partial`, and incremental `processed_refunds` receipts) separately from immediate access termination. If a partial/ambiguous subscription refund omits `amount`/`currency` or mixes currencies across refunds/payment (`REFUND_CURRENCY_MISMATCH`), access termination and Dodo cancellation still run immediately while financial accounting returns `422` (`accountingPending: true`) without guessing or summing across currencies. If an out-of-order partial refund arrives after a payment is already fully refunded (or would exceed the payment total), it returns `409` (`REFUND_RECONCILIATION_REQUIRED`) without over-counting `processed_refunds` receipts.
+- `GET /api/order-status?order=<orderId>&token=<token>` — Polled by `/payment-success/` to retrieve the issued credit code once paid (including `partially_refunded` orders with remaining credits).
+- `GET /api/credits/status` — Validates `X-Credit-Code` (or `?code=`) and returns balance, subscription status, and features.
+- `POST /api/credits/recover` — `{ email, orderId | paymentId | sessionId | token }` matches a paid or partially refunded order by email plus a confidential order/payment/session/browser identifier (email ownership is not independently verified; treat order/payment/session IDs and browser tokens as confidential).
+- `GET /api/history` & `DELETE /api/history/<id>` — Paid-only prompt history (text only, never images).
+
+## Setup (Test Mode)
+
+1. Create the D1 database and apply the schema:
+   ```bash
+   wrangler d1 create photoanim
+   wrangler d1 execute photoanim --file=schema.sql
+   ```
+2. Put the resulting `database_id` and Dodo Test Mode product IDs (`DODO_PRODUCT_ID_CREDITS_200`, `DODO_PRODUCT_ID_PRO_MONTHLY`) in `wrangler.toml`. `DODO_ENVIRONMENT` is locked to `"test"` in this build.
+3. Set secrets via Wrangler (never commit secrets):
+   ```bash
+   wrangler secret put GEMINI_API_KEY
+   wrangler secret put DODO_PAYMENTS_API_KEY
+   wrangler secret put DODO_PAYMENTS_WEBHOOK_KEY
+   ```
+4. Register `https://photoanim.net/api/dodo-webhook` in Dodo Payments (Test Mode) for events: `payment.succeeded`, `subscription.active`, `subscription.renewed`, `subscription.cancelled`, `subscription.expired`, `subscription.failed`, `subscription.on_hold`, `refund.succeeded`.
+5. DNS reminder: **never modify MX or SPF records** on `photoanim.net` (Tencent Exmail is active).
+
+## Local Tests
+
+```bash
+npm test
+```

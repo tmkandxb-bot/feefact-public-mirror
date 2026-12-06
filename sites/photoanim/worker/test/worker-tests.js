@@ -1,0 +1,2694 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { d1 } from './d1-shim.js';
+import { signDodoWebhook } from '../src/dodo.js';
+import worker, {
+  handleConvert,
+  handleCheckout,
+  handleDodoWebhook,
+  handleOrderStatus,
+  handleCreditsStatus,
+  handleCreditsRecover,
+  handleFreePass,
+  handleQuota,
+  handleHistoryList,
+  handleHistoryDelete,
+} from '../src/index.js';
+
+const WEBHOOK_SECRET = 'whsec_' + Buffer.from('test-dodo-webhook-secret-key-32b').toString('base64');
+const SAMPLE_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const BROWSER_TOKEN = 'tok_0123456789abcdef0123456789abcdef';
+
+function makeEnv(overrides = {}) {
+  return {
+    DB: d1(),
+    DODO_ENVIRONMENT: 'test',
+    SITE_ORIGIN: 'https://photoanim.net',
+    GEMINI_MODEL: 'gemini-2.5-flash',
+    GEMINI_API_KEY: 'fake-gemini-key',
+    DODO_PAYMENTS_API_KEY: 'fake-dodo-api-key',
+    DODO_PAYMENTS_WEBHOOK_KEY: WEBHOOK_SECRET,
+    DODO_PRODUCT_ID_CREDITS_200: 'pdt_test_credits_200',
+    DODO_PRODUCT_ID_PRO_MONTHLY: 'pdt_test_pro_monthly',
+    ...overrides,
+  };
+}
+
+function fakeGeminiFetch(formatsRequested) {
+  return async (url, init) => {
+    assert.match(String(url), /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-2\.5-flash:generateContent$/);
+    assert.equal(init.headers['x-goog-api-key'], 'fake-gemini-key');
+    const prompts = {
+      midjourney: 'cinematic portrait in golden hour, 85mm lens --ar 3:2 --v 6.1',
+      flux: 'A natural-light cinematic portrait captured during golden hour with soft bokeh.',
+      nano_banana: 'Golden hour portrait, warm sunlight, shallow depth of field, photorealistic.',
+      general: 'A warm outdoor portrait photographed during sunset.',
+    };
+    const selected = {};
+    for (const f of formatsRequested) selected[f] = prompts[f];
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(selected) }] } }],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+}
+
+async function sendSignedWebhook(env, eventObj, { webhookId = 'msg_1', nowMs = Date.now(), tsOffsetSec = 0, secret = WEBHOOK_SECRET, fetch: fetchFn } = {}) {
+  const raw = JSON.stringify(eventObj);
+  const ts = Math.floor(nowMs / 1000) + tsOffsetSec;
+  const sig = await signDodoWebhook(raw, webhookId, ts, secret);
+  const req = new Request('https://photoanim.net/api/dodo-webhook', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'webhook-id': webhookId,
+      'webhook-timestamp': String(ts),
+      'webhook-signature': sig,
+    },
+    body: raw,
+  });
+  return handleDodoWebhook(req, env, { now: () => nowMs, ...(fetchFn ? { fetch: fetchFn } : {}) });
+}
+
+test('health endpoint and CORS preflight', async () => {
+  const env = makeEnv();
+  const res = await worker.fetch(
+    new Request('https://photoanim.net/api/health', { headers: { Origin: 'https://photoanim.net' } }),
+    env
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'https://photoanim.net');
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.mode, 'test');
+  assert.equal(body.disclaimer, 'PhotoAnim does not generate images, videos or audio.');
+
+  const pre = await worker.fetch(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://preview.photoanim.pages.dev' },
+    }),
+    env
+  );
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('Access-Control-Allow-Origin'), 'https://preview.photoanim.pages.dev');
+});
+
+test('guest gets 1 trial with general format only, blocked on 2nd attempt and paid features', async () => {
+  const env = makeEnv();
+  const baseHeaders = { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.10' };
+
+  // Paid-only format blocked for guest
+  const fmtBlocked = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({
+        images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }],
+        formats: ['midjourney'],
+      }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney']) }
+  );
+  assert.equal(fmtBlocked.status, 402);
+  assert.equal((await fmtBlocked.json()).code, 'PAYWALL_FORMATS');
+
+  // Batch > 1 blocked for guest
+  const batchBlocked = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({
+        images: [
+          { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+          { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+        ],
+      }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(batchBlocked.status, 402);
+  assert.equal((await batchBlocked.json()).code, 'PAYWALL_BATCH');
+
+  // 1st guest conversion succeeds with general format and lockedFormats list
+  const okRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json();
+  assert.equal(okBody.tier, 'guest');
+  assert.equal(okBody.remaining, 0);
+  assert.deepEqual(okBody.formats, ['general']);
+  assert.deepEqual(okBody.lockedFormats, ['midjourney', 'flux', 'nano_banana']);
+  assert.ok(okBody.results[0].prompts.general);
+
+  // 2nd guest conversion is blocked (1/1 used)
+  const second = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(second.status, 402);
+  assert.equal((await second.json()).code, 'GUEST_QUOTA_EXCEEDED');
+});
+
+test('free pass gives 5 conversions per UTC day and resets next day', async () => {
+  const env = makeEnv();
+  const day1 = Date.parse('2026-11-29T10:00:00Z');
+  const day2 = Date.parse('2026-11-30T01:00:00Z');
+
+  const fpRes = await handleFreePass(
+    new Request('https://photoanim.net/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'user@example.com' }),
+    }),
+    env,
+    { now: () => day1 }
+  );
+  assert.equal(fpRes.status, 200);
+  const fp = await fpRes.json();
+  assert.equal(fp.dailyLimit, 5);
+  assert.equal(fp.remaining, 5);
+
+  for (let i = 0; i < 5; i++) {
+    const r = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Client-Token': fp.token },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+      }),
+      env,
+      { fetch: fakeGeminiFetch(['general']), now: () => day1 }
+    );
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).remaining, 4 - i);
+  }
+
+  // 6th call on day1 is blocked
+  const sixth = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Client-Token': fp.token },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']), now: () => day1 }
+  );
+  assert.equal(sixth.status, 402);
+  assert.equal((await sixth.json()).code, 'FREE_QUOTA_EXCEEDED');
+
+  // Next UTC day resets to 5
+  const nextDayQuota = await handleQuota(
+    new Request('https://photoanim.net/api/quota', { headers: { 'X-Client-Token': fp.token } }),
+    env,
+    { now: () => day2 }
+  );
+  assert.equal((await nextDayQuota.json()).remaining, 5);
+});
+
+test('Dodo checkout ($4.99 / 200 credits) -> webhook -> order status -> batch 10 & all 4 formats -> history -> recovery -> refund', async () => {
+  const env = makeEnv();
+  const nowMs = Date.parse('2026-11-29T12:00:00Z');
+
+  // 1. Checkout session creation (Dodo Test Mode)
+  const fakeDodoFetch = async (url, init) => {
+    assert.equal(url, 'https://test.dodopayments.com/checkouts');
+    assert.equal(init.headers.Authorization, 'Bearer fake-dodo-api-key');
+    const sent = JSON.parse(init.body);
+    assert.equal(sent.product_cart[0].product_id, 'pdt_test_credits_200');
+    assert.equal(sent.customer.email, 'buyer@example.com');
+    assert.equal(sent.metadata.plan, 'credits_200');
+    assert.match(sent.return_url, /^https:\/\/photoanim\.net\/payment-success\/\?order=pa_ord_/);
+    return new Response(
+      JSON.stringify({
+        session_id: 'cks_test_123',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_test_123',
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  const coRes = await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'buyer@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    { fetch: fakeDodoFetch, now: () => nowMs }
+  );
+  assert.equal(coRes.status, 200);
+  const co = await coRes.json();
+  assert.equal(co.amount, '4.99');
+  assert.equal(co.credits, 200);
+  assert.equal(co.checkoutUrl, 'https://test.checkout.dodopayments.com/session/cks_test_123');
+
+  // Pending before webhook
+  const pendingRes = await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  );
+  assert.equal((await pendingRes.json()).paid, false);
+
+  // 2. Signed Dodo payment.succeeded webhook (with MoR tax included: 549 cents >= 499)
+  const payEvent = {
+    business_id: 'bus_test',
+    type: 'payment.succeeded',
+    timestamp: new Date(nowMs).toISOString(),
+    data: {
+      payment_id: 'pay_test_001',
+      checkout_session_id: 'cks_test_123',
+      total_amount: 549,
+      currency: 'USD',
+      customer: { customer_id: 'cus_1', email: 'buyer@example.com', name: 'Buyer' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: co.orderId, plan: 'credits_200' },
+    },
+  };
+  const wh1 = await sendSignedWebhook(env, payEvent, { webhookId: 'msg_pay_1', nowMs });
+  assert.equal(wh1.status, 200);
+  assert.equal((await wh1.json()).fulfilled, true);
+
+  // Duplicate webhook does NOT double-credit
+  const whDup = await sendSignedWebhook(env, payEvent, { webhookId: 'msg_pay_1', nowMs });
+  assert.equal(whDup.status, 200);
+  assert.equal((await whDup.json()).duplicate, true);
+
+  // 3. /api/order-status returns issued credit code with 200 credits
+  const paidRes = await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  );
+  const paid = await paidRes.json();
+  assert.equal(paid.paid, true);
+  assert.equal(paid.creditsBalance, 200);
+  assert.match(paid.creditCode, /^PA-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+  // 4. Credit code status check
+  const stRes = await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', {
+      headers: { 'X-Credit-Code': paid.creditCode },
+    }),
+    env
+  );
+  const st = await stRes.json();
+  assert.equal(st.valid, true);
+  assert.equal(st.creditsBalance, 200);
+  assert.equal(st.features.batchMax, 10);
+  assert.equal(st.features.allFormats, true);
+  assert.equal(st.features.history, true);
+
+  // 5. Batch 10 images with all 4 formats succeeds and deducts 10 credits (200 -> 190)
+  const tenImages = Array.from({ length: 10 }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 }));
+  const convRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': paid.creditCode },
+      body: JSON.stringify({ images: tenImages }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), now: () => nowMs }
+  );
+  assert.equal(convRes.status, 200);
+  const conv = await convRes.json();
+  assert.equal(conv.results.length, 10);
+  assert.deepEqual(conv.formats, ['midjourney', 'flux', 'nano_banana', 'general']);
+  assert.deepEqual(conv.lockedFormats, []);
+  assert.equal(conv.remaining, 190);
+  assert.ok(conv.historyId);
+
+  // 6. Verify prompt history stores ONLY text prompts (zero image base64 in D1)
+  const histRes = await handleHistoryList(
+    new Request('https://photoanim.net/api/history', { headers: { 'X-Credit-Code': paid.creditCode } }),
+    env
+  );
+  assert.equal(histRes.status, 200);
+  const hist = await histRes.json();
+  assert.equal(hist.items.length, 1);
+  assert.equal(hist.items[0].imageCount, 10);
+  assert.equal(JSON.stringify(hist.items).includes(SAMPLE_PNG_B64), false);
+
+  // Delete history entry
+  const delRes = await handleHistoryDelete(
+    new Request(`https://photoanim.net/api/history/${conv.historyId}`, {
+      method: 'DELETE',
+      headers: { 'X-Credit-Code': paid.creditCode },
+    }),
+    env,
+    conv.historyId
+  );
+  assert.equal(delRes.status, 200);
+
+  // 7. Credit code recovery by email + paymentId
+  const recRes = await handleCreditsRecover(
+    new Request('https://photoanim.net/api/credits/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'buyer@example.com', paymentId: 'pay_test_001' }),
+    }),
+    env
+  );
+  assert.equal(recRes.status, 200);
+  const rec = await recRes.json();
+  assert.equal(rec.recovered, true);
+  assert.equal(rec.creditCode, paid.creditCode);
+  assert.equal(rec.creditsBalance, 190);
+
+  // Recovery without proof is rejected (prevents unauthenticated email enumeration)
+  const recNoProof = await handleCreditsRecover(
+    new Request('https://photoanim.net/api/credits/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'buyer@example.com' }),
+    }),
+    env
+  );
+  assert.equal(recNoProof.status, 400);
+
+  // 8. Gemini upstream 500 rolls back deducted credits (remains 190)
+  const failRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': paid.creditCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    {
+      fetch: async () => new Response('upstream error', { status: 500 }),
+      now: () => nowMs,
+    }
+  );
+  assert.equal(failRes.status, 502);
+  const afterFail = await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': paid.creditCode } }),
+    env
+  );
+  assert.equal((await afterFail.json()).creditsBalance, 190);
+
+  // 9. Refund webhook revokes remaining credits (clamped at 0)
+  const refundRes = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(nowMs).toISOString(),
+      data: { payment_id: 'pay_test_001', is_partial: false, metadata: { order_id: co.orderId } },
+    },
+    { webhookId: 'msg_ref_1', nowMs }
+  );
+  assert.equal(refundRes.status, 200);
+  assert.equal((await refundRes.json()).refunded, true);
+  const afterRefund = await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': paid.creditCode } }),
+    env
+  );
+  assert.equal((await afterRefund.json()).creditsBalance, 0);
+});
+
+test('Pro monthly ($9.99/mo) subscription lifecycle: active -> cancelled (grace period) -> expired', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+  const nextBilling = '2026-12-29T12:00:00Z';
+
+  // Checkout Pro Monthly
+  const coRes = await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'pro_monthly', email: 'pro@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_sub_1',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_sub_1',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  );
+  const co = await coRes.json();
+  assert.equal(co.amount, '9.99');
+
+  // Activate via subscription.active webhook
+  const whAct = await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_test_001',
+        product_id: 'pdt_test_pro_monthly',
+        status: 'active',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: nextBilling,
+        customer: { customer_id: 'cus_pro', email: 'pro@example.com', name: 'Pro User' },
+        metadata: { order_id: co.orderId, plan: 'pro_monthly' },
+      },
+    },
+    { webhookId: 'msg_sub_act_1', nowMs: t0 }
+  );
+  assert.equal(whAct.status, 200);
+  assert.equal((await whAct.json()).fulfilled, true);
+
+  const paid = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.equal(paid.paid, true);
+  assert.equal(paid.subscriptionStatus, 'active');
+
+  // Active Pro converts all 4 formats without depleting credits
+  const conv = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': paid.creditCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), now: () => t0 }
+  );
+  assert.equal(conv.status, 200);
+  assert.equal((await conv.json()).tier, 'pro_monthly');
+
+  // Cancel subscription: remains active until next_billing_date
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.cancelled',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: { subscription_id: 'sub_test_001', cancelled_at: new Date(t0 + 1000).toISOString() },
+    },
+    { webhookId: 'msg_sub_cancel_1', nowMs: t0 }
+  );
+  const duringGrace = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': paid.creditCode } }),
+    env,
+    { now: () => Date.parse('2026-12-10T00:00:00Z') }
+  )).json();
+  assert.equal(duringGrace.tier, 'pro_monthly');
+  assert.equal(duringGrace.isPaid, true);
+
+  // Expire subscription: no longer paid
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.expired',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { subscription_id: 'sub_test_001' },
+    },
+    { webhookId: 'msg_sub_exp_1', nowMs: t0 }
+  );
+  const expired = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': paid.creditCode } }),
+    env,
+    { now: () => t0 }
+  )).json();
+  assert.equal(expired.isPaid, false);
+});
+
+test('webhook rejects invalid signature, stale timestamp, and underpayment', async () => {
+  const env = makeEnv();
+  const nowMs = Date.parse('2026-11-29T12:00:00Z');
+
+  // Bad signature
+  const badSig = await sendSignedWebhook(
+    env,
+    { type: 'payment.succeeded', data: {} },
+    { webhookId: 'msg_bad', nowMs, secret: 'whsec_' + Buffer.from('wrong-secret').toString('base64') }
+  );
+  assert.equal(badSig.status, 401);
+
+  // Stale timestamp (> 5 min skew)
+  const stale = await sendSignedWebhook(
+    env,
+    { type: 'payment.succeeded', data: {} },
+    { webhookId: 'msg_stale', nowMs, tsOffsetSec: -600 }
+  );
+  assert.equal(stale.status, 401);
+  assert.equal((await stale.json()).reason, 'stale_timestamp');
+
+  // Underpayment ($1.00 instead of $4.99) is NOT fulfilled
+  const co = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'under@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_under',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_under',
+      }), { status: 200 }),
+      now: () => nowMs,
+    }
+  )).json();
+
+  const underRes = await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(nowMs).toISOString(),
+      data: {
+        payment_id: 'pay_under',
+        total_amount: 100,
+        currency: 'USD',
+        customer: { email: 'under@example.com' },
+        product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+        metadata: { order_id: co.orderId },
+      },
+    },
+    { webhookId: 'msg_under_1', nowMs }
+  );
+  assert.equal(underRes.status, 200);
+  assert.equal((await underRes.json()).fulfilled, false);
+  const st = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.equal(st.paid, false);
+});
+
+test('multipart/form-data upload works in memory and history blocks guest/free users', async () => {
+  const env = makeEnv();
+  const form = new FormData();
+  const pngBytes = Buffer.from(SAMPLE_PNG_B64, 'base64');
+  form.append('image', new Blob([pngBytes], { type: 'image/png' }), 'sample.png');
+
+  const res = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.7' },
+      body: form,
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.results.length, 1);
+  assert.ok(body.results[0].prompts.general);
+
+  // Guest cannot access /api/history
+  const histBlocked = await handleHistoryList(
+    new Request('https://photoanim.net/api/history', { headers: { 'CF-Connecting-IP': '198.51.100.7' } }),
+    env
+  );
+  assert.equal(histBlocked.status, 402);
+  assert.equal((await histBlocked.json()).code, 'PAYWALL_HISTORY');
+});
+
+test('review regressions: isolated codes, IP cap, partial refund, stale sub, adaptive currency, oversized body, history failure', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+
+  // 1. Two orders for same email get distinct isolated credit codes (SEC_0001 + BUG_0002)
+  const makeOrder = async (email, sessionId) => {
+    const co = await (await handleCheckout(
+      new Request('https://photoanim.net/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan: 'credits_200', email, token: BROWSER_TOKEN }),
+      }),
+      env,
+      {
+        fetch: async () => new Response(JSON.stringify({
+          session_id: sessionId,
+          checkout_url: `https://test.checkout.dodopayments.com/session/${sessionId}`,
+        }), { status: 200 }),
+        now: () => t0,
+      }
+    )).json();
+    return co.orderId;
+  };
+
+  const ord1 = await makeOrder('dup@example.com', 'cks_dup_1');
+  const ord2 = await makeOrder('dup@example.com', 'cks_dup_2');
+
+  // Fulfill ord1 with localized EUR payment settled in USD (BUG_0007)
+  const wh1 = await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    timestamp: new Date(t0).toISOString(),
+    data: {
+      payment_id: 'pay_dup_1',
+      total_amount: 460,
+      currency: 'EUR',
+      settlement_amount: 499,
+      settlement_currency: 'USD',
+      customer: { email: 'dup@example.com' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: ord1 },
+    },
+  }, { webhookId: 'msg_dup_1', nowMs: t0 });
+  assert.equal((await wh1.json()).fulfilled, true);
+
+  const wh2 = await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    timestamp: new Date(t0).toISOString(),
+    data: {
+      payment_id: 'pay_dup_2',
+      total_amount: 499,
+      currency: 'USD',
+      customer: { email: 'dup@example.com' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: ord2 },
+    },
+  }, { webhookId: 'msg_dup_2', nowMs: t0 });
+  assert.equal((await wh2.json()).fulfilled, true);
+
+  const st1 = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${ord1}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  const st2 = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${ord2}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.notEqual(st1.creditCode, st2.creditCode);
+
+  // 2. Partial refund on ord1 (460 EUR cents billed) revokes proportional credits only, and never touches ord2 (BUG_0004 + BUG_0002)
+  const partRef = await sendSignedWebhook(env, {
+    type: 'refund.succeeded',
+    timestamp: new Date(t0).toISOString(),
+    data: { refund_id: 'ref_part_1', payment_id: 'pay_dup_1', amount: 250, currency: 'EUR', is_partial: true, metadata: { order_id: ord1 } },
+  }, { webhookId: 'msg_part_ref', nowMs: t0 });
+  const partBody = await partRef.json();
+  assert.equal(partBody.partial, true);
+  assert.equal(partBody.creditsRevoked, 109); // ceil(200 * 250 / 460) = 109 (EUR billing denominator)
+
+  const cc1After = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': st1.creditCode } }),
+    env
+  )).json();
+  const cc2After = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': st2.creditCode } }),
+    env
+  )).json();
+  assert.equal(cc1After.creditsBalance, 91);
+  assert.equal(cc2After.creditsBalance, 200);
+
+  // 3. Stale subscription.on_hold after newer subscription.renewed is ignored (BUG_0003)
+  await sendSignedWebhook(env, {
+    type: 'subscription.renewed',
+    timestamp: '2026-11-29T12:05:00Z',
+    data: {
+      subscription_id: 'sub_order_test',
+      product_id: 'pdt_test_pro_monthly',
+      recurring_pre_tax_amount: 999,
+      currency: 'USD',
+      next_billing_date: '2026-12-29T12:05:00Z',
+      customer: { email: 'sub@example.com' },
+    },
+  }, { webhookId: 'msg_sub_new', nowMs: t0 });
+
+  const staleHold = await sendSignedWebhook(env, {
+    type: 'subscription.on_hold',
+    timestamp: '2026-11-29T12:01:00Z',
+    data: { subscription_id: 'sub_order_test' },
+  }, { webhookId: 'msg_sub_old_hold', nowMs: t0 });
+  assert.equal((await staleHold.json()).ignored, 'stale_subscription_event');
+
+  // 4. Per-IP daily cap stops free-pass email rotation from same IP (SEC_0002)
+  const ip = '198.51.100.99';
+  const fpA = await (await handleFreePass(
+    new Request('https://photoanim.net/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ email: 'a@example.com' }),
+    }),
+    env,
+    { now: () => t0 }
+  )).json();
+  for (let i = 0; i < 5; i++) {
+    const r = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, 'X-Client-Token': fpA.token },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+      }),
+      env,
+      { fetch: fakeGeminiFetch(['general']), now: () => t0 }
+    );
+    assert.equal(r.status, 200);
+  }
+  const fpB = await (await handleFreePass(
+    new Request('https://photoanim.net/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ email: 'b@example.com' }),
+    }),
+    env,
+    { now: () => t0 }
+  )).json();
+  const blockedB = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, 'X-Client-Token': fpB.token },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']), now: () => t0 }
+  );
+  assert.equal(blockedB.status, 402);
+  assert.equal((await blockedB.json()).code, 'FREE_QUOTA_EXCEEDED');
+
+  // 5. Oversized Content-Length rejected with 413 before buffering (SEC_0003)
+  const tooBig = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': String(80 * 1024 * 1024) },
+      body: '{}',
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(tooBig.status, 413);
+
+  // 6. Best-effort history: prompts still returned if prompt_history table write fails (BUG_0005)
+  env.DB._db.exec('DROP TABLE prompt_history');
+  const convNoHist = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': st2.creditCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), now: () => t0 }
+  );
+  assert.equal(convNoHist.status, 200);
+  const convNoHistBody = await convNoHist.json();
+  assert.equal(convNoHistBody.historySaved, false);
+  assert.ok(convNoHistBody.results[0].prompts.midjourney);
+});
+
+test('refund regressions: partial status/recovery, split rounding, failed batch retry, overlapping CAS', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+
+  // Create and pay a $4.99 (200 credits) order
+  const co = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'refund@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_ref_1',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_ref_1',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_ref_1',
+        total_amount: 499,
+        currency: 'USD',
+        customer: { email: 'refund@example.com' },
+        product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+        metadata: { order_id: co.orderId },
+      },
+    },
+    { webhookId: 'msg_pay_ref_1', nowMs: t0 }
+  );
+
+  // 1. Failed refund batch does NOT commit webhook_events, so retry succeeds (BUG_0002)
+  const origBatch = env.DB.batch.bind(env.DB);
+  let failOnce = true;
+  env.DB.batch = async (stmts) => {
+    if (failOnce) {
+      failOnce = false;
+      throw new Error('transient D1 error');
+    }
+    return origBatch(stmts);
+  };
+
+  await assert.rejects(
+    () => sendSignedWebhook(
+      env,
+      {
+        type: 'refund.succeeded',
+        timestamp: new Date(t0).toISOString(),
+        data: { payment_id: 'pay_ref_1', amount: 100, currency: 'USD' },
+      },
+      { webhookId: 'msg_ref_split_1', nowMs: t0 }
+    ),
+    /transient D1 error/
+  );
+  // Receipt must NOT have been committed
+  const receiptAfterFail = await env.DB.prepare(
+    'SELECT 1 FROM webhook_events WHERE webhook_id = ?1'
+  ).bind('msg_ref_split_1').first();
+  assert.equal(receiptAfterFail, null);
+
+  // Retry same webhook-id succeeds and revokes 41 credits (ceil(200 * 100 / 499))
+  const ref1 = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { payment_id: 'pay_ref_1', amount: 100, currency: 'USD' },
+    },
+    { webhookId: 'msg_ref_split_1', nowMs: t0 }
+  )).json();
+  assert.equal(ref1.refunded, true);
+  assert.equal(ref1.partial, true);
+  assert.equal(ref1.creditsRevoked, 41);
+
+  // 2. Partially refunded order still accessible via /api/order-status and /api/credits/recover (BUG_0001)
+  const stPartial = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.equal(stPartial.paid, true);
+  assert.equal(stPartial.status, 'partially_refunded');
+  assert.equal(stPartial.creditsBalance, 159);
+
+  const recPartial = await (await handleCreditsRecover(
+    new Request('https://photoanim.net/api/credits/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'refund@example.com', orderId: co.orderId }),
+    }),
+    env
+  )).json();
+  assert.equal(recPartial.recovered, true);
+  assert.equal(recPartial.creditCode, stPartial.creditCode);
+  assert.equal(recPartial.creditsBalance, 159);
+
+  // 3 & 4. Overlapping refund CAS retry + cumulative split rounding (BUG_0003 & BUG_0004)
+  // Simulate a concurrent $1.00 refund committing after the outer refund reads the order
+  let injectOverlap = true;
+  env.DB.batch = async (stmts) => {
+    if (injectOverlap) {
+      injectOverlap = false;
+      // Concurrent refund ($1.00, msg_ref_split_2) commits first while msg_ref_split_3 is mid-flight
+      env.DB.batch = origBatch;
+      const conc = await (await sendSignedWebhook(
+        env,
+        {
+          type: 'refund.succeeded',
+          timestamp: new Date(t0).toISOString(),
+          data: { payment_id: 'pay_ref_1', amount: 100, currency: 'USD' },
+        },
+        { webhookId: 'msg_ref_split_2', nowMs: t0 }
+      )).json();
+      assert.equal(conc.refunded, true);
+      // Cumulative 200 cents -> ceil(200 * 200 / 499) = 81; delta = 81 - 41 = 40 (not 41!)
+      assert.equal(conc.creditsRevoked, 40);
+    }
+    return origBatch(stmts);
+  };
+
+  // Outer refund ($1.00, msg_ref_split_3) hits CAS mismatch, retries, and applies on top of 200 cents -> 300 cents
+  const ref3 = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { payment_id: 'pay_ref_1', amount: 100, currency: 'USD' },
+    },
+    { webhookId: 'msg_ref_split_3', nowMs: t0 }
+  )).json();
+  assert.equal(ref3.refunded, true);
+  assert.equal(ref3.partial, true);
+  // Cumulative 300 cents -> ceil(200 * 300 / 499) = 121; delta = 121 - 81 = 40
+  assert.equal(ref3.creditsRevoked, 40);
+
+  const ordAfter = await env.DB.prepare('SELECT status, refunded_amount_cents FROM orders WHERE id = ?1')
+    .bind(co.orderId).first();
+  assert.equal(ordAfter.status, 'partially_refunded');
+  assert.equal(ordAfter.refunded_amount_cents, 300);
+
+  const ccAfter = await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?1')
+    .bind(stPartial.creditCode).first();
+  // 200 - 121 = 79 remaining (exact match with a single $3.00 refund)
+  assert.equal(ccAfter.credits_balance, 79);
+
+  // 5. Partial refund hitting floor during a failing conversion + final refund must leave 0 credits
+  // Simulate a 10-image conversion whose Gemini call triggers a $1.90 partial refund (flooring balance to 0)
+  // before failing and rolling back the 10 reserved credits.
+  const tenImages = Array.from({ length: 10 }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 }));
+  const convFail = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': stPartial.creditCode },
+      body: JSON.stringify({ images: tenImages }),
+    }),
+    env,
+    {
+      fetch: async () => {
+        // $1.90 partial refund arrives mid-flight -> cumulative 490/499 -> revokes 76 (69 -> 0 floor)
+        await sendSignedWebhook(
+          env,
+          {
+            type: 'refund.succeeded',
+            timestamp: new Date(t0).toISOString(),
+            data: { payment_id: 'pay_ref_1', amount: 190, currency: 'USD' },
+          },
+          { webhookId: 'msg_ref_split_4', nowMs: t0 }
+        );
+        return new Response('upstream failure', { status: 500 });
+      },
+      now: () => t0,
+    }
+  );
+  assert.equal(convFail.status, 502);
+  // Rollback MUST be capped by cumulative refund (490/499 -> 197 revoked -> max 3 credits remaining, never 10)
+  const ccMid = await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?1')
+    .bind(stPartial.creditCode).first();
+  assert.equal(ccMid.credits_balance, 3);
+
+  // Final $0.09 refund completes the full refund: must zero the entire balance
+  const refFinal = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { payment_id: 'pay_ref_1', amount: 9, currency: 'USD' },
+    },
+    { webhookId: 'msg_ref_split_5', nowMs: t0 }
+  )).json();
+  assert.equal(refFinal.refunded, true);
+  assert.equal(refFinal.partial, false);
+  const ccZero = await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?1')
+    .bind(stPartial.creditCode).first();
+  assert.equal(ccZero.credits_balance, 0);
+});
+
+test('QA fixes: test-mode lock, refund currency/is_partial/refund_id/409, sub tombstones & concurrency, streaming cap, log privacy, free-pass IP remaining, recovery negative', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T12:00:00Z');
+
+  // QA #1: Non-test DODO_ENVIRONMENT is blocked with 503 and NEVER calls fetch
+  let fetchCalled = false;
+  const liveEnv = makeEnv({ DODO_ENVIRONMENT: 'live' });
+  const liveCo = await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'live@example.com', token: BROWSER_TOKEN }),
+    }),
+    liveEnv,
+    {
+      fetch: async () => {
+        fetchCalled = true;
+        return new Response('{}', { status: 200 });
+      },
+      now: () => t0,
+    }
+  );
+  assert.equal(liveCo.status, 503);
+  assert.equal(fetchCalled, false);
+  const liveWh = await sendSignedWebhook(
+    liveEnv,
+    { type: 'payment.succeeded', data: {} },
+    { webhookId: 'msg_live_block', nowMs: t0 }
+  );
+  assert.equal(liveWh.status, 503);
+
+  // QA #2 & #3: Adaptive Currency (EUR charge settled in USD) -> refund in EUR uses EUR denominator,
+  // mismatched currency is rejected with 422, duplicate refund_id across different webhook-id is deduplicated,
+  // and out-of-order refund before payment.succeeded returns 409 for retry.
+  const coEur = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'eur@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_eur_ref',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_eur_ref',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+
+  // Out-of-order refund arriving while order is still pending -> HTTP 409 (not silently 200)
+  const oooRef = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { refund_id: 'ref_eur_1', payment_id: 'pay_eur_ref', amount: 230, currency: 'EUR', is_partial: true },
+    },
+    { webhookId: 'msg_eur_ooo_1', nowMs: t0 }
+  );
+  assert.equal(oooRef.status, 409);
+
+  // Now payment.succeeded arrives (460 EUR cents billed, 499 USD cents settled)
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_eur_ref',
+        total_amount: 460,
+        currency: 'EUR',
+        settlement_amount: 499,
+        settlement_currency: 'USD',
+        customer: { email: 'eur@example.com' },
+        product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+        metadata: { order_id: coEur.orderId },
+      },
+    },
+    { webhookId: 'msg_eur_pay_1', nowMs: t0 }
+  );
+
+  // Incomplete refund payloads rejected with 422 (never guess full refund or currency)
+  const missingAmtRef = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { refund_id: 'ref_eur_noamt', payment_id: 'pay_eur_ref', currency: 'EUR', is_partial: true },
+    },
+    { webhookId: 'msg_eur_noamt', nowMs: t0 }
+  );
+  assert.equal(missingAmtRef.status, 422);
+  const missingCurrRef = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { refund_id: 'ref_eur_nocurr', payment_id: 'pay_eur_ref', amount: 100, is_partial: true },
+    },
+    { webhookId: 'msg_eur_nocurr', nowMs: t0 }
+  );
+  assert.equal(missingCurrRef.status, 422);
+
+  // Mismatched currency partial refund (GBP on EUR-billed/USD-settled order) -> 422
+  const badCurrRef = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { refund_id: 'ref_eur_badcurr', payment_id: 'pay_eur_ref', amount: 100, currency: 'GBP', is_partial: true },
+    },
+    { webhookId: 'msg_eur_badcurr', nowMs: t0 }
+  );
+  assert.equal(badCurrRef.status, 422);
+
+  // Settlement-currency (USD) partial refund on EUR-billed/USD-settled order succeeds using settlement denominator
+  const coSettle = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'settle@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_settle_usd',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_settle_usd',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_settle_usd',
+        total_amount: 460,
+        currency: 'EUR',
+        settlement_amount: 499,
+        settlement_currency: 'USD',
+        customer: { email: 'settle@example.com' },
+        product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+        metadata: { order_id: coSettle.orderId },
+      },
+    },
+    { webhookId: 'msg_settle_pay_1', nowMs: t0 }
+  );
+  const settleRef = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { refund_id: 'ref_settle_usd_1', payment_id: 'pay_settle_usd', amount: 250, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_settle_ref_1', nowMs: t0 }
+  )).json();
+  assert.equal(settleRef.refunded, true);
+  assert.equal(settleRef.partial, true);
+  assert.equal(settleRef.creditsRevoked, 101); // ceil(200 * 250 / 499) = 101 (USD settlement denominator)
+
+  // Explicit full refund after a USD settlement partial refund keeps USD units (499, not 460 EUR)
+  const settleFullRef = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 100).toISOString(),
+      data: { refund_id: 'ref_settle_usd_full', payment_id: 'pay_settle_usd', is_partial: false },
+    },
+    { webhookId: 'msg_settle_ref_full', nowMs: t0 }
+  )).json();
+  assert.equal(settleFullRef.refunded, true);
+  assert.equal(settleFullRef.partial, false);
+  const settleOrd = await env.DB.prepare('SELECT refunded_amount_cents, refunded_currency FROM orders WHERE id = ?1')
+    .bind(coSettle.orderId).first();
+  assert.equal(settleOrd.refunded_amount_cents, 499);
+  assert.equal(settleOrd.refunded_currency, 'USD');
+
+  // Same-currency EUR partial refund (230 / 460 = 50% -> 100 credits revoked)
+  const okEurRef = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { refund_id: 'ref_eur_1', payment_id: 'pay_eur_ref', amount: 230, currency: 'EUR', is_partial: true },
+    },
+    { webhookId: 'msg_eur_ref_retry', nowMs: t0 }
+  )).json();
+  assert.equal(okEurRef.refunded, true);
+  assert.equal(okEurRef.partial, true);
+  assert.equal(okEurRef.creditsRevoked, 100);
+
+  // Same refund_id delivered under a DIFFERENT webhook-id -> deduplicated (no double revoke)
+  const dupRefundId = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { refund_id: 'ref_eur_1', payment_id: 'pay_eur_ref', amount: 230, currency: 'EUR', is_partial: true },
+    },
+    { webhookId: 'msg_eur_ref_diff_wh', nowMs: t0 }
+  )).json();
+  assert.equal(dupRefundId.duplicate, true);
+
+  // Recovery negative tests: wrong email or wrong orderId rejected with 404
+  const badEmailRec = await handleCreditsRecover(
+    new Request('https://photoanim.net/api/credits/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'wrong@example.com', orderId: coEur.orderId }),
+    }),
+    env
+  );
+  assert.equal(badEmailRec.status, 404);
+  const badOrdRec = await handleCreditsRecover(
+    new Request('https://photoanim.net/api/credits/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'eur@example.com', orderId: 'pa_ord_000000000000000000000000' }),
+    }),
+    env
+  );
+  assert.equal(badOrdRec.status, 404);
+
+  // Dodo explicit is_partial: false forces full refund even if amount < total
+  const explicitFull = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: { refund_id: 'ref_eur_full', payment_id: 'pay_eur_ref', amount: 10, currency: 'EUR', is_partial: false },
+    },
+    { webhookId: 'msg_eur_ref_full', nowMs: t0 }
+  )).json();
+  assert.equal(explicitFull.refunded, true);
+  assert.equal(explicitFull.partial, false);
+
+  // QA #4: Pre-arrival subscription termination tombstone prevents older subscription.active from activating
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.expired',
+      timestamp: '2026-11-29T12:10:00Z',
+      data: { subscription_id: 'sub_tombstone_1' },
+    },
+    { webhookId: 'msg_sub_tomb_1', nowMs: t0 }
+  );
+  const staleAct = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: '2026-11-29T12:00:00Z',
+      data: {
+        subscription_id: 'sub_tombstone_1',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2026-12-29T12:00:00Z',
+        customer: { email: 'tomb@example.com' },
+      },
+    },
+    { webhookId: 'msg_sub_tomb_old_act', nowMs: t0 }
+  )).json();
+  assert.equal(staleAct.ignored, 'stale_subscription_event');
+  const tombSub = await env.DB.prepare('SELECT status FROM subscriptions WHERE dodo_subscription_id = ?1')
+    .bind('sub_tombstone_1').first();
+  assert.equal(tombSub.status, 'expired');
+
+  // Pre-arrival subscription.cancelled tombstone hydrated by older subscription.active preserves grace-period access
+  const coCancelRace = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'pro_monthly', email: 'cancelrace@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_cancel_race',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_cancel_race',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.cancelled',
+      timestamp: '2026-11-29T12:10:00Z',
+      data: { subscription_id: 'sub_cancel_race_1' },
+    },
+    { webhookId: 'msg_sub_cancel_race_1', nowMs: t0 }
+  );
+  const hydrated = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: '2026-11-29T12:00:00Z',
+      data: {
+        subscription_id: 'sub_cancel_race_1',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2026-12-29T12:00:00Z',
+        customer: { email: 'cancelrace@example.com' },
+        metadata: { order_id: coCancelRace.orderId },
+      },
+    },
+    { webhookId: 'msg_sub_cancel_race_act', nowMs: t0 }
+  )).json();
+  assert.equal(hydrated.tombstoneHydrated, true);
+  const raceOrderStatus = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${coCancelRace.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.equal(raceOrderStatus.status, 'paid');
+  assert.ok(raceOrderStatus.creditCode);
+  const raceQuota = await (await handleQuota(
+    new Request('https://photoanim.net/api/quota', {
+      headers: { 'X-Credit-Code': raceOrderStatus.creditCode },
+    }),
+    env,
+    { now: () => t0 }
+  )).json();
+  assert.equal(raceQuota.tier, 'pro_monthly');
+  assert.equal(raceQuota.subscriptionStatus, 'cancelled');
+
+  // Subscription refund (matched via payment_id saved by deferred payment.succeeded) immediately terminates
+  // locally AND calls Dodo Test Mode PATCH /subscriptions/{id} to stop renewals
+  const coSub = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'pro_monthly', email: 'subref@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_sub_ref',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_sub_ref',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_sub_ref_only_1',
+        subscription_id: 'sub_ref_term_1',
+        metadata: { order_id: coSub.orderId },
+      },
+    },
+    { webhookId: 'msg_sub_ref_pay', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_ref_term_1',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2026-12-29T12:00:00Z',
+        customer: { email: 'subref@example.com' },
+        metadata: { order_id: coSub.orderId },
+      },
+    },
+    { webhookId: 'msg_sub_ref_act', nowMs: t0 }
+  );
+  const dodoCancelCalls = [];
+  const subRefRes = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        refund_id: 'ref_sub_1',
+        payment_id: 'pay_sub_ref_only_1',
+        amount: 999,
+        currency: 'USD',
+        is_partial: false,
+      },
+    },
+    {
+      webhookId: 'msg_sub_ref_refund',
+      nowMs: t0,
+      fetch: async (url, init) => {
+        dodoCancelCalls.push({ url, method: init.method, body: init.body });
+        return new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+      },
+    }
+  )).json();
+  assert.equal(subRefRes.subscriptionTerminated, true);
+  assert.equal(subRefRes.dodoCancelled, true);
+  assert.equal(dodoCancelCalls.length, 1);
+  assert.equal(dodoCancelCalls[0].method, 'PATCH');
+  assert.ok(dodoCancelCalls[0].url.endsWith('/subscriptions/sub_ref_term_1'));
+  const subAfterRef = await env.DB.prepare('SELECT status FROM subscriptions WHERE dodo_subscription_id = ?1')
+    .bind('sub_ref_term_1').first();
+  assert.equal(subAfterRef.status, 'refunded');
+
+  // QA #4: `refunded` is strictly terminal — same-timestamp renewal, later renewal, and later cancel cannot overwrite it
+  const sameTsRenew = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.renewed',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        subscription_id: 'sub_ref_term_1',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2027-01-29T12:00:00Z',
+        customer: { email: 'subref@example.com' },
+      },
+    },
+    { webhookId: 'msg_sub_ref_same_ts_renew', nowMs: t0 }
+  )).json();
+  assert.equal(sameTsRenew.ignored, 'subscription_refunded_terminal');
+  const laterRenew = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.renewed',
+      timestamp: new Date(t0 + 60000).toISOString(),
+      data: {
+        subscription_id: 'sub_ref_term_1',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2027-01-29T12:00:00Z',
+        customer: { email: 'subref@example.com' },
+      },
+    },
+    { webhookId: 'msg_sub_ref_later_renew', nowMs: t0 }
+  )).json();
+  assert.equal(laterRenew.ignored, 'subscription_refunded_terminal');
+  const laterCancel = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.cancelled',
+      timestamp: new Date(t0 + 120000).toISOString(),
+      data: { subscription_id: 'sub_ref_term_1', cancelled_at: new Date(t0 + 120000).toISOString() },
+    },
+    { webhookId: 'msg_sub_ref_later_cancel', nowMs: t0 }
+  )).json();
+  assert.equal(laterCancel.ignored, 'stale_subscription_event');
+  const subStillRefunded = await env.DB.prepare('SELECT status FROM subscriptions WHERE dodo_subscription_id = ?1')
+    .bind('sub_ref_term_1').first();
+  assert.equal(subStillRefunded.status, 'refunded');
+
+  // QA New Blockers #1 & #2: Renewal payment refund (payment_id-only), Dodo cancel 500 -> HTTP 502 retry -> 200 success -> duplicate idempotency,
+  // and unrelated one-time credit pack for the same email remains untouched
+  const coOneTimeSameEmail = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'renewref@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_same_email_ot',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_same_email_ot',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_same_email_ot',
+        total_amount: 499,
+        currency: 'USD',
+        customer: { email: 'renewref@example.com' },
+        product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+        metadata: { order_id: coOneTimeSameEmail.orderId },
+      },
+    },
+    { webhookId: 'msg_same_email_ot_pay', nowMs: t0 }
+  );
+  const otStatusBefore = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${coOneTimeSameEmail.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.equal(otStatusBefore.creditsBalance, 200);
+
+  // Activate subscription + record a RENEWAL payment.succeeded (no order metadata)
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_renew_retry_1',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2026-12-29T12:00:00Z',
+        customer: { email: 'renewref@example.com' },
+      },
+    },
+    { webhookId: 'msg_sub_renew_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 500).toISOString(),
+      data: {
+        payment_id: 'pay_sub_renewal_cycle2',
+        subscription_id: 'sub_renew_retry_1',
+        total_amount: 999,
+        currency: 'USD',
+      },
+    },
+    { webhookId: 'msg_sub_renew_pay2', nowMs: t0 }
+  );
+  // Attempt #1: official payment_id-only refund payload, Dodo PATCH /subscriptions fails with 500 -> Worker returns 502 (local terminated, no receipt)
+  const renewRefEvent = {
+    type: 'refund.succeeded',
+    timestamp: new Date(t0 + 2000).toISOString(),
+    data: { refund_id: 'ref_renew_cycle2', payment_id: 'pay_sub_renewal_cycle2', amount: 999, currency: 'USD', is_partial: false },
+  };
+  const renewRefFail = await sendSignedWebhook(env, renewRefEvent, {
+    webhookId: 'msg_sub_renew_ref',
+    nowMs: t0,
+    fetch: async () => new Response('dodo down', { status: 500 }),
+  });
+  assert.equal(renewRefFail.status, 502);
+  // Attempt #2: Dodo retries same webhook -> PATCH succeeds -> 200 dodoCancelled: true
+  let renewCancelCalls = 0;
+  const renewRefOk = await sendSignedWebhook(env, renewRefEvent, {
+    webhookId: 'msg_sub_renew_ref',
+    nowMs: t0,
+    fetch: async () => {
+      renewCancelCalls++;
+      return new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+    },
+  });
+  assert.equal(renewRefOk.status, 200);
+  assert.equal((await renewRefOk.json()).dodoCancelled, true);
+  assert.equal(renewCancelCalls, 1);
+  // Attempt #3: duplicate webhook returns duplicate: true without calling Dodo again
+  const renewRefDup = await sendSignedWebhook(env, renewRefEvent, {
+    webhookId: 'msg_sub_renew_ref',
+    nowMs: t0,
+    fetch: async () => {
+      renewCancelCalls++;
+      return new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+    },
+  });
+  assert.equal((await renewRefDup.json()).duplicate, true);
+  assert.equal(renewCancelCalls, 1);
+  // Unrelated one-time credit pack for the same email is completely untouched (still 200 credits)
+  const otStatusAfter = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${coOneTimeSameEmail.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  assert.equal(otStatusAfter.creditsBalance, 200);
+
+  // QA #5: Valid maximum 10-image JSON batch succeeds with 200 and returns all 10 prompt sets
+  const validTenBatch = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': otStatusAfter.creditCode },
+      body: JSON.stringify({
+        images: Array.from({ length: 10 }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 })),
+        formats: ['midjourney', 'flux', 'nano_banana', 'general'],
+      }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), now: () => t0 }
+  );
+  assert.equal(validTenBatch.status, 200);
+  const validTenBody = await validTenBatch.json();
+  assert.equal(validTenBody.results.length, 10);
+
+  // QA #6: Gemini failure logs fixed diagnostic code/status only, never raw upstream body
+  const secretLeakMarker = 'SENSITIVE_IMAGE_ECHO_MARKER_XYZ';
+  const loggedArgs = [];
+  const origConsoleError = console.error;
+  console.error = (...args) => loggedArgs.push(JSON.stringify(args));
+  try {
+    const errRes = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.55' },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+      }),
+      env,
+      {
+        fetch: async () => new Response(`echo: ${secretLeakMarker}`, { status: 500 }),
+        now: () => t0,
+      }
+    );
+    assert.equal(errRes.status, 502);
+  } finally {
+    console.error = origConsoleError;
+  }
+  assert.equal(loggedArgs.some(line => line.includes(secretLeakMarker)), false);
+  assert.equal(loggedArgs.some(line => line.includes('GEMINI_UPSTREAM_HTTP_ERROR')), true);
+
+  // QA #7: handleFreePass returns remaining consistent with per-IP daily cap
+  const sharedIp = '198.51.100.200';
+  const fpFirst = await (await handleFreePass(
+    new Request('https://photoanim.net/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': sharedIp },
+      body: JSON.stringify({ email: 'ip1@example.com' }),
+    }),
+    env,
+    { now: () => t0 }
+  )).json();
+  assert.equal(fpFirst.remaining, 5);
+  for (let i = 0; i < 5; i++) {
+    const r = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': sharedIp, 'X-Client-Token': fpFirst.token },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+      }),
+      env,
+      { fetch: fakeGeminiFetch(['general']), now: () => t0 }
+    );
+    assert.equal(r.status, 200);
+  }
+  const fpSecond = await (await handleFreePass(
+    new Request('https://photoanim.net/api/free-pass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': sharedIp },
+      body: JSON.stringify({ email: 'ip2@example.com' }),
+    }),
+    env,
+    { now: () => t0 }
+  )).json();
+  assert.equal(fpSecond.remaining, 0);
+
+  // QA #4b: Concurrent first subscription.active deliveries bind only a single active credit code
+  const [concSub1, concSub2] = await Promise.all([
+    sendSignedWebhook(
+      env,
+      {
+        type: 'subscription.active',
+        timestamp: new Date(t0).toISOString(),
+        data: {
+          subscription_id: 'sub_conc_single_code',
+          product_id: 'pdt_test_pro_monthly',
+          recurring_pre_tax_amount: 999,
+          currency: 'USD',
+          next_billing_date: '2026-12-29T12:00:00Z',
+          customer: { email: 'concsub@example.com' },
+        },
+      },
+      { webhookId: 'msg_conc_sub_1', nowMs: t0 }
+    ),
+    sendSignedWebhook(
+      env,
+      {
+        type: 'subscription.active',
+        timestamp: new Date(t0).toISOString(),
+        data: {
+          subscription_id: 'sub_conc_single_code',
+          product_id: 'pdt_test_pro_monthly',
+          recurring_pre_tax_amount: 999,
+          currency: 'USD',
+          next_billing_date: '2026-12-29T12:00:00Z',
+          customer: { email: 'concsub@example.com' },
+        },
+      },
+      { webhookId: 'msg_conc_sub_2', nowMs: t0 }
+    ),
+  ]);
+  assert.equal(concSub1.status, 200);
+  assert.equal(concSub2.status, 200);
+  const activeCodes = await env.DB.prepare(
+    `SELECT id FROM credit_codes WHERE email = 'concsub@example.com' AND subscription_status = 'active'`
+  ).all();
+  assert.equal(activeCodes.results.length, 1);
+
+  // QA #5: Streaming byte cap rejects oversized body even when Content-Length header is omitted
+  const oversizedStream = new ReadableStream({
+    start(controller) {
+      const chunk = new Uint8Array(10 * 1024 * 1024);
+      for (let i = 0; i < 4; i++) controller.enqueue(chunk); // 40 MB > 28 MB cap
+      controller.close();
+    },
+  });
+  const streamRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: oversizedStream,
+      duplex: 'half',
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']), now: () => t0 }
+  );
+  assert.equal(streamRes.status, 413);
+});
+
+test('QA round 3 numeric regressions: incremental refund receipts, rollback with prior use (balance=5), 409 GET check, sub partial refund & renewal isolation', async () => {
+  const env = makeEnv();
+  const t0 = Date.UTC(2026, 10, 29, 14, 0, 0);
+
+  // 1. Cross-currency order (460 EUR billed, 499 USD settled):
+  //    250 USD partial refund + explicit full refund with no amount/currency
+  //    -> order refunded_amount_cents = 499 USD, receipts = [250 USD, 249 USD] (sum 499, NOT 749).
+  const coCross = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'qa3-cross@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_qa3_cross',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_qa3_cross',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_qa3_cross',
+        total_amount: 460,
+        currency: 'EUR',
+        settlement_amount: 499,
+        settlement_currency: 'USD',
+        product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+        metadata: { order_id: coCross.orderId, plan: 'credits_200' },
+        customer: { email: 'qa3-cross@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa3_cross_pay', nowMs: t0 }
+  );
+  const crossP1 = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: { refund_id: 'ref_qa3_cross_1', payment_id: 'pay_qa3_cross', amount: 250, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa3_cross_r1', nowMs: t0 }
+  )).json();
+  assert.equal(crossP1.refunded, true);
+  assert.equal(crossP1.partial, true);
+
+  const crossFull = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa3_cross_2', payment_id: 'pay_qa3_cross', is_partial: false },
+    },
+    { webhookId: 'msg_qa3_cross_r2', nowMs: t0 }
+  )).json();
+  assert.equal(crossFull.refunded, true);
+  assert.equal(crossFull.partial, false);
+
+  const crossOrd = await env.DB.prepare('SELECT status, refunded_amount_cents, refunded_currency FROM orders WHERE id = ?1')
+    .bind(coCross.orderId).first();
+  assert.equal(crossOrd.status, 'refunded');
+  assert.equal(crossOrd.refunded_amount_cents, 499);
+  assert.equal(crossOrd.refunded_currency, 'USD');
+
+  const crossReceipts = (await env.DB.prepare(
+    'SELECT refund_id, amount_cents, currency, is_partial FROM processed_refunds WHERE order_id = ?1 ORDER BY created_at, refund_id'
+  ).bind(coCross.orderId).all()).results;
+  assert.equal(crossReceipts.length, 2);
+  assert.equal(crossReceipts[0].amount_cents, 250);
+  assert.equal(crossReceipts[0].currency, 'USD');
+  assert.equal(crossReceipts[0].is_partial, 1);
+  assert.equal(crossReceipts[1].amount_cents, 249);
+  assert.equal(crossReceipts[1].currency, 'USD');
+  assert.equal(crossReceipts[1].is_partial, 0);
+  assert.equal(crossReceipts.reduce((s, r) => s + r.amount_cents, 0), 499);
+
+  // Same-currency order (599 USD paid with tax, 499 USD settlement): explicit full refund records 599 USD
+  const coSameCur = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'qa3-samecur@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_qa3_samecur',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_qa3_samecur',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_qa3_samecur',
+        total_amount: 599,
+        currency: 'USD',
+        settlement_amount: 499,
+        settlement_currency: 'USD',
+        product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+        metadata: { order_id: coSameCur.orderId, plan: 'credits_200' },
+        customer: { email: 'qa3-samecur@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa3_samecur_pay', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: { refund_id: 'ref_qa3_samecur_full', payment_id: 'pay_qa3_samecur', is_partial: false },
+    },
+    { webhookId: 'msg_qa3_samecur_ref', nowMs: t0 }
+  );
+  const sameCurOrd = await env.DB.prepare('SELECT refunded_amount_cents, refunded_currency FROM orders WHERE id = ?1')
+    .bind(coSameCur.orderId).first();
+  assert.equal(sameCurOrd.refunded_amount_cents, 599);
+  assert.equal(sameCurOrd.refunded_currency, 'USD');
+
+  // 2. Rollback with prior consumption:
+  //    200 granted -> 100 used -> 10 reserved in-flight -> refund revokes 95 -> Gemini fails (502)
+  //    -> final balance MUST be 5 (NOT 10).
+  const coRoll = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'qa3-roll@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_qa3_roll',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_qa3_roll',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_qa3_roll',
+        total_amount: 499,
+        currency: 'USD',
+        product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+        metadata: { order_id: coRoll.orderId, plan: 'credits_200' },
+        customer: { email: 'qa3-roll@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa3_roll_pay', nowMs: t0 }
+  );
+  const rollOrderSt = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${coRoll.orderId}&token=${BROWSER_TOKEN}`),
+    env
+  )).json();
+  const rollCode = rollOrderSt.creditCode;
+  // Consume 100 credits via 10 successful 10-image batches (200 -> 100)
+  for (let b = 0; b < 10; b++) {
+    const okBatch = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Credit-Code': rollCode },
+        body: JSON.stringify({
+          images: Array.from({ length: 10 }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 })),
+          formats: ['general'],
+        }),
+      }),
+      env,
+      { fetch: fakeGeminiFetch(['general']), now: () => t0 }
+    );
+    assert.equal(okBatch.status, 200);
+  }
+  const balAfter100 = await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?1')
+    .bind(rollCode).first();
+  assert.equal(balAfter100.credits_balance, 100);
+
+  // Start 10-image conversion (reserves 10 -> balance 90). While in-flight, signed partial refund revokes 95
+  // (237 / 499 * 200 = 94.99 -> rounds to 95), then Gemini returns 500 -> Worker returns 502.
+  let refundPromise = null;
+  const failBatchRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': rollCode },
+      body: JSON.stringify({
+        images: Array.from({ length: 10 }, () => ({ mimeType: 'image/png', data: SAMPLE_PNG_B64 })),
+        formats: ['general'],
+      }),
+    }),
+    env,
+    {
+      fetch: async () => {
+        if (!refundPromise) {
+          refundPromise = sendSignedWebhook(
+            env,
+            {
+              type: 'refund.succeeded',
+              timestamp: new Date(t0 + 1000).toISOString(),
+              data: { refund_id: 'ref_qa3_roll_95', payment_id: 'pay_qa3_roll', amount: 237, currency: 'USD', is_partial: true },
+            },
+            { webhookId: 'msg_qa3_roll_ref95', nowMs: t0 }
+          ).then(r => r.json());
+        }
+        const refRes = await refundPromise;
+        assert.equal(refRes.creditsRevoked, 95);
+        return new Response('upstream error', { status: 500 });
+      },
+      now: () => t0,
+    }
+  );
+  assert.equal(failBatchRes.status, 502);
+  const balAfterRollback = await env.DB.prepare('SELECT credits_balance, credits_debt FROM credit_codes WHERE code = ?1')
+    .bind(rollCode).first();
+  assert.equal(balAfterRollback.credits_balance, 5);
+  assert.equal(balAfterRollback.credits_debt, 0);
+
+  // 3. Dodo subscription cancel 409/404 handling:
+  //    409 + GET active -> 502 retryable (no receipt); 404 -> 502 retryable;
+  //    409 + GET cancelled (remote cancelled, local receipt not persisted) -> 200 + receipt + duplicate on retry.
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa3_409',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2026-12-29T14:00:00Z',
+        customer: { email: 'qa3-409@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa3_409_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa3_409',
+        subscription_id: 'sub_qa3_409',
+        total_amount: 999,
+        currency: 'USD',
+        customer: { email: 'qa3-409@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa3_409_pay', nowMs: t0 }
+  );
+  const ref409Event = {
+    type: 'refund.succeeded',
+    timestamp: new Date(t0 + 2000).toISOString(),
+    data: { refund_id: 'ref_qa3_409', payment_id: 'pay_qa3_409', amount: 999, currency: 'USD', is_partial: false },
+  };
+  // 409 + GET active -> 502
+  const res409Active = await sendSignedWebhook(env, ref409Event, {
+    webhookId: 'msg_qa3_409_ref',
+    nowMs: t0,
+    fetch: async (_url, opts) => {
+      if (opts && opts.method === 'PATCH') return new Response('conflict', { status: 409 });
+      return new Response(JSON.stringify({ subscription_id: 'sub_qa3_409', status: 'active' }), { status: 200 });
+    },
+  });
+  assert.equal(res409Active.status, 502);
+  assert.equal((await res409Active.json()).dodoCancelled, false);
+  // 404 -> 502
+  const res404 = await sendSignedWebhook(env, ref409Event, {
+    webhookId: 'msg_qa3_409_ref',
+    nowMs: t0,
+    fetch: async () => new Response('not found', { status: 404 }),
+  });
+  assert.equal(res404.status, 502);
+  // Retry: 409 + GET cancelled -> 200 and records receipt
+  const res409Cancelled = await sendSignedWebhook(env, ref409Event, {
+    webhookId: 'msg_qa3_409_ref',
+    nowMs: t0,
+    fetch: async (_url, opts) => {
+      if (opts && opts.method === 'PATCH') return new Response('conflict', { status: 409 });
+      return new Response(JSON.stringify({ subscription_id: 'sub_qa3_409', status: 'cancelled' }), { status: 200 });
+    },
+  });
+  assert.equal(res409Cancelled.status, 200);
+  assert.equal((await res409Cancelled.json()).dodoCancelled, true);
+  // Duplicate delivery after confirmed cancel returns duplicate: true without calling Dodo
+  let extraCancelCalls = 0;
+  const res409Dup = await sendSignedWebhook(env, ref409Event, {
+    webhookId: 'msg_qa3_409_ref',
+    nowMs: t0,
+    fetch: async () => {
+      extraCancelCalls++;
+      return new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+    },
+  });
+  assert.equal((await res409Dup.json()).duplicate, true);
+  assert.equal(extraCancelCalls, 0);
+
+  // 4. Subscription partial refund (pending initial order, 1099 paid, 200 partial refund):
+  //    terminates subscription immediately, marks order partially_refunded (200) & receipt is_partial=1,
+  //    accumulates second partial refund (300 -> 500), and finalizes on explicit full refund (1099).
+  const coSubPart = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'pro_monthly', email: 'qa3-subpart@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_qa3_subpart',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_qa3_subpart',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_qa3_subpart_init',
+        subscription_id: 'sub_qa3_part',
+        total_amount: 1099,
+        currency: 'USD',
+        metadata: { order_id: coSubPart.orderId, plan: 'pro_monthly' },
+        customer: { email: 'qa3-subpart@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa3_subpart_pay', nowMs: t0 }
+  );
+  // Order is still 'pending' (subscription.active has not arrived yet); partial refund 200 cents arrives
+  const subP1 = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: { refund_id: 'ref_qa3_sub_p1', payment_id: 'pay_qa3_subpart_init', amount: 200, currency: 'USD', is_partial: true },
+    },
+    {
+      webhookId: 'msg_qa3_sub_p1',
+      nowMs: t0,
+      fetch: async () => new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 }),
+    }
+  )).json();
+  assert.equal(subP1.refunded, true);
+  assert.equal(subP1.partial, true);
+  assert.equal(subP1.subscriptionTerminated, true);
+  assert.equal(subP1.dodoCancelled, true);
+  const subPartOrd1 = await env.DB.prepare('SELECT status, refunded_amount_cents FROM orders WHERE id = ?1')
+    .bind(coSubPart.orderId).first();
+  assert.equal(subPartOrd1.status, 'partially_refunded');
+  assert.equal(subPartOrd1.refunded_amount_cents, 200);
+  const subRec1 = await env.DB.prepare('SELECT amount_cents, is_partial FROM processed_refunds WHERE refund_id = ?1')
+    .bind('ref_qa3_sub_p1').first();
+  assert.equal(subRec1.amount_cents, 200);
+  assert.equal(subRec1.is_partial, 1);
+
+  // Second partial refund (300 cents) on the same payment accumulates to 500 and keeps partially_refunded
+  const subP2 = await (await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa3_sub_p2', payment_id: 'pay_qa3_subpart_init', amount: 300, currency: 'USD', is_partial: true },
+    },
+    {
+      webhookId: 'msg_qa3_sub_p2',
+      nowMs: t0,
+      fetch: async (_url, opts) => {
+        if (opts && opts.method === 'PATCH') return new Response('already cancelled', { status: 409 });
+        return new Response(JSON.stringify({ subscription_id: 'sub_qa3_part', status: 'cancelled' }), { status: 200 });
+      },
+    }
+  )).json();
+  assert.equal(subP2.partial, true);
+  const subPartOrd2 = await env.DB.prepare('SELECT status, refunded_amount_cents FROM orders WHERE id = ?1')
+    .bind(coSubPart.orderId).first();
+  assert.equal(subPartOrd2.status, 'partially_refunded');
+  assert.equal(subPartOrd2.refunded_amount_cents, 500);
+
+  // Renewal refund isolation: when a subscription has a paid initial checkout order in orders,
+  // refunding a renewal payment_id leaves the initial checkout order untouched (status='paid', refunded=0).
+  const coSubIso = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'pro_monthly', email: 'qa3-iso@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_qa3_iso',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_qa3_iso',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa3_iso',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2026-12-29T14:00:00Z',
+        metadata: { order_id: coSubIso.orderId, plan: 'pro_monthly' },
+        customer: { email: 'qa3-iso@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa3_iso_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa3_iso_renew',
+        subscription_id: 'sub_qa3_iso',
+        total_amount: 999,
+        currency: 'USD',
+        customer: { email: 'qa3-iso@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa3_iso_renew_pay', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa3_iso_renew', payment_id: 'pay_qa3_iso_renew', amount: 999, currency: 'USD', is_partial: false },
+    },
+    {
+      webhookId: 'msg_qa3_iso_renew_ref',
+      nowMs: t0,
+      fetch: async () => new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 }),
+    }
+  );
+  const isoInitOrd = await env.DB.prepare('SELECT status, refunded_amount_cents FROM orders WHERE id = ?1')
+    .bind(coSubIso.orderId).first();
+  assert.equal(isoInitOrd.status, 'paid');
+  assert.equal(isoInitOrd.refunded_amount_cents, 0);
+});
+
+test('QA round 4 subscription accounting regressions: concurrent 200+300=500 CAS, renewal 200+300+599=1099 without order, incomplete partial returns 422 after termination', async () => {
+  const env = makeEnv();
+  const t0 = Date.UTC(2026, 10, 29, 15, 0, 0);
+
+  // 1. Concurrent 200 + 300 partial refunds on the same subscription payment both reach PATCH before resuming
+  //    -> BOTH succeed (200), both receipts recorded, AND orders + subscription_payments accumulate 500 (not 300).
+  const coConcSub = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'pro_monthly', email: 'qa4-conc@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_qa4_conc',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_qa4_conc',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        payment_id: 'pay_qa4_conc',
+        subscription_id: 'sub_qa4_conc',
+        total_amount: 1099,
+        currency: 'USD',
+        metadata: { order_id: coConcSub.orderId, plan: 'pro_monthly' },
+        customer: { email: 'qa4-conc@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa4_conc_pay', nowMs: t0 }
+  );
+
+  let patchArrived = 0;
+  let releaseBarrier;
+  const barrier = new Promise(resolve => { releaseBarrier = resolve; });
+  const barrierFetch = async () => {
+    patchArrived++;
+    if (patchArrived >= 2) releaseBarrier();
+    await barrier;
+    return new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+  };
+  const [r200, r300] = await Promise.all([
+    sendSignedWebhook(
+      env,
+      {
+        type: 'refund.succeeded',
+        timestamp: new Date(t0 + 1000).toISOString(),
+        data: { refund_id: 'ref_qa4_conc_200', payment_id: 'pay_qa4_conc', amount: 200, currency: 'USD', is_partial: true },
+      },
+      { webhookId: 'msg_qa4_conc_200', nowMs: t0, fetch: barrierFetch }
+    ),
+    sendSignedWebhook(
+      env,
+      {
+        type: 'refund.succeeded',
+        timestamp: new Date(t0 + 1000).toISOString(),
+        data: { refund_id: 'ref_qa4_conc_300', payment_id: 'pay_qa4_conc', amount: 300, currency: 'USD', is_partial: true },
+      },
+      { webhookId: 'msg_qa4_conc_300', nowMs: t0, fetch: barrierFetch }
+    ),
+  ]);
+  assert.equal(r200.status, 200);
+  assert.equal(r300.status, 200);
+  const concOrd = await env.DB.prepare('SELECT status, refunded_amount_cents FROM orders WHERE id = ?1')
+    .bind(coConcSub.orderId).first();
+  assert.equal(concOrd.status, 'partially_refunded');
+  assert.equal(concOrd.refunded_amount_cents, 500);
+  const concSubPay = await env.DB.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?1')
+    .bind('pay_qa4_conc').first();
+  assert.equal(concSubPay.status, 'partially_refunded');
+  assert.equal(concSubPay.refunded_amount_cents, 500);
+  const concReceipts = (await env.DB.prepare(
+    'SELECT refund_id, amount_cents, is_partial FROM processed_refunds WHERE payment_id = ?1 ORDER BY amount_cents'
+  ).bind('pay_qa4_conc').all()).results;
+  assert.equal(concReceipts.length, 2);
+  assert.equal(concReceipts[0].amount_cents, 200);
+  assert.equal(concReceipts[1].amount_cents, 300);
+
+  // 2. Renewal payment (1099 cents) with NO local order:
+  //    200 partial + 300 partial + explicit full refund without amount -> final receipt MUST be 599 (sum 1099, not 1599).
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa4_ren',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2026-12-29T15:00:00Z',
+        customer: { email: 'qa4-ren@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa4_ren_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa4_ren_1099',
+        subscription_id: 'sub_qa4_ren',
+        total_amount: 1099,
+        currency: 'USD',
+        customer: { email: 'qa4-ren@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa4_ren_pay', nowMs: t0 }
+  );
+  const okCancelFetch = async () => new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+  const ren1 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa4_ren_1', payment_id: 'pay_qa4_ren_1099', amount: 200, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa4_ren_r1', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(ren1.status, 200);
+  const ren2 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 3000).toISOString(),
+      data: { refund_id: 'ref_qa4_ren_2', payment_id: 'pay_qa4_ren_1099', amount: 300, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa4_ren_r2', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(ren2.status, 200);
+  const ren3 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 4000).toISOString(),
+      data: { refund_id: 'ref_qa4_ren_3', payment_id: 'pay_qa4_ren_1099', is_partial: false },
+    },
+    { webhookId: 'msg_qa4_ren_r3', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(ren3.status, 200);
+  const renSubPay = await env.DB.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?1')
+    .bind('pay_qa4_ren_1099').first();
+  assert.equal(renSubPay.status, 'refunded');
+  assert.equal(renSubPay.refunded_amount_cents, 1099);
+  const renReceipts = (await env.DB.prepare(
+    'SELECT refund_id, amount_cents, is_partial FROM processed_refunds WHERE payment_id = ?1 ORDER BY refund_id'
+  ).bind('pay_qa4_ren_1099').all()).results;
+  assert.equal(renReceipts.length, 3);
+  assert.equal(renReceipts[0].amount_cents, 200);
+  assert.equal(renReceipts[0].is_partial, 1);
+  assert.equal(renReceipts[1].amount_cents, 300);
+  assert.equal(renReceipts[1].is_partial, 1);
+  assert.equal(renReceipts[2].amount_cents, 599);
+  assert.equal(renReceipts[2].is_partial, 0);
+  assert.equal(renReceipts.reduce((s, r) => s + r.amount_cents, 0), 1099);
+
+  // 3. Incomplete partial subscription refund (is_partial: true, amount: null, currency: null):
+  //    terminates local subscription + cancels at Dodo, then returns 422 (accountingPending: true)
+  //    without guessing full refund (1099) or recording a receipt.
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa4_inc',
+        product_id: 'pdt_test_pro_monthly',
+        recurring_pre_tax_amount: 999,
+        currency: 'USD',
+        next_billing_date: '2026-12-29T15:00:00Z',
+        customer: { email: 'qa4-inc@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa4_inc_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa4_inc_1099',
+        subscription_id: 'sub_qa4_inc',
+        total_amount: 1099,
+        currency: 'USD',
+        customer: { email: 'qa4-inc@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa4_inc_pay', nowMs: t0 }
+  );
+  let incCancelCalled = 0;
+  const incRes = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa4_inc_1', payment_id: 'pay_qa4_inc_1099', amount: null, currency: null, is_partial: true },
+    },
+    {
+      webhookId: 'msg_qa4_inc_r1',
+      nowMs: t0,
+      fetch: async () => {
+        incCancelCalled++;
+        return new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+      },
+    }
+  );
+  assert.equal(incRes.status, 422);
+  const incBody = await incRes.json();
+  assert.equal(incBody.code, 'REFUND_INCOMPLETE_DATA');
+  assert.equal(incBody.localTerminated, true);
+  assert.equal(incBody.dodoCancelled, true);
+  assert.equal(incBody.accountingPending, true);
+  assert.equal(incCancelCalled, 1);
+  // Local subscription is immediately terminated
+  const incSub = await env.DB.prepare('SELECT status FROM subscriptions WHERE dodo_subscription_id = ?1')
+    .bind('sub_qa4_inc').first();
+  assert.equal(incSub.status, 'refunded');
+  // Financial payment record was NOT guessed as full refund (1099) and no receipt was recorded
+  const incSubPay = await env.DB.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?1')
+    .bind('pay_qa4_inc_1099').first();
+  assert.equal(incSubPay.status, 'paid');
+  assert.equal(incSubPay.refunded_amount_cents, 0);
+  const incReceipt = await env.DB.prepare('SELECT * FROM processed_refunds WHERE refund_id = ?1')
+    .bind('ref_qa4_inc_1').first();
+  assert.equal(incReceipt, null);
+});
+
+test('QA round 5 subscription accounting regressions: cross-currency never mixed (1000 EUR + 250 USD + 300 EUR), out-of-order late partial after 1099 full -> 409 & per-receipt is_partial', async () => {
+  const env = makeEnv();
+  const t0 = Date.now();
+  const okCancelFetch = async () => new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+
+  // -------------------------------------------------------------------------
+  // 1a) Cross-currency without settlement currency: 1000 EUR payment
+  //     - 250 USD refund -> 422 REFUND_CURRENCY_MISMATCH (accountingPending: true, access still terminated)
+  //     - 300 EUR refund -> 200 (refunded_amount_cents = 300 EUR, is_partial = 1)
+  //     - Amount-less explicit full -> 200 (incremental 700 EUR, total 1000 EUR, NEVER mixed with USD)
+  // -------------------------------------------------------------------------
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa5_eur_only',
+        product_id: 'prod_test_pro_monthly',
+        recurring_pre_tax_amount: 1000,
+        currency: 'EUR',
+        customer: { email: 'qa5-eur@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_eur_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa5_eur_1000',
+        subscription_id: 'sub_qa5_eur_only',
+        total_amount: 1000,
+        currency: 'EUR',
+        customer: { email: 'qa5-eur@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_eur_pay', nowMs: t0 }
+  );
+  const eurUsdMismatch = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa5_usd_250', payment_id: 'pay_qa5_eur_1000', amount: 250, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_eur_r1', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(eurUsdMismatch.status, 422);
+  const eurUsdMismatchBody = await eurUsdMismatch.json();
+  assert.equal(eurUsdMismatchBody.code, 'REFUND_CURRENCY_MISMATCH');
+  assert.equal(eurUsdMismatchBody.localTerminated, true);
+  assert.equal(eurUsdMismatchBody.accountingPending, true);
+
+  const eur300Res = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 3000).toISOString(),
+      data: { refund_id: 'ref_qa5_eur_300', payment_id: 'pay_qa5_eur_1000', amount: 300, currency: 'EUR', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_eur_r2', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(eur300Res.status, 200);
+
+  const eurFullRes = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 4000).toISOString(),
+      data: { refund_id: 'ref_qa5_eur_full', payment_id: 'pay_qa5_eur_1000', is_partial: false },
+    },
+    { webhookId: 'msg_qa5_eur_r3', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(eurFullRes.status, 200);
+  const eurPayRow = await env.DB.prepare(
+    'SELECT status, refunded_amount_cents, refunded_currency FROM subscription_payments WHERE dodo_payment_id = ?1'
+  ).bind('pay_qa5_eur_1000').first();
+  assert.equal(eurPayRow.status, 'refunded');
+  assert.equal(eurPayRow.refunded_amount_cents, 1000);
+  assert.equal(eurPayRow.refunded_currency, 'EUR');
+  const eurReceipts = await env.DB.prepare(
+    'SELECT refund_id, amount_cents, currency, is_partial FROM processed_refunds WHERE payment_id = ?1 ORDER BY created_at ASC'
+  ).bind('pay_qa5_eur_1000').all();
+  assert.equal(eurReceipts.results.length, 2);
+  assert.equal(eurReceipts.results[0].amount_cents, 300);
+  assert.equal(eurReceipts.results[0].currency, 'EUR');
+  assert.equal(eurReceipts.results[0].is_partial, 1);
+  assert.equal(eurReceipts.results[1].amount_cents, 700);
+  assert.equal(eurReceipts.results[1].currency, 'EUR');
+  assert.equal(eurReceipts.results[1].is_partial, 0);
+
+  // -------------------------------------------------------------------------
+  // 1b) Adaptive Currency subscription payment (1000 EUR / 1099 USD settlement):
+  //     - 250 USD partial -> accepted against 1099 USD settlement
+  //     - 300 EUR partial -> 422 REFUND_CURRENCY_MISMATCH (never adds 300 EUR to 250 USD)
+  //     - Amount-less explicit full -> records 849 USD (total 1099 USD, NOT 450 USD)
+  // -------------------------------------------------------------------------
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa5_ac',
+        product_id: 'prod_test_pro_monthly',
+        recurring_pre_tax_amount: 1000,
+        currency: 'EUR',
+        customer: { email: 'qa5-ac@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_ac_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa5_ac_1000',
+        subscription_id: 'sub_qa5_ac',
+        total_amount: 1000,
+        currency: 'EUR',
+        settlement_amount: 1099,
+        settlement_currency: 'USD',
+        customer: { email: 'qa5-ac@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_ac_pay', nowMs: t0 }
+  );
+  const acUsd250 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa5_ac_usd250', payment_id: 'pay_qa5_ac_1000', amount: 250, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_ac_r1', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(acUsd250.status, 200);
+  const acEur300 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 3000).toISOString(),
+      data: { refund_id: 'ref_qa5_ac_eur300', payment_id: 'pay_qa5_ac_1000', amount: 300, currency: 'EUR', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_ac_r2', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(acEur300.status, 422);
+  assert.equal((await acEur300.json()).code, 'REFUND_CURRENCY_MISMATCH');
+  const acFull = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 4000).toISOString(),
+      data: { refund_id: 'ref_qa5_ac_full', payment_id: 'pay_qa5_ac_1000', is_partial: false },
+    },
+    { webhookId: 'msg_qa5_ac_r3', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(acFull.status, 200);
+  const acPayRow = await env.DB.prepare(
+    'SELECT status, refunded_amount_cents, refunded_currency FROM subscription_payments WHERE dodo_payment_id = ?1'
+  ).bind('pay_qa5_ac_1000').first();
+  assert.equal(acPayRow.status, 'refunded');
+  assert.equal(acPayRow.refunded_amount_cents, 1099);
+  assert.equal(acPayRow.refunded_currency, 'USD');
+  const acFullRec = await env.DB.prepare('SELECT amount_cents, currency, is_partial FROM processed_refunds WHERE refund_id = ?1')
+    .bind('ref_qa5_ac_full').first();
+  assert.equal(acFullRec.amount_cents, 849);
+  assert.equal(acFullRec.currency, 'USD');
+  assert.equal(acFullRec.is_partial, 0);
+
+  // -------------------------------------------------------------------------
+  // 2) Out-of-order late partial refund arriving AFTER full refund on 1099 USD:
+  //    - Full refund arrives first -> 200 (1099 USD, is_partial = 0)
+  //    - Late 200 USD partial refund arrives second -> 409 REFUND_RECONCILIATION_REQUIRED
+  //      (receipt sum stays 1099, NOT 1299; no mislabeled is_partial = 0 receipt)
+  // -------------------------------------------------------------------------
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'subscription.active',
+      timestamp: new Date(t0).toISOString(),
+      data: {
+        subscription_id: 'sub_qa5_ooo',
+        product_id: 'prod_test_pro_monthly',
+        recurring_pre_tax_amount: 1099,
+        currency: 'USD',
+        customer: { email: 'qa5-ooo@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_ooo_act', nowMs: t0 }
+  );
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 1000).toISOString(),
+      data: {
+        payment_id: 'pay_qa5_ooo_1099',
+        subscription_id: 'sub_qa5_ooo',
+        total_amount: 1099,
+        currency: 'USD',
+        customer: { email: 'qa5-ooo@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_ooo_pay', nowMs: t0 }
+  );
+  const oooFull = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 2000).toISOString(),
+      data: { refund_id: 'ref_qa5_ooo_full', payment_id: 'pay_qa5_ooo_1099', is_partial: false },
+    },
+    { webhookId: 'msg_qa5_ooo_r1', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(oooFull.status, 200);
+  const oooLatePartial = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 3000).toISOString(),
+      data: { refund_id: 'ref_qa5_ooo_late200', payment_id: 'pay_qa5_ooo_1099', amount: 200, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_ooo_r2', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(oooLatePartial.status, 409);
+  const oooLateBody = await oooLatePartial.json();
+  assert.equal(oooLateBody.code, 'REFUND_RECONCILIATION_REQUIRED');
+  assert.equal(oooLateBody.reconciliationRequired, true);
+  assert.equal(oooLateBody.partial, true);
+  const oooReceipts = await env.DB.prepare(
+    'SELECT refund_id, amount_cents, is_partial FROM processed_refunds WHERE payment_id = ?1'
+  ).bind('pay_qa5_ooo_1099').all();
+  assert.equal(oooReceipts.results.length, 1);
+  assert.equal(oooReceipts.results[0].amount_cents, 1099);
+  assert.equal(oooReceipts.results[0].is_partial, 0);
+
+  // Also verify per-receipt is_partial stays 1 on a final partial refund (500 + 599 both is_partial: true)
+  await sendSignedWebhook(
+    env,
+    {
+      type: 'payment.succeeded',
+      timestamp: new Date(t0 + 4000).toISOString(),
+      data: {
+        payment_id: 'pay_qa5_split_1099',
+        subscription_id: 'sub_qa5_ooo',
+        total_amount: 1099,
+        currency: 'USD',
+        customer: { email: 'qa5-ooo@example.com' },
+      },
+    },
+    { webhookId: 'msg_qa5_split_pay', nowMs: t0 }
+  );
+  const sp1 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 5000).toISOString(),
+      data: { refund_id: 'ref_qa5_sp1', payment_id: 'pay_qa5_split_1099', amount: 500, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_sp1', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(sp1.status, 200);
+  const sp2 = await sendSignedWebhook(
+    env,
+    {
+      type: 'refund.succeeded',
+      timestamp: new Date(t0 + 6000).toISOString(),
+      data: { refund_id: 'ref_qa5_sp2', payment_id: 'pay_qa5_split_1099', amount: 599, currency: 'USD', is_partial: true },
+    },
+    { webhookId: 'msg_qa5_sp2', nowMs: t0, fetch: okCancelFetch }
+  );
+  assert.equal(sp2.status, 200);
+  const sp2Rec = await env.DB.prepare('SELECT amount_cents, is_partial FROM processed_refunds WHERE refund_id = ?1')
+    .bind('ref_qa5_sp2').first();
+  assert.equal(sp2Rec.amount_cents, 599);
+  assert.equal(sp2Rec.is_partial, 1);
+  const spPay = await env.DB.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?1')
+    .bind('pay_qa5_split_1099').first();
+  assert.equal(spPay.status, 'refunded');
+  assert.equal(spPay.refunded_amount_cents, 1099);
+});
