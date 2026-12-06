@@ -4273,3 +4273,101 @@ test('free pass: a code superseded while its claim is in flight cannot be consum
   assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 0);
   assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications WHERE consumed_at IS NOT NULL').get().n, 0);
 });
+
+test('free pass: a failed pass write leaves the code usable; overlapping send limits report the longest wait', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const email = 'retry-claim@gmail.com';
+  const ip = '203.0.113.98';
+  const mailbox = fakeMailbox();
+  assert.equal((await sendCode(env, email, { ip, now: () => t0, mailbox })).status, 200);
+  const code = mailbox.last().code;
+
+  // The pass write fails once: the code must not stay consumed.
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = sql => realPrepare(/INSERT INTO free_passes/.test(sql) ? sql.replace('free_passes', 'no_such_table') : sql);
+  await assert.rejects(claim(env, { email, code }, { ip, now: () => t0 + 1000 }));
+  env.DB.prepare = realPrepare;
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications WHERE consumed_at IS NOT NULL').get().n, 0);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 0);
+  let res = await claim(env, { email, code }, { ip, now: () => t0 + 2000 });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).alreadyClaimed, false);
+  // Used once: the same code is refused afterwards.
+  res = await claim(env, { email, code }, { ip, now: () => t0 + 3000 });
+  assert.equal(res.status, 410);
+
+  // Sends 2..5 at 2-minute steps reach the per-email cap; 30 s after the last one both the
+  // cooldown (30 s left) and the 24 h cap block, and the wait reported is the cap's.
+  for (let i = 1; i < 5; i++) {
+    assert.equal((await sendCode(env, email, { ip, now: () => t0 + i * 120 * 1000, mailbox })).status, 200);
+  }
+  const at = t0 + 4 * 120 * 1000 + 30 * 1000;
+  res = await sendCode(env, email, { ip, now: () => at, mailbox });
+  assert.equal(res.status, 429);
+  assert.equal((await res.json()).retryAfterSeconds, (t0 + 24 * 3600 * 1000 - at) / 1000);
+  assert.equal(mailbox.sent.length, 5);
+});
+
+test('free pass: two claims racing on one code at the same instant leave the winner with a working pass', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const email = 'same-instant@gmail.com';
+  const ip = '203.0.113.99';
+  const mailbox = fakeMailbox();
+  assert.equal((await sendCode(env, email, { ip, now: () => t0, mailbox })).status, 200);
+  const code = mailbox.last().code;
+  const at = t0 + 1000;
+  const responses = await Promise.all([
+    claim(env, { email, code }, { ip, now: () => at }),
+    claim(env, { email, code }, { ip, now: () => at }),
+  ]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 410]);
+  const won = await responses.find(r => r.status === 200).json();
+  // The refused claim wrote nothing: the only pass is the winner's.
+  const rows = env.DB._db.prepare('SELECT token_hash FROM free_passes').all();
+  assert.equal(rows.length, 1);
+  const res = await claim(env, { email, token: won.token }, { ip, now: () => at + 1000 });
+  assert.equal(res.status, 200);
+});
+
+test('free pass: a correct code is not counted as an attempt, and a claim consumes only its own code', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const email = 'fifth-try@gmail.com';
+  const other = 'bystander@gmail.com';
+  const ip = '203.0.113.100';
+  const mailbox = fakeMailbox();
+  assert.equal((await sendCode(env, other, { ip: '203.0.113.101', now: () => t0, mailbox })).status, 200);
+  const otherCode = mailbox.last().code;
+  assert.equal((await sendCode(env, email, { ip, now: () => t0, mailbox })).status, 200);
+  const code = mailbox.last().code;
+  const wrong = code === '000000' ? '111111' : '000000';
+
+  // Four wrong guesses, then the correct code while the pass write fails: the code survives.
+  for (let i = 1; i <= 4; i++) {
+    assert.equal((await claim(env, { email, code: wrong }, { ip, now: () => t0 + i * 1000 })).status, 400);
+  }
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = sql => realPrepare(/INSERT INTO free_passes/.test(sql) ? sql.replace('free_passes', 'no_such_table') : sql);
+  await assert.rejects(claim(env, { email, code }, { ip, now: () => t0 + 5000 }));
+  env.DB.prepare = realPrepare;
+  let res = await claim(env, { email, code }, { ip, now: () => t0 + 6000 });
+  assert.equal(res.status, 200);
+
+  // The other mailbox's code was not consumed by that claim.
+  res = await claim(env, { email: other, code: otherCode }, { ip: '203.0.113.101', now: () => t0 + 7000 });
+  assert.equal(res.status, 200);
+
+  // The guess limit still holds: after five wrong guesses even the correct code is refused.
+  const email2 = 'guesser@gmail.com';
+  assert.equal((await sendCode(env, email2, { ip: '203.0.113.102', now: () => t0, mailbox })).status, 200);
+  const code2 = mailbox.last().code;
+  const wrong2 = code2 === '000000' ? '111111' : '000000';
+  for (let i = 1; i <= 5; i++) {
+    assert.equal((await claim(env, { email: email2, code: wrong2 }, { ip: '203.0.113.102', now: () => t0 + i * 1000 })).status, 400);
+  }
+  res = await claim(env, { email: email2, code: code2 }, { ip: '203.0.113.102', now: () => t0 + 8000 });
+  assert.equal(res.status, 429);
+  assert.equal((await claim(env, { email: email2, code: wrong2 }, { ip: '203.0.113.102', now: () => t0 + 9000 })).status, 429);
+});
