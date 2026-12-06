@@ -1,7 +1,7 @@
 // Gemini Vision REST client for memory-only image-to-prompt conversion.
 // Images are passed inline to Gemini and never persisted to disk, D1, KV, or logs.
 
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const FORMAT_INSTRUCTIONS = Object.freeze({
   midjourney:
