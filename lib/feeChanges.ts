@@ -2,7 +2,7 @@
 // TikTok Shop Seller University page cited in `sources`, read on `verifiedOn`.
 // Do not edit a number without re-verifying it there; if no official page states it, leave it out.
 
-export const verifiedOn = "November 29, 2026";
+export const verifiedOn = "December 6, 2026";
 
 export const sources = {
   usReferral: { title: "TikTok Shop US: Referral Fees by Category", url: "https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en", pageDate: "December 1, 2026", readOn: "December 6, 2026" },

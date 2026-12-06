@@ -2,7 +2,7 @@
 // `sources` (lib/feeChanges.ts) or `extraSources`. If no official page states a rate, it is left out.
 import { rates } from "./feeChanges";
 
-export const verifiedOn = "November 29, 2026";
+export { verifiedOn } from "./feeChanges";
 
 export const extraSources = {
   usReferralUpdates: { title: "TikTok Shop US: Referral Fee Updates", url: "https://seller-us.tiktok.com/university/essay?knowledge_id=5982454398175018&lang=en" },

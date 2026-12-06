@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { fbtFeePerUnit, fbtRateCard, findFbtTier } from "../../lib/fbt";
+import { verifiedOn } from "../../lib/feeChanges";
 import { formatMoney } from "../../lib/fees";
 import { compareSellerShippedWithFbt, keptAfterShipping, priceToKeep, referralRates, shippingExample } from "../../lib/shipping";
 
@@ -9,7 +10,6 @@ export const metadata: Metadata = {
   alternates: { canonical: "https://feefact.com/tiktok-shop-shipping-fees/" },
 };
 
-const referralVerifiedOn = "November 21, 2026";
 const referralSource = "https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en";
 const percent = (rate: number, digits = 0) => `${(rate * 100).toFixed(digits).replace(/\.0$/, "")}%`;
 const longDate = (isoDate: string) => new Date(`${isoDate}T00:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
@@ -62,7 +62,7 @@ export default function ShippingFeesPage() {
     <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-indigo-700">TikTok Shop US</p>
     <h1 className="text-4xl font-bold tracking-tight">TikTok Shop Shipping Fees: Who Pays, and What It Does to Your Profit</h1>
     <p className="mt-5 text-lg text-slate-600">Shipping is the fee that is not called a fee. Whether the buyer pays it at checkout or you bury it in the price, it comes out of the same order — here is the math.</p>
-    <p className="mt-3 text-sm text-slate-500">Referral fee last verified: {referralVerifiedOn} · FBT rate card effective {effective}</p>
+    <p className="mt-3 text-sm text-slate-500">Referral fee last verified: {verifiedOn} · FBT rate card effective {effective}</p>
     <p className="mt-6 font-semibold leading-relaxed">The short answer: somebody always pays for shipping — if the buyer doesn&apos;t pay it at checkout, it comes out of your price. In the worked example on this page (a {formatMoney(price)} item with a {formatMoney(carrierCost)} actual shipping cost), charging the buyer leaves you {formatMoney(buyerPaid.kept)}; absorbing it yourself leaves {formatMoney(freeShipping.kept)}.</p>
 
     <section className={card} aria-labelledby="ways-heading">

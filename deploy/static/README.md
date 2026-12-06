@@ -20,6 +20,8 @@ This is a one-time export from mirror main `361bbc39e2a0ed956db33e5eecd1ff8efbef
 
 All five retain their production canonical and Open Graph URL, and existing link destinations; referral and new-seller titles and outdated related-card text change intentionally. Descriptions and Open Graph descriptions follow the merged content. Headings in those two pages are reorganized around official fees and the dated policy rather than the removed US claims. There is no sitemap change.
 
+The five pages use December 6, 2026 for FeeFact’s verification date, including the header, article, footer, FAQs and source read notes. TikTok’s publication and effective dates are unchanged. The verification date records the source review, not the deploy date.
+
 ## Pre-PR QA (manual §8)
 
 1. Keyword metrics (KDROI/KGR/difficulty): 未核实.

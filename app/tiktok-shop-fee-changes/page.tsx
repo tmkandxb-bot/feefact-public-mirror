@@ -65,7 +65,7 @@ export default function FeeChangesPage() {
 
     <section className={card} aria-labelledby="stack-heading">
       <h2 id="stack-heading" className="text-2xl font-bold">The TikTok Shop fee stack today</h2>
-      <p className={body}>Where each fee stands after the changes above, as published on {verifiedOn}.</p>
+      <p className={body}>Where each fee stands after the changes above, as verified on {verifiedOn}.</p>
       <div className="mt-6 overflow-x-auto"><table className="w-full text-left text-sm">
         <caption className="sr-only">Current TikTok Shop fees by market with official source</caption>
         <thead><tr className="border-b text-slate-500"><th scope="col" className={cell}>Fee</th><th scope="col" className={cell}>Market</th><th scope="col" className={cell}>Published rate</th><th scope="col" className="py-2">Source</th></tr></thead>

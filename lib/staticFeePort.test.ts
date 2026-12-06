@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { verifiedOn } from "./feeChanges";
 
 const root = join(process.cwd(), "deploy/static");
 const manifest = readFileSync(join(root, "SHA256SUMS"), "utf8");
@@ -37,6 +38,10 @@ describe("static fee page handoff", () => {
     expect(manifest).toContain(`${createHash("sha256").update(html).digest("hex")}  ${path}\n`);
     expect(html).toContain(`href="https://feefact.com/${route}/" rel="canonical"`);
     expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+    expect(html).toContain(`✓ Rates verified ${verifiedOn}`);
+    expect(html).toContain(`Rates last verified ${verifiedOn}.`);
+    expect(html).toMatch(new RegExp(`last verified: (?:<!-- -->)?${verifiedOn}`, "i"));
+    expect(html).not.toMatch(/November (21|29), 2026/);
     expect(html.match(/<script\b[^>]*>/g)).toEqual(['<script type="application/ld+json">']);
     expect(html).not.toMatch(/\/_next\/|(?<![\d.])8%|\b3% (?:promo|[·—] new seller)/i);
     for (const figure of figures) expect(html).toContain(figure);
