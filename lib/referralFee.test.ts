@@ -4,13 +4,13 @@ import { exceptions, referralFee, standardCategories, topLevelCategoryCount } fr
 
 describe("referralFee", () => {
   it("covers the 27 top-level categories of the official table", () => {
-    expect([standardCategories.length, exceptions.length, topLevelCategoryCount]).toEqual([24, 3, 27]);
+    expect([standardCategories.length, exceptions.length, topLevelCategoryCount]).toEqual([25, 2, 27]);
   });
-  it.each([[50, 0.06, false, 3], [50, 0.05, false, 2.5], [10000, 0.06, true, 600], [15000, 0.06, true, 750], [25000, 0.05, true, 950], [25000, 0.06, false, 1500]])("base %s at %s tiered %s", (base, rate, tiered, fee) => {
-    expect(referralFee(base, rate, tiered)).toBe(fee);
+  it.each([[50, 0.06, undefined, 3], [50, 0.05, undefined, 2.5], [3000, 0.06, 3000, 180], [5000, 0.06, 3000, 238], [4000, 0.06, 3000, 209], [12000, 0.05, 4500, 442.5], [15000, 0.06, undefined, 900]])("base %s at %s threshold %s", (base, rate, threshold, fee) => {
+    expect(referralFee(base, rate, threshold)).toBe(fee);
   });
   it("uses only published US rates", () => {
-    expect(exceptions.map(row => row.rate)).toEqual([rates.us.jewelryAndPreOwned, rates.us.standard, rates.us.jewelryAndPreOwned]);
+    expect(exceptions.map(row => row.rate)).toEqual([rates.us.jewelryAndPreOwned, rates.us.jewelryAndPreOwned]);
   });
   it("rejects invalid input", () => {
     expect(() => referralFee(-1, 0.06)).toThrow(RangeError);

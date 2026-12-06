@@ -86,14 +86,13 @@ export default function ShippingFeesPage() {
 
     <section className={card} aria-labelledby="price-points-heading">
       <h2 id="price-points-heading" className="text-2xl font-bold">The same {formatMoney(carrierCost)} shipping cost at four price points</h2>
-      <p className={body}>Shipping is a fixed cost per order, so it bites hardest where the price is lowest. Same example shipping cost of {formatMoney(carrierCost)} per order; referral fee at the verified US baseline of <strong>{percent(rate)}</strong>, with the widely reported {percent(referralRates.reported)} alongside it. &quot;Kept&quot; is price minus referral fee minus shipping, before product cost, affiliate commission and ads.</p>
+      <p className={body}>Shipping is a fixed cost per order, so it bites hardest where the price is lowest. Same example shipping cost of {formatMoney(carrierCost)} per order; referral fee at the verified US baseline of <strong>{percent(rate)}</strong>. &quot;Kept&quot; is price minus referral fee minus shipping, before product cost, affiliate commission and ads.</p>
       <div className="mt-6 overflow-x-auto"><table className="w-full text-left text-sm">
         <caption className="sr-only">Shipping cost as a share of price at four example prices</caption>
-        <thead><tr className="border-b text-slate-500"><th scope="col" className="py-2">Item price</th>{[`Referral fee ${percent(rate)}`, `Referral fee ${percent(referralRates.reported)}`, `Kept at ${percent(rate)}`, `Kept at ${percent(referralRates.reported)}`, "Shipping as % of price"].map(column => <th key={column} scope="col" className={num}>{column}</th>)}</tr></thead>
+        <thead><tr className="border-b text-slate-500"><th scope="col" className="py-2">Item price</th>{[`Referral fee ${percent(rate)}`, `Kept at ${percent(rate)}`, "Shipping as % of price"].map(column => <th key={column} scope="col" className={num}>{column}</th>)}</tr></thead>
         <tbody>{pricePoints.map(point => {
           const verified = keptAfterShipping({ price: point, shippingCost: carrierCost });
-          const reported = keptAfterShipping({ price: point, shippingCost: carrierCost, referralRate: referralRates.reported });
-          return <tr key={point} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{formatMoney(point)}</th><td className={num}>{formatMoney(verified.referralFee)}</td><td className={num}>{formatMoney(reported.referralFee)}</td><td className={num}>{formatMoney(verified.kept)}</td><td className={num}>{formatMoney(reported.kept)}</td><td className={num}>{percent(carrierCost / point, 1)}</td></tr>;
+          return <tr key={point} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{formatMoney(point)}</th><td className={num}>{formatMoney(verified.referralFee)}</td><td className={num}>{formatMoney(verified.kept)}</td><td className={num}>{percent(carrierCost / point, 1)}</td></tr>;
         })}</tbody>
       </table></div>
       <p className={body}>At {formatMoney(lowest)}, shipping alone is {percent(carrierCost / lowest)} of the price — before the referral fee, before the product itself. This is why low-ticket sellers feel shipping first, and why the per-sale breakdown matters most under $20.</p>
