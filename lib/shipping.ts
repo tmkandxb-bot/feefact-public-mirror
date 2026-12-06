@@ -2,8 +2,8 @@ import { fbtFeePerUnit } from "./fbt";
 
 const roundCents = (amount: number) => Math.round(Number((amount * 100).toPrecision(15))) / 100;
 
-// Verified TikTok Shop US baseline referral fee, plus the widely reported 8% shown alongside it.
-export const referralRates = { verified: 0.06, reported: 0.08 } as const;
+// Verified TikTok Shop US baseline referral fee.
+export const referralRates = { verified: 0.06 } as const;
 
 // Everything in `shippingExample` is an illustration, not a published rate.
 export const shippingExample = {

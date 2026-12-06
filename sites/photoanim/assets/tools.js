@@ -318,7 +318,7 @@
         selectedPlan = btn.getAttribute('data-pricing-plan');
         drawer.hidden = false;
         planLabel.textContent = selectedPlan === 'pro_monthly'
-          ? 'Selected: Pro Monthly Subscription — $9.99/month (all 4 formats, batch 10 & history)'
+          ? 'Selected: Pro Monthly Subscription — $9.99/month (1,000 conversions/month · all 4 formats, batch 10 & history)'
           : 'Selected: 200 Credits Pack — $4.99 one-time (never expires)';
         msgEl.textContent = '';
         drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -378,7 +378,7 @@
         }
         restoreMsg.textContent = 'Verifying credit code…';
         restoreMsg.style.color = '';
-        fetch('/api/credits?code=' + encodeURIComponent(code))
+        fetch('/api/credits/status?code=' + encodeURIComponent(code))
           .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, data: j }; }); })
           .then(function (res) {
             if (!res.ok || !res.data || res.data.valid === false) {
@@ -387,11 +387,23 @@
               return;
             }
             try { localStorage.setItem(STORAGE_CODE, code); } catch (e) {}
-            restoreMsg.textContent = 'Restored! ' + (res.data.creditsRemaining || 0) + ' credits active. Return to the homepage tool to use them.';
+            var isPro = res.data.tier === 'pro_monthly' || res.data.plan === 'pro' || res.data.plan === 'pro_monthly';
+            var rem = isPro
+              ? (typeof res.data.remaining === 'number' ? res.data.remaining : null)
+              : (typeof res.data.remaining === 'number'
+                ? res.data.remaining
+                : (typeof res.data.creditsBalance === 'number'
+                  ? res.data.creditsBalance
+                  : (typeof res.data.creditsRemaining === 'number' ? res.data.creditsRemaining : 0)));
+            restoreMsg.textContent = isPro
+              ? (rem !== null
+                ? 'Restored! Pro Monthly active · ' + rem + ' of 1,000 conversions remaining this billing period. Return to the homepage tool to use them.'
+                : 'Restored! Pro Monthly active (1,000 conversions/month). Return to the homepage tool to use them.')
+              : 'Restored! ' + rem + ' credits active. Return to the homepage tool to use them.';
             restoreMsg.style.color = '#059669';
           })
           .catch(function () {
-            restoreMsg.textContent = 'Could not reach /api/credits right now. Please try again shortly.';
+            restoreMsg.textContent = 'Could not reach /api/credits/status right now. Please try again shortly.';
             restoreMsg.style.color = '#b45309';
           });
       });
@@ -442,9 +454,17 @@
             desc.textContent = 'We automatically saved this code in your current browser. Save a copy so you can restore your balance on any other device.';
             codeDisplay.textContent = res.data.creditCode;
             codeWrap.hidden = false;
-            planMeta.textContent = (res.data.plan === 'pro_monthly' || res.data.plan === 'pro')
-              ? 'Plan: Pro Monthly ($9.99/month)' + (typeof res.data.creditsRemaining === 'number' ? ' · ' + res.data.creditsRemaining + ' credits active' : ' · Active')
-              : 'Plan: 200 Credits Pack ($4.99 one-time) · ' + (res.data.creditsRemaining || 200) + ' credits active';
+            var isProPlan = res.data.plan === 'pro_monthly' || res.data.plan === 'pro' || res.data.tier === 'pro_monthly';
+            var remVal = isProPlan
+              ? (typeof res.data.remaining === 'number' ? res.data.remaining : null)
+              : (typeof res.data.remaining === 'number'
+                ? res.data.remaining
+                : (typeof res.data.creditsBalance === 'number'
+                  ? res.data.creditsBalance
+                  : (typeof res.data.creditsRemaining === 'number' ? res.data.creditsRemaining : 200)));
+            planMeta.textContent = isProPlan
+              ? 'Plan: Pro Monthly ($9.99/month · 1,000 conversions/month)' + (remVal !== null ? ' · ' + remVal + ' conversions remaining' : ' · Active')
+              : 'Plan: 200 Credits Pack ($4.99 one-time) · ' + remVal + ' credits active';
             try { localStorage.setItem(STORAGE_CODE, res.data.creditCode); } catch (e) {}
             return;
           }

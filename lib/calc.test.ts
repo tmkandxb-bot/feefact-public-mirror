@@ -64,10 +64,10 @@ describe("calcRefundAdminFee", () => {
 });
 
 describe("calcPreOwnedReferralFee", () => {
-  it("charges 5% up to $10,000 and 3% on the portion above it", () => {
+  it("charges 5% up to $4,500 and 2.9% on the portion above it", () => {
     expect(calcPreOwnedReferralFee(100)).toBe(5);
-    expect(calcPreOwnedReferralFee(10000)).toBe(500);
-    expect(calcPreOwnedReferralFee(12000)).toBe(560);
+    expect(calcPreOwnedReferralFee(4500)).toBe(225);
+    expect(calcPreOwnedReferralFee(12000)).toBe(442.5);
   });
   it("rejects invalid sales", () => {
     expect(() => calcPreOwnedReferralFee(-1)).toThrow(RangeError);
