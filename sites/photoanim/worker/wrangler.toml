@@ -3,6 +3,7 @@
 name = "photoanim-api"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
+compatibility_flags = ["enable_request_signal"]  # request.signal aborts on client disconnect (default only from 2026-11-17)
 
 routes = [
   { pattern = "photoanim.net/api/*", zone_name = "photoanim.net" },

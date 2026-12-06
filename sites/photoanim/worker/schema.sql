@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS credit_codes (
   credits_debt INTEGER NOT NULL DEFAULT 0, -- unapplied refund revocations owed from in-flight reservations
   subscription_id TEXT,                -- latest Dodo subscription_id if subscribed
   subscription_status TEXT,            -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded' | NULL
-  subscription_expires_at TEXT,        -- ISO timestamp (next_billing_date / period end)
+  subscription_expires_at TEXT,        -- ISO timestamp: access confirmed until (latest period end Dodo confirmed; only moves forward)
+  usage_period_start TEXT,             -- start of the Pro usage period the 1,000 are counted in (service period start of the latest confirmed renewal); NULL = first period
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -80,12 +81,23 @@ CREATE TABLE IF NOT EXISTS free_passes (
 CREATE INDEX IF NOT EXISTS free_passes_email ON free_passes (email);
 
 CREATE TABLE IF NOT EXISTS quota_usage (
-  subject_key TEXT NOT NULL,           -- 'guest:<hash>' or 'free:<email_hash>'
-  bucket TEXT NOT NULL,                -- 'lifetime' for guest, 'YYYY-MM-DD' (UTC) for free daily
+  subject_key TEXT NOT NULL,           -- 'guest:<hash>', 'free:<email_hash>' or 'free_ip:<ip_hash>'
+  bucket TEXT NOT NULL,                -- 'lifetime' for guest, 'YYYY-MM-DD' (UTC) for free daily,
   used_count INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (subject_key, bucket)
 );
+
+-- Pro Monthly conversions, one row per successful /api/convert request, kept with their time so
+-- usage is attributed to the billing period it happened in. A failed request deletes its row.
+-- Holds no image or prompt data.
+CREATE TABLE IF NOT EXISTS pro_usage (
+  id TEXT PRIMARY KEY,
+  credit_code_id TEXT NOT NULL,
+  used_at TEXT NOT NULL,               -- ISO time of the request
+  count INTEGER NOT NULL               -- images converted by the request
+);
+CREATE INDEX IF NOT EXISTS pro_usage_code_time ON pro_usage (credit_code_id, used_at);
 
 CREATE TABLE IF NOT EXISTS prompt_history (
   id TEXT PRIMARY KEY,

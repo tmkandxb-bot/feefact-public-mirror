@@ -27,6 +27,7 @@ export const PLANS = Object.freeze({
 export const QUOTAS = Object.freeze({
   GUEST_LIFETIME_LIMIT: 1,
   FREE_DAILY_LIMIT: 5,
+  PRO_MONTHLY_LIMIT: 1000,                   // conversions per billing period (owner decision 2026-11-29; was unlimited)
   FREE_BATCH_MAX: 1,
   PAID_BATCH_MAX: 10,
   MAX_IMAGE_BYTES: 2 * 1024 * 1024,          // 2 MiB per image (10x base64 ~27 MiB, well within 128 MB CF Worker memory)
