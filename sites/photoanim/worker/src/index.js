@@ -658,6 +658,12 @@ export async function handleFreePass(request, env, deps = {}) {
   }, 200, request, env);
 }
 
+function clientAbortError() {
+  const err = new Error('Client disconnected');
+  err.code = 'CLIENT_DISCONNECTED';
+  return err;
+}
+
 export async function handleConvert(request, env, deps = {}) {
   if (!env.DB || !env.GEMINI_API_KEY) {
     return json({ error: 'Conversion service is not configured.' }, 503, request, env);
@@ -749,20 +755,121 @@ export async function handleConvert(request, env, deps = {}) {
   }
 
   // Reserve quota/credits atomically BEFORE calling Gemini.
-  const reservation = await reserveQuota(env, caller, images.length, nowIso);
-  // Pro: report the count as it stands after the reservation attempt, never the value read
-  // before it. If that read fails the count is unknown: `remaining` is null and no number
-  // is quoted, while the reservation, the conversion and its rollback carry on unchanged.
+  // The reservation and everything that settles it (the usage re-read, the Gemini calls, the
+  // rollback on failure, the history write) run as one promise that is handed to ctx.waitUntil
+  // before the reservation is taken. The runtime therefore keeps running it if the client
+  // disconnects at any point, instead of dropping the request with the count still charged.
+  // A disconnect aborts the Gemini calls and the reservation is given back.
   const isPro = caller.tier === 'pro_monthly';
+  const signal = request.signal || null;
   let proRemainingAfter = null;
-  if (isPro && (reservation.ok || reservation.code === 'PRO_MONTHLY_LIMIT_REACHED')) {
+  // Gives the reservation back. A failed write must not turn into an unhandled rejection of the
+  // request and of the waitUntil promise: it is logged with a fixed code and enough to reconcile
+  // by hand (tier, count, credit code id; no email, no exception text), and the caller answers
+  // with normal JSON. It is not retried here.
+  const giveBack = async () => {
     try {
-      proRemainingAfter = Math.max(0, caller.limit - await proUsed(env, caller.creditCodeRow.id));
+      await rollbackQuota(env, caller, images.length, new Date().toISOString());
+      return true;
     } catch {
-      console.error('Pro usage re-read failed:', { code: 'PRO_USAGE_REREAD_FAILED' });
+      console.error('Quota rollback failed:', {
+        code: 'QUOTA_ROLLBACK_FAILED',
+        tier: caller.tier,
+        count: images.length,
+        creditCodeId: caller.creditCodeRow ? caller.creditCodeRow.id : null,
+      });
+      return false;
     }
-  }
-  if (!reservation.ok) {
+  };
+  // Deferred by one microtask so that waitUntil below is registered before any of it runs.
+  const settle = Promise.resolve().then(async () => {
+    if (signal && signal.aborted) return { ok: false, aborted: true, returned: true };
+    const reservation = await reserveQuota(env, caller, images.length, nowIso);
+    // Pro: report the count as it stands after the reservation attempt, never the value read
+    // before it. If that read fails the count is unknown: `remaining` is null and no number
+    // is quoted, while the reservation, the conversion and its rollback carry on unchanged.
+    if (isPro && (reservation.ok || reservation.code === 'PRO_MONTHLY_LIMIT_REACHED')) {
+      try {
+        proRemainingAfter = Math.max(0, caller.limit - await proUsed(env, caller.creditCodeRow.id));
+      } catch {
+        console.error('Pro usage re-read failed:', { code: 'PRO_USAGE_REREAD_FAILED' });
+      }
+    }
+    if (!reservation.ok) return { ok: false, rejected: reservation.code };
+
+    // Process images strictly in memory via Gemini Vision with bounded concurrency
+    // to limit peak Worker memory usage, releasing each base64 buffer once converted.
+    let results;
+    let modelUsed = '';
+    try {
+      const out = new Array(images.length);
+      const maxConcurrency = Math.min(2, images.length);
+      let nextIdx = 0;
+      const worker = async () => {
+        while (nextIdx < images.length) {
+          if (signal && signal.aborted) throw clientAbortError();
+          const index = nextIdx++;
+          const img = images[index];
+          const res = await convertImageToPrompts(
+            env,
+            { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats, signal },
+            deps.fetch
+          );
+          img.base64Data = '';
+          modelUsed = res.model;
+          out[index] = { index, prompts: res.prompts };
+        }
+      };
+      await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
+      if (signal && signal.aborted) throw clientAbortError();
+      results = out;
+    } catch (err) {
+      const returned = await giveBack();
+      const aborted = !!(signal && signal.aborted);
+      console.error(aborted ? 'Convert abandoned by client:' : 'Gemini convert error:', {
+        code: aborted ? 'CLIENT_DISCONNECTED' : ((err && err.code) || 'GEMINI_UNKNOWN_ERROR'),
+        status: (err && err.status) || null,
+      });
+      return { ok: false, aborted, returned };
+    }
+
+    // Persist text-only prompt history for paid users (NEVER image data).
+    // Best-effort: a D1 history write error must never discard prompts the user already paid for.
+    let historyId = null;
+    let historySaved = false;
+    if (caller.isPaid && caller.creditCodeRow) {
+      const candidateId = 'pa_hist_' + randomHex(12);
+      try {
+        await env.DB.prepare(
+          `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+        ).bind(
+          candidateId,
+          caller.creditCodeRow.id,
+          JSON.stringify(requestedFormats),
+          JSON.stringify(results),
+          images.length,
+          nowIso
+        ).run();
+        historyId = candidateId;
+        historySaved = true;
+      } catch (histErr) {
+        console.error('Prompt history save failed:', histErr && histErr.message);
+      }
+    }
+    // A request stays charged only if its result can still reach the user: the client is still
+    // connected, or the prompts are in their history. Gone and nothing saved: give it back.
+    if (signal && signal.aborted && !historySaved) {
+      const returned = await giveBack();
+      console.error('Convert abandoned by client:', { code: 'CLIENT_DISCONNECTED', status: null });
+      return { ok: false, aborted: true, returned };
+    }
+    return { ok: true, results, modelUsed, historyId, historySaved };
+  });
+  if (deps.ctx && typeof deps.ctx.waitUntil === 'function') deps.ctx.waitUntil(settle);
+
+  const outcome = await settle;
+  if (outcome.rejected) {
     const messages = {
       GUEST_QUOTA_EXCEEDED: 'Guest trial used (1/1). Register your email for 5 free conversions/day or upgrade.',
       FREE_QUOTA_EXCEEDED: 'Daily free limit reached (5/5). Upgrade for 200 credits ($4.99) or Pro ($9.99/mo).',
@@ -772,75 +879,35 @@ export async function handleConvert(request, env, deps = {}) {
       PRO_SUBSCRIPTION_CHANGED: 'Your subscription changed while this request was being processed. Nothing was counted; please try again.',
     };
     return json({
-      error: messages[reservation.code] || 'Quota exceeded.',
-      code: reservation.code,
+      error: messages[outcome.rejected] || 'Quota exceeded.',
+      code: outcome.rejected,
       upgradeRequired: !isPro,
       limit: caller.limit ?? null,
       required: images.length,
       remaining: isPro ? proRemainingAfter : (caller.remaining ?? 0),
-    }, reservation.code === 'PRO_SUBSCRIPTION_CHANGED' ? 409 : 402, request, env);
+    }, outcome.rejected === 'PRO_SUBSCRIPTION_CHANGED' ? 409 : 402, request, env);
   }
-
-  // Process images strictly in memory via Gemini Vision with bounded concurrency
-  // to limit peak Worker memory usage, releasing each base64 buffer once converted.
-  let results;
-  let modelUsed = '';
-  try {
-    const out = new Array(images.length);
-    const maxConcurrency = Math.min(2, images.length);
-    let nextIdx = 0;
-    const worker = async () => {
-      while (nextIdx < images.length) {
-        const index = nextIdx++;
-        const img = images[index];
-        const res = await convertImageToPrompts(
-          env,
-          { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats },
-          deps.fetch
-        );
-        img.base64Data = '';
-        modelUsed = res.model;
-        out[index] = { index, prompts: res.prompts };
-      }
-    };
-    await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
-    results = out;
-  } catch (err) {
-    await rollbackQuota(env, caller, images.length, new Date().toISOString());
-    console.error('Gemini convert error:', {
-      code: (err && err.code) || 'GEMINI_UNKNOWN_ERROR',
-      status: (err && err.status) || null,
-    });
+  if (!outcome.ok) {
+    // `quotaReturned: false` means the write that gives the reservation back failed (logged as
+    // QUOTA_ROLLBACK_FAILED); the text then makes no claim that nothing was charged.
+    const charge = outcome.returned
+      ? 'Your quota/credits were not charged.'
+      : 'Your quota/credits could not be returned automatically; please contact support.';
+    if (outcome.aborted) {
+      // Nobody is listening any more; 499 is the conventional "client closed request" status.
+      return json({
+        error: 'Request cancelled. ' + charge,
+        code: 'CLIENT_DISCONNECTED',
+        quotaReturned: outcome.returned,
+      }, 499, request, env);
+    }
     return json({
-      error: 'Could not analyze image right now. Your quota/credits were not charged.',
+      error: 'Could not analyze image right now. ' + charge,
       code: 'UPSTREAM_ERROR',
+      quotaReturned: outcome.returned,
     }, 502, request, env);
   }
-
-  // Persist text-only prompt history for paid users (NEVER image data).
-  // Best-effort: a D1 history write error must never discard prompts the user already paid for.
-  let historyId = null;
-  let historySaved = false;
-  if (caller.isPaid && caller.creditCodeRow) {
-    const candidateId = 'pa_hist_' + randomHex(12);
-    try {
-      await env.DB.prepare(
-        `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
-      ).bind(
-        candidateId,
-        caller.creditCodeRow.id,
-        JSON.stringify(requestedFormats),
-        JSON.stringify(results),
-        images.length,
-        nowIso
-      ).run();
-      historyId = candidateId;
-      historySaved = true;
-    } catch (histErr) {
-      console.error('Prompt history save failed:', histErr && histErr.message);
-    }
-  }
+  const { results, modelUsed, historyId, historySaved } = outcome;
 
   const remaining = isPro
     ? proRemainingAfter
@@ -2164,7 +2231,7 @@ export async function handleHistoryDelete(request, env, historyId, deps = {}) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders(request, env) });
     }
@@ -2180,7 +2247,7 @@ export default {
         return request.method === 'POST' ? handleFreePass(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/convert') {
-        return request.method === 'POST' ? handleConvert(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+        return request.method === 'POST' ? handleConvert(request, env, { ctx }) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/checkout') {
         return request.method === 'POST' ? handleCheckout(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
