@@ -4,8 +4,10 @@ import { euTiers, exampleOrders, extraSources, monthlyExample, newSellerSaving, 
 
 const description = "What new TikTok Shop sellers pay, from official pages only: EU new sellers pay 4% for 60 days or 2% for 90 days by country; the US table has no new-seller rate.";
 
+const title = "TikTok Shop New Seller Referral Fee: Official Rates";
+
 export const metadata: Metadata = {
-  title: "TikTok Shop New Seller Referral Fee: Official Rates",
+  title,
   description,
   alternates: { canonical: "https://feefact.com/tiktok-shop-new-seller-referral-fee/" },
 };
@@ -45,7 +47,7 @@ export default function NewSellerReferralFeePage() {
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
   return <main className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
-    <h1 className="text-4xl font-bold tracking-tight">TikTok Shop New Seller Referral Fee: What the Official Pages Say</h1>
+    <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
     <p className="mt-5 text-lg text-slate-600">What a new seller pays in the US, UK and EU, taken only from TikTok Shop&apos;s own published pages. Where no official page states a rate, we say so and leave the number out.</p>
     <p className="mt-3 text-sm text-slate-500">Maintained by FeeFact · We re-verify rates monthly · Rates last verified: {verifiedOn}</p>
 
@@ -113,7 +115,7 @@ export default function NewSellerReferralFeePage() {
         <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fee-changes/"><h3 className="font-semibold">Fee Change Log</h3><p className="mt-1 text-sm text-slate-500">Every verified fee change, dated, with its official source.</p></a>
         <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fees/"><h3 className="font-semibold">All TikTok Shop Fees</h3><p className="mt-1 text-sm text-slate-500">The full breakdown of every fee a seller pays.</p></a>
       </div>
-      <p className={note}>More: <a className="underline" href="/tiktok-shop-referral-fee/">Referral Fee Guide</a> · <a className="underline" href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a className="underline" href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a className="underline" href="/tiktok-shop-settlement-checker/">Settlement Checker</a></p>
+      <p className={note}>More: <a className="underline" href="/tiktok-shop-referral-fee/">Referral Fee Guide</a> · <a className="underline" href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a className="underline" href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a className="underline" href="/tiktok-shop-settlement-checker/">Settlement Checker</a> · <a className="underline" href="/tiktok-shop-affiliate-commission/">Affiliate Commission</a> · <a className="underline" href="/tiktok-shop-shipping-fees/">Shipping Fees</a> · <a className="underline" href="/tiktok-shop-new-seller-referral-fee/">New Seller Referral Fee</a> · <a className="underline" href="/tiktok-shop-refund-fee/">Refund Fee</a></p>
     </div>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
   </main>;

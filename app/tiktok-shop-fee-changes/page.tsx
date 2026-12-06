@@ -4,8 +4,10 @@ import { formatMoney } from "../../lib/fees";
 
 const description = "A dated log of TikTok Shop fee changes and reported changes, verified against official tables. US referral 6%, UK/EU 9% — what changed and when.";
 
+const title = "TikTok Shop Fee Changes — Verified Change Log (2026)";
+
 export const metadata: Metadata = {
-  title: "TikTok Shop Fee Changes: Verified Change Log | FeeFact",
+  title,
   description,
   alternates: { canonical: "https://feefact.com/tiktok-shop-fee-changes/" },
 };
@@ -42,7 +44,7 @@ export default function FeeChangesPage() {
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
   return <main className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
-    <h1 className="text-4xl font-bold tracking-tight">TikTok Shop Fee Change Log</h1>
+    <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
     <p className="mt-5 text-lg text-slate-600">Every fee change we can verify, dated and labeled: <strong>Official</strong> means it is in TikTok&apos;s published tables; <strong>Reported</strong> means sellers are charged it but the table hasn&apos;t caught up.</p>
     <p className="mt-3 text-sm text-slate-500">Maintained by FeeFact · We re-verify rates monthly · Rates last verified: {verifiedOn}</p>
     <p className="mt-6 font-semibold leading-relaxed">The short answer: at the last verification on {verifiedOn}, the US published table still lists {percent(us.standard)} for most categories and UK/EU standard referral is {percent(uk.standard)}. Every change we verify is logged on this page.</p>
@@ -65,7 +67,7 @@ export default function FeeChangesPage() {
 
     <section className={card} aria-labelledby="stack-heading">
       <h2 id="stack-heading" className="text-2xl font-bold">The TikTok Shop fee stack today</h2>
-      <p className={body}>Where each fee stands after the changes above, as published on {verifiedOn}.</p>
+      <p className={body}>Where each fee stands after the changes above, as verified on {verifiedOn}.</p>
       <div className="mt-6 overflow-x-auto"><table className="w-full text-left text-sm">
         <caption className="sr-only">Current TikTok Shop fees by market with official source</caption>
         <thead><tr className="border-b text-slate-500"><th scope="col" className={cell}>Fee</th><th scope="col" className={cell}>Market</th><th scope="col" className={cell}>Published rate</th><th scope="col" className="py-2">Source</th></tr></thead>
@@ -102,7 +104,7 @@ export default function FeeChangesPage() {
       <p className={body}>High-value orders are {usd0(auction.jewelryMinimum)} and up in jewelry and {usd0(auction.otherMinimum)} and up in the other targeted categories; an order in a category outside that list is not high-value at any price.</p>
 
       <h3 className="mt-6 font-semibold">2. EU new seller: a {euro(examples.euOrder)} order</h3>
-      <p className={body}>At the standard {percent(eu.standard)} the commission is <strong>{euro(euStandard)}</strong>. An eligible new seller who completed the mission pays <strong>{euro(euTierOne)}</strong> at {percent(eu.newSellerTierOne)} (France, Germany, Spain, Italy, Ireland; {eu.newSellerTierOneDays} days) or <strong>{euro(euTierTwo)}</strong> at {percent(eu.newSellerTierTwo)} (the other eight eligible countries; {eu.newSellerTierTwoDays} days). After that period the rate goes back to {percent(eu.standard)}.</p>
+      <p className={body}>In a category with the standard {percent(eu.standard)} rate, the commission is <strong>{euro(euStandard)}</strong>. An eligible new seller who completed the mission pays <strong>{euro(euTierOne)}</strong> at {percent(eu.newSellerTierOne)} (France, Germany, Spain, Italy, Ireland; {eu.newSellerTierOneDays} days) or <strong>{euro(euTierTwo)}</strong> at {percent(eu.newSellerTierTwo)} (the other eight eligible countries; {eu.newSellerTierTwoDays} days). After the new-seller period, the category rate applies: {percent(eu.standard)} for most categories, or {percent(eu.electronics)} for eligible electronics.</p>
     </section>
 
     <section className={card} aria-labelledby="labels-heading">
@@ -131,7 +133,7 @@ export default function FeeChangesPage() {
 
     <section className="mt-14" aria-labelledby="faq-heading"><h2 id="faq-heading" className="text-2xl font-bold">Frequently asked questions</h2>{faqs.map(faq => <div key={faq.question} className="mt-6"><h3 className="font-semibold">{faq.question}</h3><p className="mt-2 leading-relaxed text-slate-600">{faq.answer}</p></div>)}</section>
 
-    <div className="mt-10 rounded-2xl bg-slate-900 p-6 text-white sm:p-8"><strong>Fee-change alerts</strong><p className="mt-2 leading-relaxed">When TikTok changes a rate, we re-verify every number on FeeFact and note it here first. The email alert list opens soon — bookmark this page and check back after each settlement cycle.</p></div>
+    <div className="mt-10 rounded-2xl bg-slate-900 p-6 text-white sm:p-8"><strong>Fee-change alerts</strong><p className="mt-2 leading-relaxed">When TikTok changes a rate, we re-verify every number on FeeFact and note it here first. <a className="underline" href="/pricing/">FeeFact Pro</a> members can register interest in email alerts, which are not yet automated. Bookmark this page and check back after each settlement cycle.</p></div>
 
     <div className={card}>
       <strong>Related FeeFact tools</strong>
