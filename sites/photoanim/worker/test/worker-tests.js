@@ -80,7 +80,7 @@ async function claimFreePass(env, email, { ip, now, token } = {}) {
 
 function fakeGeminiFetch(formatsRequested) {
   return async (url, init) => {
-    assert.match(String(url), /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-2\.5-flash:generateContent$/);
+    assert.match(String(url), /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/);
     assert.equal(init.headers['x-goog-api-key'], 'fake-gemini-key');
     const prompts = {
       midjourney: 'cinematic portrait in golden hour, 85mm lens --ar 3:2 --v 6.1',
