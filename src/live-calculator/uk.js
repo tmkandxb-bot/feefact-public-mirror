@@ -1,5 +1,5 @@
 const RATES = {
-  US: [ {v:6,label:'6% — official published table'}, {v:8,label:'8% — reported from Aug 2026'}, {v:5,label:'5% — Diamond, Gold, Jade, Platinum/Carat Gold, Ruby/Sapphire/Emerald jewelry'}, {v:5,k:'5po',over:10000,overRate:3,label:'5% — pre-owned (3% on the portion over $10,000)'} ],
+  US: [ {v:6,label:'6% — official published table (categories with no high-value promotion, incl. Collectibles > Cultural Items, Entertainment)'}, {v:6,k:'6t3000',over:3000,overRate:2.9,label:'6% — Sports Collectibles, new Trading Cards, Fashion Watches & Accessories, Luggage & Bags, Phones & Electronics, Computers & Office Equipment, Toys & Hobbies, Fashion Accessories, Tools & Hardware, Shoes, Sports Footwear (2.9% on the portion over $3,000, promotion through Dec 31, 2026)'}, {v:6,k:'6t4500',over:4500,overRate:2.9,label:'6% — other Jewelry Accessories & Derivatives (2.9% on the portion over $4,500, promotion through Dec 31, 2026)'}, {v:5,over:4500,overRate:2.9,label:'5% — Diamond, Gold, Jade, Platinum/Carat Gold, Ruby/Sapphire/Emerald jewelry (2.9% on the portion over $4,500, promotion through Dec 31, 2026)'}, {v:5,k:'5po4500',over:4500,overRate:2.9,label:'5% — Pre-Owned Collectible Trading Cards, Watches, Luggage & Bags, Refurbished Phones & Electronics, Footwear excl. Sneakers (2.9% on the portion over $4,500, promotion through Dec 31, 2026)'}, {v:5,k:'5sn',over:3000,overRate:2.9,label:'5% — Pre-Owned Sneakers (2.9% on the portion over $3,000, promotion through Dec 31, 2026)'}, {v:5,k:'5flat',label:'5% — other Pre-Owned categories (no high-value promotion)'} ],
   UK: [ {v:9,label:'9% — UK standard'}, {v:5,label:'5% — listed Electronics / Beauty & Personal Care device categories'} ],
   EU: [ {v:9,label:'9% — EU standard'}, {v:7,label:'7% — listed Electronics categories'}, {v:4,label:'4% — new seller promo (60 days: FR, DE, ES, IT, IE)'}, {v:2,label:'2% — new seller promo (90 days: PL, NL, BE, CZ, AT, GR, PT, HU)'} ]
 };
@@ -35,14 +35,14 @@ function calc(){
   $('margin').textContent='Margin '+(v.price>0?(r.net/v.price*100).toFixed(1):'0')+'%';
   const mo=r.net*v.orders, mp=$('monthly'); mp.textContent=fmt(mo); mp.className='big '+(mo>=0?'pos':'neg');
   $('monthlyNote').textContent='At '+v.orders+' orders/month · referral fees alone: '+fmt(r.referralExp*v.orders)+'/mo';
-  // Scenario comparison: US compares 6 vs 8; other regions compare current vs +2 points
-  let altRate = (region==='US') ? (v.rate===8?6:8) : v.rate+2;
+  // Scenario comparison: current rate vs +2 points
+  const altRate = v.rate+2;
   const alt=netFor(v.price,altRate,v.cogs,v.ship,v.aff,v.ads,v.ret,v.fbt,v.bs,v.over,v.overRate);
   const dSale=alt.net-r.net, dMo=dSale*v.orders, dYr=dMo*12;
   const rn=$('retNote');
   if(v.ret>0){ rn.style.display=''; rn.textContent='Return rate '+v.ret+'% is applied as an expected value: a returned order reverses the sale and the creator commission; '+(region==='US'?'TikTok keeps the refund administration fee (20% of the referral fee, capped at $5 per SKU).':'the commission fee is refunded in full (official UK and EU policy: no refund administration fee).')+' Ad spend and shipping are still spent, returned items are assumed resellable (product cost recovered), and return shipping is not modeled.'; }
   else rn.style.display='none';
-  $('scenarioBox').innerHTML='<strong>Scenario check — at '+altRate+'% instead of '+v.rate+'%:</strong> net profit per sale would be <strong>'+fmt(alt.net)+'</strong> ('+(dSale>=0?'+':'')+fmt(dSale)+' per sale), <strong>'+fmt(dMo)+'/month</strong> difference and <strong>'+fmt(dYr)+'/year</strong> at your current volume. This is the number to watch when fee rumors start.';
+  $('scenarioBox').innerHTML='<strong>Scenario check (hypothetical) — if the rate were '+altRate+'% instead of '+v.rate+'%:</strong> net profit per sale would be <strong>'+fmt(alt.net)+'</strong> ('+(dSale>=0?'+':'')+fmt(dSale)+' per sale), <strong>'+fmt(dMo)+'/month</strong> difference and <strong>'+fmt(dYr)+'/year</strong> at your current volume. This is a what-if at your selected rate + 2 points, not a fee change TikTok Shop has published or announced for your category.';
 }
 /* Settlement checker */
 function parseCSV(text){
