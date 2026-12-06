@@ -776,15 +776,16 @@ export async function handleFreePass(request, env, deps = {}) {
     if (ver.consumed_at || ver.expires_at <= nowIso) {
       return fail(request, env, 410, 'CODE_EXPIRED', 'This code has expired or was already used. Request a new one.');
     }
-    // Count the attempt before comparing, so parallel guesses cannot exceed the limit.
-    const attempt = await env.DB.prepare(
-      `UPDATE email_verifications SET attempts = attempts + 1
-       WHERE id = ?1 AND consumed_at IS NULL AND attempts < ?2 AND expires_at > ?3`
-    ).bind(ver.id, VERIFY.MAX_ATTEMPTS, nowIso).run();
-    if (!attempt.meta || attempt.meta.changes === 0) {
-      return fail(request, env, 429, 'TOO_MANY_ATTEMPTS', 'Too many wrong codes. Request a new one.');
-    }
+    const tooMany = () => fail(request, env, 429, 'TOO_MANY_ATTEMPTS', 'Too many wrong codes. Request a new one.');
+    if (ver.attempts >= VERIFY.MAX_ATTEMPTS) return tooMany();
     if ((await verificationCodeHash(ver.id, email, code)) !== ver.code_hash) {
+      // Only wrong guesses are counted, each in one conditional write, so parallel guesses cannot exceed
+      // the limit. A correct code is not counted: if its pass write fails it can be retried.
+      const attempt = await env.DB.prepare(
+        `UPDATE email_verifications SET attempts = attempts + 1
+         WHERE id = ?1 AND consumed_at IS NULL AND attempts < ?2 AND expires_at > ?3`
+      ).bind(ver.id, VERIFY.MAX_ATTEMPTS, nowIso).run();
+      if (!attempt.meta || attempt.meta.changes === 0) return tooMany();
       return fail(request, env, 400, 'INVALID_CODE', 'That code is not correct.', {
         attemptsRemaining: Math.max(0, VERIFY.MAX_ATTEMPTS - (ver.attempts + 1)),
       });
@@ -795,9 +796,10 @@ export async function handleFreePass(request, env, deps = {}) {
     const tokenHash = await sha256Hex(clientToken);
     // The pass writes and the consumption of the code are one transaction: a failed pass write leaves
     // the code usable instead of burning it. Every statement re-checks that the code is still unused,
-    // unexpired and the newest for the mailbox: a code sent while this request was running retires this
-    // one, and of two claims racing on one code only the first writes anything.
+    // unexpired, under the wrong-guess limit and the newest for the mailbox: a code sent while this
+    // request was running retires this one, and of two claims racing on one code only the first writes anything.
     const usable = `EXISTS (SELECT 1 FROM email_verifications WHERE id = ?1 AND consumed_at IS NULL AND expires_at > ?2
+           AND attempts < ${VERIFY.MAX_ATTEMPTS}
            AND id = (SELECT id FROM email_verifications WHERE email = ?3 ORDER BY created_at DESC, rowid DESC LIMIT 1))`;
     const results = await env.DB.batch([
       env.DB.prepare(
@@ -809,7 +811,7 @@ export async function handleFreePass(request, env, deps = {}) {
          ON CONFLICT(token_hash) DO UPDATE SET email = excluded.email, verified_at = excluded.verified_at`
       ).bind(ver.id, nowIso, email, tokenHash),
       env.DB.prepare(
-        `UPDATE email_verifications SET consumed_at = ?2 WHERE ${usable}`
+        `UPDATE email_verifications SET consumed_at = ?2 WHERE id = ?1 AND ${usable}`
       ).bind(ver.id, nowIso, email),
     ]);
     if (!results[2] || !results[2].meta || results[2].meta.changes === 0) {

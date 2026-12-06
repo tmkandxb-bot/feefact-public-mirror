@@ -4330,3 +4330,44 @@ test('free pass: two claims racing on one code at the same instant leave the win
   const res = await claim(env, { email, token: won.token }, { ip, now: () => at + 1000 });
   assert.equal(res.status, 200);
 });
+
+test('free pass: a correct code is not counted as an attempt, and a claim consumes only its own code', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const email = 'fifth-try@gmail.com';
+  const other = 'bystander@gmail.com';
+  const ip = '203.0.113.100';
+  const mailbox = fakeMailbox();
+  assert.equal((await sendCode(env, other, { ip: '203.0.113.101', now: () => t0, mailbox })).status, 200);
+  const otherCode = mailbox.last().code;
+  assert.equal((await sendCode(env, email, { ip, now: () => t0, mailbox })).status, 200);
+  const code = mailbox.last().code;
+  const wrong = code === '000000' ? '111111' : '000000';
+
+  // Four wrong guesses, then the correct code while the pass write fails: the code survives.
+  for (let i = 1; i <= 4; i++) {
+    assert.equal((await claim(env, { email, code: wrong }, { ip, now: () => t0 + i * 1000 })).status, 400);
+  }
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = sql => realPrepare(/INSERT INTO free_passes/.test(sql) ? sql.replace('free_passes', 'no_such_table') : sql);
+  await assert.rejects(claim(env, { email, code }, { ip, now: () => t0 + 5000 }));
+  env.DB.prepare = realPrepare;
+  let res = await claim(env, { email, code }, { ip, now: () => t0 + 6000 });
+  assert.equal(res.status, 200);
+
+  // The other mailbox's code was not consumed by that claim.
+  res = await claim(env, { email: other, code: otherCode }, { ip: '203.0.113.101', now: () => t0 + 7000 });
+  assert.equal(res.status, 200);
+
+  // The guess limit still holds: after five wrong guesses even the correct code is refused.
+  const email2 = 'guesser@gmail.com';
+  assert.equal((await sendCode(env, email2, { ip: '203.0.113.102', now: () => t0, mailbox })).status, 200);
+  const code2 = mailbox.last().code;
+  const wrong2 = code2 === '000000' ? '111111' : '000000';
+  for (let i = 1; i <= 5; i++) {
+    assert.equal((await claim(env, { email: email2, code: wrong2 }, { ip: '203.0.113.102', now: () => t0 + i * 1000 })).status, 400);
+  }
+  res = await claim(env, { email: email2, code: code2 }, { ip: '203.0.113.102', now: () => t0 + 8000 });
+  assert.equal(res.status, 429);
+  assert.equal((await claim(env, { email: email2, code: wrong2 }, { ip: '203.0.113.102', now: () => t0 + 9000 })).status, 429);
+});
