@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const root = join(process.cwd(), "deploy/static");
 const manifest = readFileSync(join(root, "SHA256SUMS"), "utf8");
 const pages = [
-  ["tiktok-shop-referral-fee", ["2.9%", "$1,500", "$3,000", "$4,500", "$238.00"]],
+  ["tiktok-shop-referral-fee", ["2.9%", "$1,500", "$3,000", "$4,500", "$238.00", "Referral fee base</th>", "within a single sub-order"]],
   ["tiktok-shop-new-seller-referral-fee", ["60 days", "90 days", "France", "Poland"]],
   ["tiktok-shop-fee-changes", ["2.9%", "$400,000", "No fee change is stated"]],
   ["tiktok-shop-refund-fee", ["$416.67", "$500.00", "$0.42", "return-shipping", 'href="/tiktok-shop-batch-sku-check/"']],
