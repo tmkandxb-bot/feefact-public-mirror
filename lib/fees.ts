@@ -22,8 +22,10 @@ export const fees: readonly ProcessingFee[] = [
 export const tiktokShopUsReferral = {
   source: "https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en",
   reducedJewelry: ["Diamond", "Gold", "Jade", "Platinum/Carat Gold", "Ruby/Sapphire/Emerald"],
-  // Pre-owned: 5% up to the threshold, 3% on the portion of a sale above it.
-  preOwned: { rate: 0.05, threshold: 10000, rateAboveThreshold: 0.03 },
+  // Listed Pre-Owned categories (Collectible Trading Cards, Watches, Pre-Loved Luggage & Bags, Refurbished Phones & Electronics,
+  // Footwear excl. Sneakers): 5% up to the threshold, 2.9% on the portion above it under the High-Value Product Referral Fee
+  // Promotion, October 30 to December 31, 2026 (page updated 12/01/2026, read December 6, 2026). After that date: 未核实.
+  preOwned: { rate: 0.05, threshold: 4500, rateAboveThreshold: 0.029 },
 } as const;
 
 export const tiktokShopRefund = {

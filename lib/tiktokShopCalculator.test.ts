@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { calcPreOwnedReferralFee } from "./calc";
+import { tiktokShopUsReferral } from "./fees";
 import { netFor, ratePresets, usHighValuePromo, type RatePreset, type Region } from "./tiktokShopCalculator";
 
 type LiveNetFor = (...args: number[]) => ReturnType<typeof netFor>;
@@ -44,6 +46,10 @@ describe("TikTok Shop calculator rate presets", () => {
       if (p.over) expect(p.label).toContain("promotion through Dec 31, 2026");
     }
     expect(ratePresets.US[0].label).toContain("Cultural Items, Entertainment");
+    // lib/fees.ts keeps the same listed pre-owned tier for calcPreOwnedReferralFee.
+    expect(tiktokShopUsReferral.preOwned.threshold).toBe(4500);
+    expect(tiktokShopUsReferral.preOwned.rate * 100).toBeCloseTo(5, 9);
+    expect(tiktokShopUsReferral.preOwned.rateAboveThreshold * 100).toBeCloseTo(usHighValuePromo.rate, 9);
     expect(usHighValuePromo).toEqual({ rate: 2.9, from: "October 30, 2026", through: "December 31, 2026" });
   });
 
@@ -86,6 +92,7 @@ describe("netFor", () => {
     expect(referral("6t4500", 5000)).toBeCloseTo(284.5, 9);
     expect(referral("5", 5000)).toBeCloseTo(239.5, 9);
     expect(referral("5po", 12000)).toBeCloseTo(442.5, 9);
+    expect(referral("5po", 12000)).toBeCloseTo(calcPreOwnedReferralFee(12000), 9);
     expect(referral("5sn", 12000)).toBeCloseTo(411, 9);
     // No tier: unlisted categories, incl. Collectibles > Cultural Items and Entertainment, and other Pre-Owned rows.
     expect(referral("6", 12000)).toBe(720);
