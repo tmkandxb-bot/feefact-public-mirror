@@ -102,7 +102,7 @@ export default function FeeChangesPage() {
       <p className={body}>High-value orders are {usd0(auction.jewelryMinimum)} and up in jewelry and {usd0(auction.otherMinimum)} and up in the other targeted categories; an order in a category outside that list is not high-value at any price.</p>
 
       <h3 className="mt-6 font-semibold">2. EU new seller: a {euro(examples.euOrder)} order</h3>
-      <p className={body}>At the standard {percent(eu.standard)} the commission is <strong>{euro(euStandard)}</strong>. An eligible new seller who completed the mission pays <strong>{euro(euTierOne)}</strong> at {percent(eu.newSellerTierOne)} (France, Germany, Spain, Italy, Ireland; {eu.newSellerTierOneDays} days) or <strong>{euro(euTierTwo)}</strong> at {percent(eu.newSellerTierTwo)} (the other eight eligible countries; {eu.newSellerTierTwoDays} days). After that period the rate goes back to {percent(eu.standard)}.</p>
+      <p className={body}>In a category with the standard {percent(eu.standard)} rate, the commission is <strong>{euro(euStandard)}</strong>. An eligible new seller who completed the mission pays <strong>{euro(euTierOne)}</strong> at {percent(eu.newSellerTierOne)} (France, Germany, Spain, Italy, Ireland; {eu.newSellerTierOneDays} days) or <strong>{euro(euTierTwo)}</strong> at {percent(eu.newSellerTierTwo)} (the other eight eligible countries; {eu.newSellerTierTwoDays} days). After the new-seller period, the category rate applies: {percent(eu.standard)} for most categories, or {percent(eu.electronics)} for eligible electronics.</p>
     </section>
 
     <section className={card} aria-labelledby="labels-heading">
