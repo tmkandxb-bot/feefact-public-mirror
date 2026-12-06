@@ -99,7 +99,7 @@ export default function FeeChangesPage() {
         </tbody>
       </table></div>
       <p className={body}>The example assumes a category whose standard rate is {percent(us.standard)} and an auction that started at {formatMoney(auction.startingBid)}. The reduction applies automatically, is not retroactive, and stops at {usd0(auction.weeklyCap)} of qualified auction sales per week.</p>
-      <p className={body}>High-value orders are {usd0(auction.jewelryMinimum)} and up in jewelry and {usd0(auction.otherMinimum)} and up in the other targeted categories; an order in a category outside that list is not high-value at any price. The Black Friday reduction that ran from November 1 to December 1, 2026 has ended, and TikTok&apos;s page no longer lists its day-by-day rates, so this page no longer states them.</p>
+      <p className={body}>High-value orders are {usd0(auction.jewelryMinimum)} and up in jewelry and {usd0(auction.otherMinimum)} and up in the other targeted categories; an order in a category outside that list is not high-value at any price.</p>
 
       <h3 className="mt-6 font-semibold">2. EU new seller: a {euro(examples.euOrder)} order</h3>
       <p className={body}>At the standard {percent(eu.standard)} the commission is <strong>{euro(euStandard)}</strong>. An eligible new seller who completed the mission pays <strong>{euro(euTierOne)}</strong> at {percent(eu.newSellerTierOne)} (France, Germany, Spain, Italy, Ireland; {eu.newSellerTierOneDays} days) or <strong>{euro(euTierTwo)}</strong> at {percent(eu.newSellerTierTwo)} (the other eight eligible countries; {eu.newSellerTierTwoDays} days). After that period the rate goes back to {percent(eu.standard)}.</p>
