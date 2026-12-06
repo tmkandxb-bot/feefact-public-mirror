@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { calcPreOwnedReferralFee } from "./calc";
-import { netFor, ratePresets, type RatePreset, type Region } from "./tiktokShopCalculator";
+import { netFor, ratePresets, usHighValuePromo, type RatePreset, type Region } from "./tiktokShopCalculator";
 
 type LiveNetFor = (...args: number[]) => ReturnType<typeof netFor>;
 
@@ -26,14 +25,26 @@ describe("TikTok Shop calculator rate presets", () => {
   });
 
   it("drops the unverified US 3% / 30-day new-seller preset (#46)", () => {
-    expect(ratePresets.US.map(p => p.v)).toEqual([6, 6, 5, 5]);
+    expect(ratePresets.US.map(p => p.v)).toEqual([6, 6, 6, 6, 5, 5, 5, 5]);
     expect(JSON.stringify(ratePresets.US)).not.toMatch(/new seller/i);
     expect(loadLive("home", "US").script).not.toMatch(/presetNew/);
   });
 
-  it("limits the US 5% preset to the five listed jewelry sub-categories and tiers pre-owned (#3)", () => {
-    expect(ratePresets.US[2].label).toBe("5% — Diamond, Gold, Jade, Platinum/Carat Gold, Ruby/Sapphire/Emerald jewelry");
-    expect(ratePresets.US[3]).toMatchObject({ v: 5, k: "5po", over: 10000, overRate: 3 });
+  it("keeps the five listed jewelry sub-categories on the US 5% preset (#3)", () => {
+    expect(ratePresets.US[4].label).toMatch(/^5% — Diamond, Gold, Jade, Platinum\/Carat Gold, Ruby\/Sapphire\/Emerald jewelry /);
+  });
+
+  it("uses the published 2.9% high-value tiers and no 3% / $10,000 tier (#89, #90, #91)", () => {
+    expect(ratePresets.US.map(p => [p.k ?? String(p.v), p.over ?? 0, p.overRate ?? 0])).toEqual([
+      ["6", 0, 0], ["6t1500", 1500, 2.9], ["6t3000", 3000, 2.9], ["6t4500", 4500, 2.9],
+      ["5", 4500, 2.9], ["5po", 4500, 2.9], ["5sn", 3000, 2.9], ["5flat", 0, 0],
+    ]);
+    for (const p of ratePresets.US) {
+      expect(p.label).not.toMatch(/10,000|\b3% on/);
+      if (p.over) expect(p.label).toContain("promotion through Dec 31, 2026");
+    }
+    expect(ratePresets.US[0].label).toContain("Cultural Items, Entertainment");
+    expect(usHighValuePromo).toEqual({ rate: 2.9, from: "October 30, 2026", through: "December 31, 2026" });
   });
 
   it("splits the EU new-seller promo by country and adds category rates (#6, #47)", () => {
@@ -61,25 +72,26 @@ describe("netFor", () => {
     expect(netFor({ region: "US", price: 29.99, rate: 6 }).referral).toBeCloseTo(1.8, 2);
   });
 
-  it("charges 3% on the pre-owned portion over $10,000 (#3)", () => {
-    const tier = ratePresets.US[3];
-    expect(netFor({ region: "US", price: 12000, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral).toBe(560);
-    expect(netFor({ region: "US", price: 12000, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral).toBe(calcPreOwnedReferralFee(12000));
-    expect(netFor({ region: "US", price: 10000, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral).toBe(500);
-    expect(netFor({ region: "US", price: 12000, rate: 5 }).referral).toBe(600);
-  });
-
-  it("charges 3% on the Collectibles portion over $10,000", () => {
-    const tier = ratePresets.US[1];
-    expect(tier).toMatchObject({ v: 6, k: "6co", over: 10000, overRate: 3 });
-    const referral = (price: number) => netFor({ region: "US", price, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral;
-    expect(referral(12000)).toBe(660);
-    expect(referral(10000)).toBe(600);
-    expect(referral(100)).toBe(6);
-    expect(referral(11990)).toBeCloseTo(659.7, 10);
-    expect(netFor({ region: "US", price: 11990, rate: tier.v, bship: 10, over: tier.over, overRate: tier.overRate }).referral).toBe(660);
-    // The general 6% preset stays flat.
-    expect(netFor({ region: "US", price: 12000, rate: ratePresets.US[0].v, over: ratePresets.US[0].over, overRate: ratePresets.US[0].overRate }).referral).toBe(720);
+  it("charges 2.9% on the portion above the category threshold (#89, #90, #91)", () => {
+    const referral = (key: string, price: number, bship = 0) => {
+      const tier = ratePresets.US.find(p => (p.k ?? String(p.v)) === key)!;
+      return netFor({ region: "US", price, bship, rate: tier.v, over: tier.over, overRate: tier.overRate }).referral;
+    };
+    // The official page's own examples: 6% base, $3,000 threshold, $5,000 and $4,000 bases.
+    expect(referral("6t3000", 5000)).toBeCloseTo(238, 9);
+    expect(referral("6t3000", 4000)).toBeCloseTo(209, 9);
+    expect(referral("6t3000", 12000)).toBeCloseTo(441, 9);
+    expect(referral("6t3000", 3000)).toBeCloseTo(180, 9);
+    expect(referral("6t1500", 12000)).toBeCloseTo(394.5, 9);
+    expect(referral("6t4500", 5000)).toBeCloseTo(284.5, 9);
+    expect(referral("5", 5000)).toBeCloseTo(239.5, 9);
+    expect(referral("5po", 12000)).toBeCloseTo(442.5, 9);
+    expect(referral("5sn", 12000)).toBeCloseTo(411, 9);
+    // No tier: unlisted categories, incl. Collectibles > Cultural Items and Entertainment, and other Pre-Owned rows.
+    expect(referral("6", 12000)).toBe(720);
+    expect(referral("5flat", 12000)).toBe(600);
+    // The threshold applies to the fee base, which includes buyer-paid shipping.
+    expect(referral("6t3000", 4990, 10)).toBeCloseTo(238, 9);
   });
 
   it("applies the refund administration fee in the US only (#5)", () => {
