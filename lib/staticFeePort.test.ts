@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { verifiedOn } from "./feeChanges";
+import { returnShippingSources } from "./returnShipping";
 
 const root = join(process.cwd(), "deploy/static");
 const manifest = readFileSync(join(root, "SHA256SUMS"), "utf8");
@@ -43,7 +44,10 @@ describe("static fee page handoff", () => {
     expect(title.length).toBeLessThan(60);
     expect(html.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1]).toBe(title);
     expect(html.match(/>Related FeeFact tools<\/strong>/g)).toHaveLength(1);
-    expect(html).toContain(`✓ Rates verified ${verifiedOn}`);
+    expect(html).toContain(`aria-label="✓ Rates verified ${verifiedOn}"`);
+    const [month, ...date] = verifiedOn.split(" ");
+    expect(html).toContain(`✓ Rates verified ${month.slice(0, 3)}<span class="badge-month-suffix">${month.slice(3)}</span> ${date.join(" ")}`);
+    expect(html).toContain(".badge-month-suffix { display:none; }");
     expect(html).toContain(`Rates last verified ${verifiedOn}.`);
     expect(html).toMatch(new RegExp(`last verified: (?:<!-- -->)?${verifiedOn}`, "i"));
     expect(html).not.toMatch(/November (21|29), 2026/);
@@ -56,6 +60,11 @@ describe("static fee page handoff", () => {
     const html = readFileSync(join(root, "site/tiktok-shop-fee-changes/index.html"), "utf8");
     expect(html.match(/>Fee-change alerts<\/strong>/g)).toHaveLength(1);
     expect(html).toMatch(/Fee-change alerts<\/strong>[^\n]+href="\/pricing\/">FeeFact Pro/);
+  });
+
+  it("renders the refund return-shipping table citation with the policy update date", () => {
+    const html = readFileSync(join(root, "site/tiktok-shop-refund-fee/index.html"), "utf8");
+    expect(html).toContain(`(updated <!-- -->${returnShippingSources.policy.updated}<!-- -->).`);
   });
 
   it("keeps the referral commission FAQ in sync with its JSON-LD without an unverified range", () => {

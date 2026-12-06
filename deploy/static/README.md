@@ -20,7 +20,7 @@ This is a one-time export based on mirror main `361bbc39e2a0ed956db33e5eecd1ff8e
 
 All five retain their production canonical and Open Graph URL, and existing link destinations; referral and new-seller titles and outdated related-card text change intentionally. Descriptions and Open Graph descriptions follow the merged content. Headings in those two pages are reorganized around official fees and the dated policy rather than the removed US claims. There is no sitemap change.
 
-The five pages use December 6, 2026 for FeeFact’s verification date, including the header, article, footer, FAQs and source read notes. TikTok’s publication and effective dates are unchanged. The verification date records the source review, not the deploy date.
+The five pages use December 6, 2026 for FeeFact’s verification date, including the header, article, footer, FAQs and source read notes. The verification date records the source review, not the deploy date. The refund guide cites the November 23, 2026 update to TikTok’s return policy; its return-shipping table and the policy effective dates are unchanged.
 
 ## Pre-PR QA (manual §8)
 

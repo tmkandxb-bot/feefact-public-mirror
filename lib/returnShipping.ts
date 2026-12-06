@@ -12,7 +12,7 @@ export const returnShippingSources = {
   policy: {
     title: "Customer Order Cancellation, Return, and Refund Policy",
     url: "https://seller-us.tiktok.com/university/essay?knowledge_id=3253210454181634&lang=en",
-    updated: "October 21, 2026",
+    updated: "November 23, 2026",
   },
   finance: {
     title: "Finance & Settlement 101",
