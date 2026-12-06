@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { calcPreOwnedReferralFee, calcRefundAdminFee, refundCapSalePrice } from "../../lib/calc";
+import { calcRefundAdminFee, refundCapSalePrice } from "../../lib/calc";
+import { highValuePromo as promo, highValueThresholds } from "../../lib/feeChanges";
 import { formatMoney, tiktokShopRefund as refund, tiktokShopReturnProtection as protection, tiktokShopUsReferral as referral } from "../../lib/fees";
 import { returnShippingChecked, returnShippingFaqs, returnShippingRows, returnShippingSources as sources, type PolicySource } from "../../lib/returnShipping";
 
@@ -29,7 +30,8 @@ const td = "py-3 pr-4";
 export default function RefundFeePage() {
   const [jewelry] = refund.referralRates;
   const [exemptA, exemptB] = refund.exemptions;
-  const { preOwned, reducedJewelry } = referral;
+  const { reducedJewelry } = referral;
+  const thresholdList = highValueThresholds.map(whole).join(", ").replace(/, ([^,]*)$/, " or $1");
   const faqs = [
     { question: "Is the admin fee charged on every refund?", answer: `No. It is charged on most refunded US orders, deducted automatically from the referral fee being returned, but TikTok Shop's policy lists two cases with no refund administration fee: ${exemptA}, and ${exemptB}. On every other refund the fee applies and there is nothing to opt out of.` },
     { question: `Does the ${cap} cap apply per order or per SKU?`, answer: `Per SKU. A refunded order with two different SKUs can incur up to ${cap} on each one — the cap does not pool across the order.` },
@@ -66,7 +68,7 @@ export default function RefundFeePage() {
           return <td key={rate} className={td}>{money(result.fee)}{result.capped ? " (capped)" : result.atCap ? " (at cap)" : ""}</td>;
         })}</tr>)}</tbody>
       </table></div>
-      <p className="mt-4 text-sm leading-relaxed text-slate-600">Read it as: admin fee = {share} × referral fee. The {percent(jewelry.rate)} column applies only to the five jewelry sub-categories TikTok Shop lists at {percent(jewelry.rate)} ({reducedJewelry.join(", ")}) and to pre-owned categories; other jewelry, such as silver and pearl, is {percent(standard)}. On pre-owned sales above {whole(preOwned.threshold)}, the portion over {whole(preOwned.threshold)} is charged {percent(preOwned.rateAboveThreshold)} instead of {percent(preOwned.rate)}, so a {whole(12000)} pre-owned sale carries a {whole(calcPreOwnedReferralFee(12000))} referral fee (<a className="text-indigo-700 underline" href={referral.source} rel="noopener noreferrer" target="_blank">Category Referral Rates</a>). The fee scales with whatever referral rate your order is charged, so check your settlement lines.</p>
+      <p className="mt-4 text-sm leading-relaxed text-slate-600">Read it as: admin fee = {share} × referral fee. The {percent(jewelry.rate)} column applies only to the five jewelry sub-categories TikTok Shop lists at {percent(jewelry.rate)} ({reducedJewelry.join(", ")}) and to pre-owned categories; other jewelry, such as silver and pearl, is {percent(standard)}. From {promo.from} to {promo.through}, in the high-value categories TikTok lists, the part of a sale above the category threshold ({thresholdList}) is charged {percent(promo.rate)} instead of the category rate (<a className="text-indigo-700 underline" href={referral.source} rel="noopener noreferrer" target="_blank">Category Referral Rates</a>). The fee scales with whatever referral rate your order is charged, so check your settlement lines.</p>
     </section>
 
     <section className={card} aria-labelledby="why-heading">

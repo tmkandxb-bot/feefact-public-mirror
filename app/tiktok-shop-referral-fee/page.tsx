@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { rates, sources, type SourceKey } from "../../lib/feeChanges";
+import { highValuePromo as promo, highValueThresholds, rates, sources, type SourceKey } from "../../lib/feeChanges";
 import { baseExample, exceptions, highValueSales, referralFee, standardCategories, topLevelCategoryCount, verifiedOn } from "../../lib/referralFee";
 
-const description = "TikTok Shop's US referral fee from the official table: 6% for most categories, 5% for five fine-jewelry sub-categories and Pre-Owned, 3% above $10,000. UK and EU: 9%.";
+const description = "TikTok Shop's US referral fee from the official table: 6% for most categories, 5% for five fine-jewelry sub-categories and Pre-Owned. UK and EU: 9%.";
 
 export const metadata: Metadata = {
   title: "TikTok Shop Referral Fee by Category: Official Rates",
@@ -27,15 +27,16 @@ function Source({ id, children }: { id: SourceKey; children?: React.ReactNode })
 
 export default function ReferralFeePage() {
   const { us, uk, eu, auction, auctionBlackFriday: bfcm } = rates;
-  const threshold = usd0(us.highValueThreshold);
+  const promoPeriod = `${promo.from} to ${promo.through}`;
+  const thresholdList = highValueThresholds.map(usd0).join(", ").replace(/, ([^,]*)$/, " or $1");
+  const [lowTier, midTier, highTier] = highValueThresholds;
+  const promoShort = `From ${promoPeriod}, the part of a sale above a category threshold (${thresholdList}) is charged ${percent(promo.rate)} in the categories TikTok lists`;
   const base = baseExample.item + baseExample.shipping - baseExample.sellerCoupon;
-  const rateText = (row: typeof exceptions[number]) => row.tiered ? `${percent(row.rate)} up to ${threshold}; ${percent(us.overTenThousand)} on the part above ${threshold}` : percent(row.rate);
-  const [, collectibles, preOwned] = exceptions;
-  const split = 15000;
-  const over = split - us.highValueThreshold;
+  const split = 5000;
+  const over = split - midTier;
   const faqs = [
-    { question: "What is the TikTok Shop referral fee in the US?", answer: `${percent(us.standard)} for most categories. TikTok's published table, dated ${sources.usReferral.pageDate}, charges ${percent(us.jewelryAndPreOwned)} for five fine-jewelry sub-categories and for Pre-Owned, and ${percent(us.overTenThousand)} on the part of a Collectibles or Pre-Owned sale above ${threshold}.` },
-    { question: "Is the referral fee the same for every category?", answer: `No. Of the ${topLevelCategoryCount} top-level US categories, ${standardCategories.length} are charged ${percent(us.standard)} throughout. Jewelry Accessories & Derivatives has five sub-categories at ${percent(us.jewelryAndPreOwned)}, Pre-Owned is ${percent(us.jewelryAndPreOwned)}, and Collectibles and Pre-Owned drop to ${percent(us.overTenThousand)} above ${threshold}.` },
+    { question: "What is the TikTok Shop referral fee in the US?", answer: `${percent(us.standard)} for most categories. TikTok's published table, dated ${sources.usReferral.pageDate}, charges ${percent(us.jewelryAndPreOwned)} for five fine-jewelry sub-categories and for Pre-Owned. ${promoShort}.` },
+    { question: "Is the referral fee the same for every category?", answer: `No. Of the ${topLevelCategoryCount} top-level US categories, ${standardCategories.length} are charged ${percent(us.standard)} throughout. Jewelry Accessories & Derivatives has five sub-categories at ${percent(us.jewelryAndPreOwned)}, and Pre-Owned is ${percent(us.jewelryAndPreOwned)}. ${promoShort}; up to the threshold the category rate still applies.` },
     { question: "What is the referral fee calculated on?", answer: "On customer payment plus platform discount, minus tax. TikTok's page states that this base includes the shipping fee paid by the customer." },
     { question: "What is the referral fee in the UK and EU?", answer: `The UK commission fee is ${percent(uk.standard)}, VAT included. The EU commission is ${percent(eu.standard)}, with ${percent(eu.electronics)} for the listed Electronics categories. Both markets publish reductions for eligible sellers.` },
     { question: "How do I check the rate I am actually charged?", answer: "Divide the referral fee on a settlement line by its fee base and compare the result with the rate for that product's category. The Settlement Checker does this for every line of a settlement file." },
@@ -47,7 +48,7 @@ export default function ReferralFeePage() {
     <p className="mt-5 text-lg text-slate-600">The US referral fee by category, how the fee base is worked out, and the UK and EU rates, taken only from TikTok Shop&apos;s own published pages.</p>
     <p className="mt-3 text-sm text-slate-500">Maintained by FeeFact · We re-verify rates monthly · Rates last verified: {verifiedOn}</p>
 
-    <p className="mt-6 font-semibold leading-relaxed">The short answer: the US referral fee is {percent(us.standard)} for most categories, {percent(us.jewelryAndPreOwned)} for five fine-jewelry sub-categories and for Pre-Owned, and {percent(us.overTenThousand)} on the part of a Collectibles or Pre-Owned sale above {threshold}. The UK and EU charge {percent(uk.standard)}.</p>
+    <p className="mt-6 font-semibold leading-relaxed">The short answer: the US referral fee is {percent(us.standard)} for most categories, {percent(us.jewelryAndPreOwned)} for five fine-jewelry sub-categories and for Pre-Owned. Until {promo.through}, the part of a sale above a category threshold is charged {percent(promo.rate)} in the listed high-value categories. The UK and EU charge {percent(uk.standard)}.</p>
 
     <section className={card} aria-labelledby="table-heading">
       <h2 id="table-heading" className="text-2xl font-bold">US referral fee by category</h2>
@@ -55,7 +56,7 @@ export default function ReferralFeePage() {
       <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm">
         <thead><tr className="border-b text-slate-500"><th scope="col" className={cell}>Category</th><th scope="col" className={cell}>Applies to</th><th scope="col" className="py-2">Rate</th></tr></thead>
         <tbody>
-          {exceptions.map(row => <tr key={row.category} className="border-b"><th scope="row" className={`${cell} font-semibold`}>{row.category}</th><td className={cell}>{row.detail}</td><td className="py-2 align-top">{rateText(row)}</td></tr>)}
+          {exceptions.map(row => <tr key={row.category} className="border-b"><th scope="row" className={`${cell} font-semibold`}>{row.category}</th><td className={cell}>{row.detail}</td><td className="py-2 align-top">{percent(row.rate)}</td></tr>)}
           <tr><th scope="row" className={`${cell} font-semibold`}>The other {standardCategories.length} categories</th><td className={cell}>{standardCategories.join(", ")}.</td><td className="py-2 align-top">{percent(us.standard)}</td></tr>
         </tbody>
       </table></div>
@@ -75,13 +76,19 @@ export default function ReferralFeePage() {
     </section>
 
     <section className={card} aria-labelledby="tier-heading">
-      <h2 id="tier-heading" className="text-2xl font-bold">Sales above {threshold}: Collectibles and Pre-Owned</h2>
-      <p className={body}>In Collectibles and Pre-Owned, any part of a sale over {threshold} is charged {percent(us.overTenThousand)}. The first {threshold} is still charged the category rate.</p>
-      <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-xs sm:text-sm">
-        <thead><tr className="border-b align-bottom text-slate-500"><th scope="col" className="py-2">Sale</th><th scope="col" className={tierNum}>Collectibles</th><th scope="col" className={tierNum}>Pre-Owned</th><th scope="col" className={tierNum}>Most categories ({percent(us.standard)})</th></tr></thead>
-        <tbody>{highValueSales.map(sale => <tr key={sale} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{usd0(sale)}</th><td className={tierNum}>{usd0(referralFee(sale, collectibles.rate, true))}</td><td className={tierNum}>{usd0(referralFee(sale, preOwned.rate, true))}</td><td className={tierNum}>{usd0(referralFee(sale, us.standard))}</td></tr>)}</tbody>
-      </table></div>
-      <p className={note}>How the {usd0(split)} Collectibles row is worked out: {percent(collectibles.rate)} × {threshold} + {percent(us.overTenThousand)} × {usd0(over)} = {usd0(us.highValueThreshold * collectibles.rate)} + {usd0(over * us.overTenThousand)} = {usd0(referralFee(split, collectibles.rate, true))}. Sale amounts are examples.</p>
+      <h2 id="tier-heading" className="text-2xl font-bold">High-value sales: {percent(promo.rate)} above the category threshold until {promo.through}</h2>
+      <p className={body}>The <Source id="usReferral">official US page</Source> carries a High-Value Product Referral Fee Promotion that runs from {promoPeriod}. In the categories it lists, the category rate ({percent(us.jewelryAndPreOwned)} or {percent(us.standard)}) applies up to the category threshold, and only the part of the sale above the threshold is charged {percent(promo.rate)}. It is applied automatically; no enrollment is needed. Categories that are not listed get no reduced tier.</p>
+      <table className="mt-4 w-full text-left text-xs sm:text-sm">
+        <thead><tr className="border-b align-bottom text-slate-500"><th scope="col" className="py-2 pr-2 sm:pr-4">Policy category</th><th scope="col" className="py-2 pr-2 sm:pr-4">Threshold</th><th scope="col" className="py-2">Eligible category scope</th></tr></thead>
+        <tbody>{promo.categories.map(row => <tr key={row.category} className="border-b last:border-0"><th scope="row" className="py-2 pr-2 align-top font-normal sm:pr-4">{row.category}</th><td className="py-2 pr-2 align-top tabular-nums sm:pr-4">{usd0(row.threshold)}</td><td className="py-2 align-top">{row.scope}</td></tr>)}</tbody>
+      </table>
+      <p className={note}>Category names are as TikTok publishes them; its page says eligibility is decided by the category IDs configured in the platform. If a Discount Fee Rule also applies to the order, TikTok settles at the lower of the two fees.</p>
+      <h3 className="mt-6 font-semibold">What the tier does to the fee</h3>
+      <table className="mt-3 w-full text-left text-xs sm:text-sm">
+        <thead><tr className="border-b align-bottom text-slate-500"><th scope="col" className="py-2">Sale</th><th scope="col" className={tierNum}>{percent(us.standard)}, {usd0(midTier)} threshold</th><th scope="col" className={tierNum}>{percent(us.jewelryAndPreOwned)}, {usd0(highTier)} threshold</th><th scope="col" className={tierNum}>{percent(us.standard)}, not listed</th></tr></thead>
+        <tbody>{highValueSales.map(sale => <tr key={sale} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{usd0(sale)}</th><td className={tierNum}>{usd(referralFee(sale, us.standard, midTier))}</td><td className={tierNum}>{usd(referralFee(sale, us.jewelryAndPreOwned, highTier))}</td><td className={tierNum}>{usd(referralFee(sale, us.standard))}</td></tr>)}</tbody>
+      </table>
+      <p className={note}>How the {usd0(split)} row at {percent(us.standard)} with a {usd0(midTier)} threshold is worked out, which is TikTok&apos;s own example: {percent(us.standard)} × {usd0(midTier)} + {percent(promo.rate)} × {usd0(over)} = {usd0(midTier * us.standard)} + {usd0(over * promo.rate)} = {usd0(referralFee(split, us.standard, midTier))}. The lowest threshold is {usd0(lowTier)}, for Collectible Coins &amp; Precious Metals. The other sale amounts are examples.</p>
     </section>
 
     <section className={card} aria-labelledby="markets-heading">
@@ -107,7 +114,7 @@ export default function ReferralFeePage() {
       <ol className="mt-4 list-decimal space-y-2 pl-5 leading-relaxed text-slate-700">
         <li>Export your settlement file from Seller Center for the last full settlement period.</li>
         <li>Run it through the <a className={link} href="/tiktok-shop-settlement-checker/">Settlement Checker</a>. It works out the rate on every line. Your file stays in your browser.</li>
-        <li>Compare each line with the rate for its category in the table above. A Collectibles or Pre-Owned sale above {threshold} shows a blended rate between the two tiers: a {usd0(split)} Collectibles sale works out at {percent(referralFee(split, collectibles.rate, true) / split)}. Auction orders can carry the temporary rates above. If a line still does not match, raise it with Seller Center support and include the line.</li>
+        <li>Compare each line with the rate for its category in the table above. Until {promo.through}, a sale above the threshold in a listed high-value category shows a blended rate between the two tiers: a {usd0(split)} sale at {percent(us.standard)} with a {usd0(midTier)} threshold works out at {percent(referralFee(split, us.standard, midTier) / split)}. Auction orders can carry the temporary rates above. If a line still does not match, raise it with Seller Center support and include the line.</li>
       </ol>
       <p className={note}>Earlier versions of this page showed a second, higher US rate next to the published one. We could not find it on any official page, so it has been removed.</p>
     </section>

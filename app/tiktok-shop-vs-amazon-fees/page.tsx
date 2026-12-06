@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { amazonChecked, amazonDimensionalWeightOz, amazonClosingFeeCategories, amazonFba, amazonMediaClosingFee, amazonPlans, amazonReferralCategories, amazonRefundAdmin, amazonSources, calcAmazonReferralFee, compareFeeStacks, tiktokSources, vsAmazonExample, type FeeSource } from "../../lib/amazon";
+import { highValuePromo as promo, highValueThresholds } from "../../lib/feeChanges";
 import { fbtFeePerUnit, fbtRateCard } from "../../lib/fbt";
 import { formatMoney, tiktokShopRefund as refund, tiktokShopUsReferral as referral } from "../../lib/fees";
 
@@ -10,6 +11,7 @@ const whole = (amount: number) => money(amount).replace(".00", "");
 
 const tiktokRate = refund.standardReferralRate;
 const { preOwned, reducedJewelry } = referral;
+const thresholdList = highValueThresholds.map(whole).join(", ").replace(/, ([^,]*)$/, " or $1");
 const { price, weightOz, packagedIn, amazonCategory, fbaTier } = vsAmazonExample;
 const packaged = `${packagedIn.join(" × ")} inches`;
 const { tiktok, amazon, difference } = compareFeeStacks();
@@ -85,7 +87,7 @@ export default function VsAmazonFeesPage() {
 
     <section className={card} aria-labelledby="referral-heading">
       <h2 id="referral-heading" className="text-2xl font-bold">Referral fees: one TikTok Shop rate against Amazon&apos;s category table</h2>
-      <p className={body}>The referral fee is the percentage of the sale each platform keeps for the order itself. TikTok Shop&apos;s US table lists <strong className="text-slate-900">{percent(tiktokRate)} for most categories</strong>. Five jewelry sub-categories ({reducedJewelry.join(", ")}) and pre-owned categories are {percent(preOwned.rate)}. On a sale above {whole(preOwned.threshold)} in a pre-owned category or in one of the four Collectibles sub-categories (Cultural Items, Entertainment, Sports Collectibles, Trading Cards &amp; Accessories, which are {percent(tiktokRate)} below that amount), the portion over {whole(preOwned.threshold)} is charged {percent(preOwned.rateAboveThreshold)}.</p>
+      <p className={body}>The referral fee is the percentage of the sale each platform keeps for the order itself. TikTok Shop&apos;s US table lists <strong className="text-slate-900">{percent(tiktokRate)} for most categories</strong>. Five jewelry sub-categories ({reducedJewelry.join(", ")}) and pre-owned categories are {percent(preOwned.rate)}. From {promo.from} to {promo.through}, in the high-value categories TikTok lists, the part of a sale above the category threshold ({thresholdList}) is charged {percent(promo.rate)}; up to the threshold the category rate still applies.</p>
       <p className={body}>Amazon sets the rate by category, and some categories change rate with the price. Here is what both platforms charge on the same {money(price)} sale in five Amazon categories:</p>
       <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[40rem] text-left text-sm">
         <caption className="sr-only">TikTok Shop vs Amazon fees: referral fee on a {money(price)} sale, by Amazon category</caption>

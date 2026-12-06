@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changes, examples, feeAtRates, rates, sources } from "./feeChanges";
+import { changes, examples, feeAtRates, highValueFee, highValuePromo, highValueThresholds, rates, sources } from "./feeChanges";
 
 describe("fee change log", () => {
   it("cites a source for every Official entry", () => {
@@ -16,5 +16,13 @@ describe("fee change log", () => {
     expect(examples.auctionSmallOrder).toBeLessThan(rates.auction.otherMinimum);
     expect(feeAtRates(examples.auctionSmallOrder, [rates.us.standard, rates.auctionBlackFriday.existingSellerNov8to11])).toEqual([12, 10]);
     expect(feeAtRates(examples.euOrder, [rates.eu.standard, rates.eu.newSellerTierOne, rates.eu.newSellerTierTwo])).toEqual([9, 4, 2]);
+  });
+  it("charges 2.9% only on the part above the category threshold (official examples)", () => {
+    expect(highValuePromo.categories).toHaveLength(16);
+    expect(highValueThresholds).toEqual([1500, 3000, 4500]);
+    expect(highValueFee(5000, 0.06, 3000)).toBe(238);
+    expect(highValueFee(4000, 0.06, 3000)).toBe(209);
+    expect(highValueFee(3000, 0.06, 3000)).toBe(180);
+    expect(() => highValueFee(-1, 0.06, 3000)).toThrow(RangeError);
   });
 });

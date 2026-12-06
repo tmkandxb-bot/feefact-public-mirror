@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { rates, sources, type SourceKey } from "../../lib/feeChanges";
+import { highValuePromo as promo, rates, sources, type SourceKey } from "../../lib/feeChanges";
 import { euTiers, exampleOrders, extraSources, monthlyExample, newSellerSaving, verifiedOn } from "../../lib/newSeller";
 
 const description = "What new TikTok Shop sellers pay, from official pages only: EU new sellers pay 4% for 60 days or 2% for 90 days by country; the US table has no new-seller rate.";
@@ -36,7 +36,7 @@ export default function NewSellerReferralFeePage() {
   const perMonth = (saving: number) => euro(saving * monthlyExample.orders);
   const usd0 = (amount: number) => `$${amount.toLocaleString("en-US")}`;
   const faqs = [
-    { question: "Do new TikTok Shop sellers in the US pay a lower referral fee?", answer: `Not according to TikTok's published US table. When we read it on ${verifiedOn} it listed ${percent(us.standard)} for most categories, ${percent(us.jewelryAndPreOwned)} for five jewelry sub-categories and Pre-Owned, and ${percent(us.overTenThousand)} on the part of a Collectibles or Pre-Owned sale above ${usd0(us.highValueThreshold)}. It has no new-seller rate. We found no official US page that publishes one, so this page does not state one.` },
+    { question: "Do new TikTok Shop sellers in the US pay a lower referral fee?", answer: `Not according to TikTok's published US table. When we read it on ${sources.usReferral.readOn} it listed ${percent(us.standard)} for most categories and ${percent(us.jewelryAndPreOwned)} for five jewelry sub-categories and Pre-Owned, plus a promotion until ${promo.through} that charges ${percent(promo.rate)} on the part of a sale above a category threshold in listed high-value categories. It has no new-seller rate. We found no official US page that publishes one, so this page does not state one.` },
     { question: "What is the new-seller commission rate in the EU?", answer: `Eligible new sellers who complete the qualifying mission pay ${tierText(tierOne)}, or ${tierText(tierTwo)}. The standard EU rate is ${percent(eu.standard)}. The rate follows the country of your shop.` },
     { question: "Is there a new-seller rate in the UK?", answer: `The UK commission page says a lower rate "can be available" for eligible sellers, including new sellers, but it does not publish the rate or how long it lasts. The standard UK rate is ${percent(uk.standard)}, VAT included. Check Seller Center for the rate applied to your shop.` },
     { question: "What happens when the EU new-seller period ends?", answer: `The standard rate for your category applies: ${percent(eu.standard)} for most categories, ${percent(eu.electronics)} for the listed Electronics categories. On a ${euro(monthlyExample.order)} order that is ${euro(monthly[0].standardFee)} at ${percent(eu.standard)}, against ${euro(monthly[0].fee)} at ${percent(tierOne.rate)} or ${euro(monthly[1].fee)} at ${percent(tierTwo.rate)}. Price for the standard rate from day one.` },
@@ -77,7 +77,7 @@ export default function NewSellerReferralFeePage() {
 
     <section className={card} aria-labelledby="us-heading">
       <h2 id="us-heading" className="text-2xl font-bold">US: no published new-seller rate</h2>
-      <p className={body}>The <Source id="usReferral">US referral fee table</Source> lists three rates: {percent(us.standard)} for most categories, {percent(us.jewelryAndPreOwned)} for five jewelry sub-categories and Pre-Owned, and {percent(us.overTenThousand)} on the part of a Collectibles or Pre-Owned sale above {usd0(us.highValueThreshold)}. None of them is a new-seller rate.</p>
+      <p className={body}>The <Source id="usReferral">US referral fee table</Source> lists two category rates: {percent(us.standard)} for most categories and {percent(us.jewelryAndPreOwned)} for five jewelry sub-categories and Pre-Owned. Until {promo.through} it also charges {percent(promo.rate)} on the part of a sale above a category threshold in listed high-value categories. None of these is a new-seller rate.</p>
       <ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-slate-700">
         <li>The <Extra id="usReferralUpdates">Referral Fee Updates</Extra> page says new sellers already enrolled in promotional plans continue on them. It gives no rate and no duration.</li>
         <li>The <Extra id="usSignUp">US seller sign-up page</Extra> advertises new-seller rewards and ad credits and states a {percent(us.standard)} commission.</li>
