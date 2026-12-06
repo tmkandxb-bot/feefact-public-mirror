@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { calcPreOwnedReferralFee } from "./calc";
 import { tiktokShopUsReferral } from "./fees";
-import { netFor, ratePresets, usHighValuePromo, type RatePreset, type Region } from "./tiktokShopCalculator";
+import { netFor, ratePresets, ratesVerifiedShort, usHighValuePromo, type RatePreset, type Region } from "./tiktokShopCalculator";
 
 type LiveNetFor = (...args: number[]) => ReturnType<typeof netFor>;
 
@@ -27,25 +27,31 @@ describe("TikTok Shop calculator rate presets", () => {
   });
 
   it("drops the unverified US 3% / 30-day new-seller preset (#46)", () => {
-    expect(ratePresets.US.map(p => p.v)).toEqual([6, 6, 6, 6, 5, 5, 5, 5]);
+    expect(ratePresets.US.map(p => p.v)).toEqual([6, 6, 6, 5, 5, 5, 5]);
     expect(JSON.stringify(ratePresets.US)).not.toMatch(/new seller/i);
     expect(loadLive("home", "US").script).not.toMatch(/presetNew/);
   });
 
   it("keeps the five listed jewelry sub-categories on the US 5% preset (#3)", () => {
-    expect(ratePresets.US[4].label).toMatch(/^5% — Diamond, Gold, Jade, Platinum\/Carat Gold, Ruby\/Sapphire\/Emerald jewelry /);
+    expect(ratePresets.US[3].label).toMatch(/^5% — Diamond, Gold, Jade, Platinum\/Carat Gold, Ruby\/Sapphire\/Emerald jewelry /);
   });
 
   it("uses the published 2.9% high-value tiers and no 3% / $10,000 tier (#89, #90, #91)", () => {
     expect(ratePresets.US.map(p => [p.k ?? String(p.v), p.over ?? 0, p.overRate ?? 0])).toEqual([
-      ["6", 0, 0], ["6t1500", 1500, 2.9], ["6t3000", 3000, 2.9], ["6t4500", 4500, 2.9],
-      ["5", 4500, 2.9], ["5po", 4500, 2.9], ["5sn", 3000, 2.9], ["5flat", 0, 0],
+      ["6", 0, 0], ["6t3000", 3000, 2.9], ["6t4500", 4500, 2.9],
+      ["5", 4500, 2.9], ["5po4500", 4500, 2.9], ["5sn", 3000, 2.9], ["5flat", 0, 0],
     ]);
     for (const p of ratePresets.US) {
       expect(p.label).not.toMatch(/10,000|\b3% on/);
       if (p.over) expect(p.label).toContain("promotion through Dec 31, 2026");
     }
     expect(ratePresets.US[0].label).toContain("Cultural Items, Entertainment");
+    // No official base rate is published for the $1,500 scope "Collectible Coins & Money", so there is no preset for it.
+    expect(JSON.stringify(ratePresets.US)).not.toMatch(/1,500|Coins/);
+    // Old shared links with r=5po (all Pre-Owned, 3% over $10,000) must not open on a new tier.
+    expect(ratePresets.US.map(p => p.k)).not.toContain("5po");
+    for (const page of pages) expect(loadLive(page, "US").script).not.toMatch(/k:'5po'|6t1500/);
+    expect(loadLive("home", "US").script).toContain(`Rates verified ${ratesVerifiedShort} — https://feefact.com/`);
     // lib/fees.ts keeps the same listed pre-owned tier for calcPreOwnedReferralFee.
     expect(tiktokShopUsReferral.preOwned.threshold).toBe(4500);
     expect(tiktokShopUsReferral.preOwned.rate * 100).toBeCloseTo(5, 9);
@@ -88,11 +94,10 @@ describe("netFor", () => {
     expect(referral("6t3000", 4000)).toBeCloseTo(209, 9);
     expect(referral("6t3000", 12000)).toBeCloseTo(441, 9);
     expect(referral("6t3000", 3000)).toBeCloseTo(180, 9);
-    expect(referral("6t1500", 12000)).toBeCloseTo(394.5, 9);
     expect(referral("6t4500", 5000)).toBeCloseTo(284.5, 9);
     expect(referral("5", 5000)).toBeCloseTo(239.5, 9);
-    expect(referral("5po", 12000)).toBeCloseTo(442.5, 9);
-    expect(referral("5po", 12000)).toBeCloseTo(calcPreOwnedReferralFee(12000), 9);
+    expect(referral("5po4500", 12000)).toBeCloseTo(442.5, 9);
+    expect(referral("5po4500", 12000)).toBeCloseTo(calcPreOwnedReferralFee(12000), 9);
     expect(referral("5sn", 12000)).toBeCloseTo(411, 9);
     // No tier: unlisted categories, incl. Collectibles > Cultural Items and Entertainment, and other Pre-Owned rows.
     expect(referral("6", 12000)).toBe(720);
