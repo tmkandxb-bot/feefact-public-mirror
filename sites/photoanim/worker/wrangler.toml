@@ -16,10 +16,10 @@ crons = ["0 * * * *"]
 [vars]
 DODO_ENVIRONMENT = "test"             # Locked to Test Mode in this build.
 SITE_ORIGIN = "https://photoanim.net"
-GEMINI_MODEL = "gemini-2.5-flash"     # Vision model
+GEMINI_MODEL = "gemini-3.5-flash-lite" # Vision model
 # Dodo Payments Test Mode product IDs (pdt_xxx). Created in Dodo dashboard; not secret.
-DODO_PRODUCT_ID_CREDITS_200 = ""      # $4.99 USD one-time (200 credits)
-DODO_PRODUCT_ID_PRO_MONTHLY = ""      # $9.99 USD / month subscription
+DODO_PRODUCT_ID_CREDITS_200 = "pdt_0Nt20e6HPDcJFTse36MlP8ED" # $4.99 USD one-time (200 credits)
+DODO_PRODUCT_ID_PRO_MONTHLY = "pdt_0Nt21ZKvuNWYRJGbV4yne"    # $9.99 USD / month subscription
 # Sender of free-pass verification emails; must be on a domain verified in Resend. Not secret.
 FREE_PASS_EMAIL_FROM = ""             # e.g. "PhotoAnim <verify@photoanim.net>"
 
