@@ -4308,3 +4308,25 @@ test('free pass: a failed pass write leaves the code usable; overlapping send li
   assert.equal((await res.json()).retryAfterSeconds, (t0 + 24 * 3600 * 1000 - at) / 1000);
   assert.equal(mailbox.sent.length, 5);
 });
+
+test('free pass: two claims racing on one code at the same instant leave the winner with a working pass', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const email = 'same-instant@gmail.com';
+  const ip = '203.0.113.99';
+  const mailbox = fakeMailbox();
+  assert.equal((await sendCode(env, email, { ip, now: () => t0, mailbox })).status, 200);
+  const code = mailbox.last().code;
+  const at = t0 + 1000;
+  const responses = await Promise.all([
+    claim(env, { email, code }, { ip, now: () => at }),
+    claim(env, { email, code }, { ip, now: () => at }),
+  ]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 410]);
+  const won = await responses.find(r => r.status === 200).json();
+  // The refused claim wrote nothing: the only pass is the winner's.
+  const rows = env.DB._db.prepare('SELECT token_hash FROM free_passes').all();
+  assert.equal(rows.length, 1);
+  const res = await claim(env, { email, token: won.token }, { ip, now: () => at + 1000 });
+  assert.equal(res.status, 200);
+});
