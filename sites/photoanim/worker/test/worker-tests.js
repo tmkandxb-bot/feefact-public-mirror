@@ -4273,3 +4273,38 @@ test('free pass: a code superseded while its claim is in flight cannot be consum
   assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 0);
   assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications WHERE consumed_at IS NOT NULL').get().n, 0);
 });
+
+test('free pass: a failed pass write leaves the code usable; overlapping send limits report the longest wait', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const email = 'retry-claim@gmail.com';
+  const ip = '203.0.113.98';
+  const mailbox = fakeMailbox();
+  assert.equal((await sendCode(env, email, { ip, now: () => t0, mailbox })).status, 200);
+  const code = mailbox.last().code;
+
+  // The pass write fails once: the code must not stay consumed.
+  const realPrepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = sql => realPrepare(/INSERT INTO free_passes/.test(sql) ? sql.replace('free_passes', 'no_such_table') : sql);
+  await assert.rejects(claim(env, { email, code }, { ip, now: () => t0 + 1000 }));
+  env.DB.prepare = realPrepare;
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications WHERE consumed_at IS NOT NULL').get().n, 0);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 0);
+  let res = await claim(env, { email, code }, { ip, now: () => t0 + 2000 });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).alreadyClaimed, false);
+  // Used once: the same code is refused afterwards.
+  res = await claim(env, { email, code }, { ip, now: () => t0 + 3000 });
+  assert.equal(res.status, 410);
+
+  // Sends 2..5 at 2-minute steps reach the per-email cap; 30 s after the last one both the
+  // cooldown (30 s left) and the 24 h cap block, and the wait reported is the cap's.
+  for (let i = 1; i < 5; i++) {
+    assert.equal((await sendCode(env, email, { ip, now: () => t0 + i * 120 * 1000, mailbox })).status, 200);
+  }
+  const at = t0 + 4 * 120 * 1000 + 30 * 1000;
+  res = await sendCode(env, email, { ip, now: () => at, mailbox });
+  assert.equal(res.status, 429);
+  assert.equal((await res.json()).retryAfterSeconds, (t0 + 24 * 3600 * 1000 - at) / 1000);
+  assert.equal(mailbox.sent.length, 5);
+});

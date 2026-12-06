@@ -692,26 +692,24 @@ export async function handleFreePassSendCode(request, env, deps = {}) {
   ).run();
 
   if (!ins.meta || ins.meta.changes === 0) {
-    const recent = await env.DB.prepare(
-      'SELECT created_at FROM email_verifications WHERE email = ?1 AND created_at > ?2 ORDER BY created_at DESC LIMIT 1'
-    ).bind(email, cooldownStart).first();
-    let retryAfterSeconds;
-    if (recent) {
-      retryAfterSeconds = Math.ceil((Date.parse(recent.created_at) + VERIFY.RESEND_COOLDOWN_MS - nowMs) / 1000);
-    } else {
-      // A 24 h cap: the next send opens when the oldest counted send leaves the window.
-      const emailCount = await env.DB.prepare(
+    // Several limits can block at once: report the longest wait, so a client that waits it out is not refused again.
+    const [recent, emailCount, ipCount] = await Promise.all([
+      env.DB.prepare(
+        'SELECT created_at FROM email_verifications WHERE email = ?1 AND created_at > ?2 ORDER BY created_at DESC LIMIT 1'
+      ).bind(email, cooldownStart).first(),
+      env.DB.prepare(
         'SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM email_verifications WHERE email = ?1 AND created_at > ?2'
-      ).bind(email, windowStart).first();
-      const scope = emailCount && emailCount.n >= VERIFY.MAX_SENDS_PER_EMAIL
-        ? emailCount
-        : await env.DB.prepare(
-          'SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM email_verifications WHERE ip_hash = ?1 AND created_at > ?2'
-        ).bind(ipHash, windowStart).first();
-      retryAfterSeconds = scope && scope.oldest
-        ? Math.ceil((Date.parse(scope.oldest) + VERIFY.WINDOW_MS - nowMs) / 1000)
-        : VERIFY.RESEND_COOLDOWN_MS / 1000;
-    }
+      ).bind(email, windowStart).first(),
+      env.DB.prepare(
+        'SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM email_verifications WHERE ip_hash = ?1 AND created_at > ?2'
+      ).bind(ipHash, windowStart).first(),
+    ]);
+    const waits = [];
+    if (recent) waits.push(Date.parse(recent.created_at) + VERIFY.RESEND_COOLDOWN_MS - nowMs);
+    // A 24 h cap: the next send opens when the oldest counted send leaves the window.
+    if (emailCount && emailCount.n >= VERIFY.MAX_SENDS_PER_EMAIL) waits.push(Date.parse(emailCount.oldest) + VERIFY.WINDOW_MS - nowMs);
+    if (ipCount && ipCount.n >= VERIFY.MAX_SENDS_PER_IP) waits.push(Date.parse(ipCount.oldest) + VERIFY.WINDOW_MS - nowMs);
+    let retryAfterSeconds = Math.ceil((waits.length ? Math.max(...waits) : VERIFY.RESEND_COOLDOWN_MS) / 1000);
     retryAfterSeconds = Math.max(1, retryAfterSeconds);
     return fail(request, env, 429, 'SEND_RATE_LIMITED', 'Too many verification emails. Try again later.', { retryAfterSeconds });
   }
@@ -791,31 +789,34 @@ export async function handleFreePass(request, env, deps = {}) {
         attemptsRemaining: Math.max(0, VERIFY.MAX_ATTEMPTS - (ver.attempts + 1)),
       });
     }
-    // Re-checked inside the write: a code sent while this request was running retires this one,
-    // so the older code cannot be consumed even if it was the newest when it was read above.
-    const consumed = await env.DB.prepare(
-      `UPDATE email_verifications SET consumed_at = ?2
-       WHERE id = ?1 AND consumed_at IS NULL AND expires_at > ?2
-         AND id = (SELECT id FROM email_verifications WHERE email = ?3 ORDER BY created_at DESC, rowid DESC LIMIT 1)`
-    ).bind(ver.id, nowIso, email).run();
-    if (!consumed.meta || consumed.meta.changes === 0) {
-      return fail(request, env, 410, 'CODE_EXPIRED', 'This code has expired or was already used. Request a new one.');
-    }
-
     // One mailbox holds one free pass: verifying again moves that same pass (and its usage so far today)
     // to this browser and retires every token issued for the mailbox before. Nothing is refreshed or added.
     clientToken = suppliedToken || `pa_free_${randomHex(20)}`;
     const tokenHash = await sha256Hex(clientToken);
+    // The code is consumed in the same transaction as the pass writes, which run only if it was:
+    // a failed pass write leaves the code usable instead of burning it.
+    const justConsumed = 'EXISTS (SELECT 1 FROM email_verifications WHERE id = ?3 AND consumed_at = ?4)';
     const results = await env.DB.batch([
+      // Re-checked inside the write: a code sent while this request was running retires this one,
+      // so the older code cannot be consumed even if it was the newest when it was read above.
       env.DB.prepare(
-        'DELETE FROM free_passes WHERE email = ?1 AND token_hash != ?2 AND verified_at IS NOT NULL'
-      ).bind(email, tokenHash),
+        `UPDATE email_verifications SET consumed_at = ?2
+         WHERE id = ?1 AND consumed_at IS NULL AND expires_at > ?2
+           AND id = (SELECT id FROM email_verifications WHERE email = ?3 ORDER BY created_at DESC, rowid DESC LIMIT 1)`
+      ).bind(ver.id, nowIso, email),
       env.DB.prepare(
-        `INSERT INTO free_passes (token_hash, email, created_at, verified_at) VALUES (?1, ?2, ?3, ?3)
+        `DELETE FROM free_passes WHERE email = ?1 AND token_hash != ?2 AND verified_at IS NOT NULL AND ${justConsumed}`
+      ).bind(email, tokenHash, ver.id, nowIso),
+      env.DB.prepare(
+        `INSERT INTO free_passes (token_hash, email, created_at, verified_at)
+         SELECT ?1, ?2, ?4, ?4 WHERE ${justConsumed}
          ON CONFLICT(token_hash) DO UPDATE SET email = excluded.email, verified_at = excluded.verified_at`
-      ).bind(tokenHash, email, nowIso),
+      ).bind(tokenHash, email, ver.id, nowIso),
     ]);
-    alreadyClaimed = Boolean(results[0] && results[0].meta && results[0].meta.changes > 0);
+    if (!results[0] || !results[0].meta || results[0].meta.changes === 0) {
+      return fail(request, env, 410, 'CODE_EXPIRED', 'This code has expired or was already used. Request a new one.');
+    }
+    alreadyClaimed = Boolean(results[1] && results[1].meta && results[1].meta.changes > 0);
   }
 
   const subjectKey = 'free:' + await sha256Hex(email);
