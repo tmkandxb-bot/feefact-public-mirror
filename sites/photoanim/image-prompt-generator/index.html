@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image Prompt Generator — Build AI Art Prompts | PhotoAnim</title>
+<meta name="description" content="Free structured image prompt generator for Midjourney, Flux, Nano Banana, and General AI models. Combine subject, lighting, camera, and style into clean prompts.">
+<link rel="canonical" href="https://photoanim.net/image-prompt-generator/">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Image Prompt Generator — Build AI Art Prompts | PhotoAnim">
+<meta property="og:description" content="Build structured text prompts for Midjourney, Flux, Nano Banana, and General AI image workflows.">
+<meta property="og:url" content="https://photoanim.net/image-prompt-generator/">
+<link rel="stylesheet" href="/assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What makes a good AI image prompt in an image prompt generator?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "A reliable prompt covers five concrete elements in order: primary subject, physical setting, lighting direction, camera angle or lens, and color mood. This image prompt generator separates each field so you never forget framing or lighting cues."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do prompts differ between Midjourney, Flux, Nano Banana, and General?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Midjourney works best with compact comma-separated visual phrases and parameters like --ar and --no; Flux follows natural-language photographic sentences; Nano Banana responds to labeled scene, camera, and lighting blocks; and General stays model-agnostic. Switching tabs in the image prompt generator reformats the same inputs automatically."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Why isn't my AI-generated image accurate even with a detailed prompt?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Most mismatches come from vague subjects, conflicting style adjectives, or quality-tag clutter (\"8k, masterpiece\"). Tightening the subject and setting fields in the image prompt generator—and adding clear exclusions in the Avoid field—reduces random drift."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is this image prompt generator free, and does PhotoAnim generate images?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "This browser-side image prompt generator is 100% free and uses zero credits. PhotoAnim does not generate images, videos or audio—it outputs text prompts you copy into Midjourney, Flux, Nano Banana, or any text-to-image tool."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I combine this image prompt generator with a reference photo?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Upload your reference photo on our Image to Prompt Generator to extract its baseline prompt in memory, then refine it in the AI Prompt Optimizer or adapt its lighting and camera structure here."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="site">
+  <div class="header-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">P</span>PhotoAnim</a>
+    <nav class="main-nav" aria-label="Primary navigation">
+      <a href="/">Image to Prompt Generator</a>
+      <a href="/image-prompt-generator/" aria-current="page">Prompt Builder</a>
+      <a href="/ai-prompt-optimizer/">Prompt Optimizer</a>
+      <a href="/pricing/">Pricing</a>
+    </nav>
+  </div>
+</header>
+
+<div class="trustbar">
+  Runs locally in your browser · No credits required &nbsp;·&nbsp; <strong>PhotoAnim does not generate images, videos or audio.</strong>
+</div>
+
+<main>
+  <section class="hero-tool">
+    <div class="wrap">
+      <div class="hero-head">
+        <span class="eyebrow">Structured Prompt Builder</span>
+        <h1>Image Prompt Generator</h1>
+        <p class="lead">Assemble consistent, model-ready prompts from scratch. Fill in subject, setting, lighting, and camera details—then switch between <strong>General</strong>, <strong>Midjourney</strong>, <strong>Flux</strong>, and <strong>Nano Banana</strong> formats. Have a reference photo instead? Use our <a href="/">Image to Prompt Generator</a>.</p>
+      </div>
+
+      <div class="tool-grid" id="builder-app">
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">1. Describe your scene</h2>
+            <button type="button" class="btn btn-secondary btn-sm" id="builder-example-btn">Load example</button>
+          </div>
+
+          <label class="field">Main subject
+            <input type="text" id="b-subject" placeholder="e.g. artisan baker dusting sourdough loaves with flour">
+          </label>
+          <label class="field">Setting / environment
+            <input type="text" id="b-setting" placeholder="e.g. rustic brick bakery kitchen at dawn, wooden workbench">
+          </label>
+
+          <div class="grid-2" style="margin:0;gap:12px">
+            <label class="field">Style / medium
+              <select id="b-style">
+                <option value="editorial photography">Editorial photography</option>
+                <option value="documentary 35mm film photograph">35mm film photograph</option>
+                <option value="studio product photography">Studio product photography</option>
+                <option value="architectural photography">Architectural photography</option>
+                <option value="watercolor and ink illustration">Watercolor &amp; ink illustration</option>
+                <option value="clean isometric 3D render">Isometric 3D render</option>
+                <option value="digital concept art">Digital concept art</option>
+              </select>
+            </label>
+            <label class="field">Lighting
+              <select id="b-lighting">
+                <option value="soft natural morning window light">Morning window light</option>
+                <option value="warm golden hour rim lighting">Golden hour rim light</option>
+                <option value="overcast diffused daylight">Overcast diffused daylight</option>
+                <option value="dramatic chiaroscuro studio lighting">Chiaroscuro studio light</option>
+                <option value="neon twilight reflections">Neon twilight</option>
+                <option value="clean softbox studio lighting">Clean softbox studio</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="grid-2" style="margin:0;gap:12px">
+            <label class="field">Camera &amp; framing
+              <select id="b-camera">
+                <option value="50mm lens, shallow depth of field, eye-level medium shot">50mm medium shot</option>
+                <option value="35mm lens, environmental wide shot">35mm wide shot</option>
+                <option value="85mm portrait lens, f/1.8 creamy bokeh">85mm portrait bokeh</option>
+                <option value="macro 100mm lens, crisp surface texture">100mm macro close-up</option>
+                <option value="overhead flat-lay composition">Overhead flat-lay</option>
+                <option value="low-angle dramatic perspective">Low-angle perspective</option>
+              </select>
+            </label>
+            <label class="field">Aspect ratio
+              <select id="b-ar">
+                <option value="16:9">16:9 (Widescreen)</option>
+                <option value="4:5">4:5 (Portrait / Social)</option>
+                <option value="1:1">1:1 (Square)</option>
+                <option value="3:2">3:2 (Classic Photo)</option>
+                <option value="9:16">9:16 (Vertical)</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">Color palette &amp; mood
+            <input type="text" id="b-mood" placeholder="e.g. warm amber tones, muted cream, calm authentic atmosphere">
+          </label>
+          <label class="field" style="margin-bottom:0">Elements to avoid (optional)
+            <input type="text" id="b-avoid" placeholder="e.g. text, watermark, oversaturated colors">
+          </label>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">2. Formatted prompt</h2>
+            <span class="small">Updates live as you type</span>
+          </div>
+
+          <div class="tabs" role="tablist" aria-label="Builder output format">
+            <button type="button" class="tab active" role="tab" aria-selected="true" data-bformat="general">General</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-bformat="midjourney">Midjourney</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-bformat="flux">Flux</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-bformat="nano_banana">Nano Banana</button>
+          </div>
+
+          <div class="output-box" id="builder-output" aria-live="polite"></div>
+
+          <div class="output-actions">
+            <span class="small" id="builder-count">0 characters</span>
+            <div class="output-btns">
+              <button type="button" class="btn btn-sm" id="builder-copy-btn">Copy prompt</button>
+              <a class="btn btn-ghost btn-sm" id="builder-opt-link" href="/ai-prompt-optimizer/">Refine in Optimizer →</a>
+            </div>
+          </div>
+
+          <div class="notice-card" style="margin-bottom:0">
+            <strong>Starting from an existing photo?</strong> Upload it on our <a href="/">Image to Prompt Generator</a> to extract prompts automatically with Gemini vision analysis (1 guest try free, 5/day free in General format, or all 4 formats from $4.99 / 200 credits).
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SEO Guide Content (>= 600 words) -->
+  <section class="sec">
+    <div class="wrap-prose prose">
+      <h2>How to write an effective AI image prompt</h2>
+      <p>Most weak AI images fail for the same reason: the prompt names a subject but leaves the camera, lighting, and physical context unspecified. When a model has to guess those details, it falls back on generic stock lighting and glossy, over-processed textures. A structured image prompt generator fixes that by walking through six concrete visual decisions in a predictable order.</p>
+
+      <h3>1. Lead with a concrete subject and action</h3>
+      <p>Place the primary subject in the first ten words of your prompt. Instead of writing "a nice cozy cafe scene with a person," name what is actually in front of the lens: "a barista pouring steamed milk into a stoneware cappuccino cup." Specific nouns and verbs give every model—whether Midjourney, Flux, or Nano Banana—an immediate focal anchor.</p>
+
+      <h3>2. Ground the subject in a physical setting</h3>
+      <p>Follow the subject with materials and surroundings. Naming real surfaces ("weathered oak counter," "brushed aluminum," "rain-streaked subway window") anchors reflections, shadows, and color harmony far more reliably than abstract quality adjectives like "ultra detailed" or "masterpiece."</p>
+
+      <h3>3. Specify light direction and quality</h3>
+      <p>Lighting sets the mood more than any style keyword. Mention both the light source and its softness: "soft morning light entering from a side window," "overcast diffused daylight," or "single overhead tungsten lamp casting crisp shadows." Avoid stacking conflicting lighting phrases such as "neon cyberpunk" alongside "soft natural morning sun."</p>
+
+      <h3>4. Choose camera framing and focal length</h3>
+      <p>Photographic cues translate reliably into composition. A 35mm wide shot shows environment and context; a 50mm eye-level frame feels candid and natural; an 85mm lens with shallow depth of field isolates a portrait; an overhead flat-lay organizes objects symmetrically. Even for illustrations, framing terms like "close-up," "three-quarter view," and "wide establishing shot" prevent awkward crops.</p>
+
+      <h3>5. Match syntax to the target model</h3>
+      <ul>
+        <li><strong>Midjourney:</strong> Responds best to compact, comma-separated visual clauses ordered by priority, followed by explicit parameters like <code>--ar 4:5</code> and <code>--no text, watermark</code>.</li>
+        <li><strong>Flux:</strong> Follows complete, natural-language sentences well. Describing the scene like a photo caption with physical light and lens behavior produces cleaner realism than tag soup.</li>
+        <li><strong>Nano Banana:</strong> Works well with clear, structured instructions that separate the primary scene, camera framing, lighting, and color palette without contradictory buzzwords.</li>
+        <li><strong>General:</strong> Keeps plain descriptive prose free of model-specific flags so you can test the same concept across multiple tools without editing.</li>
+      </ul>
+
+      <h3>6. Avoid prompt bloat</h3>
+      <p>Long lists of repeated quality tags ("8k, 4k, UHD, hyperrealistic, photorealistic, award winning, trending") dilute the tokens that actually describe your scene. Using a structured image prompt generator keeps every clause focused on visible details. If you already have a messy draft prompt, paste it into our <a href="/ai-prompt-optimizer/">AI Prompt Optimizer</a> to strip redundant filler and reformat it for your target model.</p>
+
+      <h2>Frequently asked questions</h2>
+      <div class="faq">
+        <details>
+          <summary>What makes a good AI image prompt in an image prompt generator?</summary>
+          <p>A reliable prompt covers five concrete elements in order: primary subject, physical setting, lighting direction, camera angle or lens, and color mood. This image prompt generator separates each field so you never forget framing or lighting cues.</p>
+        </details>
+        <details>
+          <summary>How do prompts differ between Midjourney, Flux, Nano Banana, and General?</summary>
+          <p>Midjourney works best with compact comma-separated visual phrases and parameters like <code>--ar</code> and <code>--no</code>; Flux follows natural-language photographic sentences; Nano Banana responds to labeled scene, camera, and lighting blocks; and General stays model-agnostic. Switching tabs in the image prompt generator reformats the same inputs automatically.</p>
+        </details>
+        <details>
+          <summary>Why isn't my AI-generated image accurate even with a detailed prompt?</summary>
+          <p>Most mismatches come from vague subjects, conflicting style adjectives, or quality-tag clutter ("8k, masterpiece"). Tightening the subject and setting fields in the image prompt generator—and adding clear exclusions in the Avoid field—reduces random drift.</p>
+        </details>
+        <details>
+          <summary>Is this image prompt generator free, and does PhotoAnim generate images?</summary>
+          <p>This browser-side image prompt generator is 100% free and uses zero credits. PhotoAnim does not generate images, videos or audio—it outputs text prompts you copy into Midjourney, Flux, Nano Banana, or any text-to-image tool.</p>
+        </details>
+        <details>
+          <summary>Can I combine this image prompt generator with a reference photo?</summary>
+          <p>Yes. Upload your reference photo on our <a href="/">Image to Prompt Generator</a> to extract its baseline prompt in memory, then refine it in the <a href="/ai-prompt-optimizer/">AI Prompt Optimizer</a> or adapt its lighting and camera structure here.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">P</span>PhotoAnim</a>
+        <p class="small" style="margin-top:10px;max-width:36ch">Extract and build structured Midjourney, Flux, Nano Banana, and General prompts. Images are processed in memory only and never stored on disk.</p>
+        <p class="small"><strong>PhotoAnim does not generate images, videos or audio.</strong></p>
+      </div>
+      <div>
+        <strong style="color:var(--fg)">Tools</strong>
+        <ul class="footer-links">
+          <li><a href="/">Image to Prompt Generator</a></li>
+          <li><a href="/image-prompt-generator/">Image Prompt Generator</a></li>
+          <li><a href="/ai-prompt-optimizer/">AI Prompt Optimizer</a></li>
+          <li><a href="/pricing/">Pricing</a></li>
+        </ul>
+      </div>
+      <div>
+        <strong style="color:var(--fg)">Legal &amp; Support</strong>
+        <ul class="footer-links">
+          <li><a href="/privacy/">Privacy Policy</a></li>
+          <li><a href="/terms/">Terms of Service</a></li>
+          <li><a href="/refund/">Refund Policy</a></li>
+          <li><a href="/disclaimer/">Disclaimer</a></li>
+          <li><a href="mailto:admin@photoanim.net">admin@photoanim.net</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 PhotoAnim (photoanim.net)</span>
+      <span>Payments via Dodo Payments · Support: <a href="mailto:admin@photoanim.net">admin@photoanim.net</a></span>
+    </div>
+  </div>
+</footer>
+
+<script src="/assets/tools.js" defer></script>
+</body>
+</html>

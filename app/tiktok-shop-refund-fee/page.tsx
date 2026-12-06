@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { calcPreOwnedReferralFee, calcRefundAdminFee, refundCapSalePrice } from "../../lib/calc";
+import { calcRefundAdminFee, refundCapSalePrice } from "../../lib/calc";
+import { highValuePromo as promo, highValueThresholds } from "../../lib/feeChanges";
 import { formatMoney, tiktokShopRefund as refund, tiktokShopReturnProtection as protection, tiktokShopUsReferral as referral } from "../../lib/fees";
 import { returnShippingChecked, returnShippingFaqs, returnShippingRows, returnShippingSources as sources, type PolicySource } from "../../lib/returnShipping";
 
@@ -13,8 +14,10 @@ const money = (amount: number) => formatMoney(amount, refund.currency);
 const whole = (amount: number) => money(amount).replace(".00", "");
 const perOrder = (sale: number, returnRate: number) => `$${Number((adminFee(sale) * returnRate).toFixed(3))}`;
 
+const title = `TikTok Shop Refund Administration Fee (${share}, ${cap} Cap)`;
+
 export const metadata: Metadata = {
-  title: `TikTok Shop Refund Administration Fee Explained (${share}, ${cap} Cap) | FeeFact`,
+  title,
   description: `TikTok Shop keeps a refund administration fee of ${share} of the referral fee, capped at ${cap} per SKU, on refunded orders. How it works, worked examples, and who pays for return shipping.`,
 };
 
@@ -27,13 +30,13 @@ const th = "py-3 pr-4 font-medium";
 const td = "py-3 pr-4";
 
 export default function RefundFeePage() {
-  const [promo, jewelry, , reported] = refund.referralRates;
+  const [jewelry] = refund.referralRates;
   const [exemptA, exemptB] = refund.exemptions;
-  const { preOwned, reducedJewelry } = referral;
+  const { reducedJewelry } = referral;
+  const thresholdList = highValueThresholds.map(whole).join(", ").replace(/, ([^,]*)$/, " or $1");
   const faqs = [
     { question: "Is the admin fee charged on every refund?", answer: `No. It is charged on most refunded US orders, deducted automatically from the referral fee being returned, but TikTok Shop's policy lists two cases with no refund administration fee: ${exemptA}, and ${exemptB}. On every other refund the fee applies and there is nothing to opt out of.` },
     { question: `Does the ${cap} cap apply per order or per SKU?`, answer: `Per SKU. A refunded order with two different SKUs can incur up to ${cap} on each one — the cap does not pool across the order.` },
-    { question: `Do new sellers on the ${percent(promo.rate)} promo pay the admin fee too?`, answer: `Yes, but ${share} of a smaller referral fee. A refunded ${whole(35)} order costs ${money(adminFee(35, promo.rate))} in admin fees at ${percent(promo.rate)}, against ${money(adminFee(35))} at ${percent(standard)} — the promo quietly cuts your refund cost as well as your referral fee.` },
     { question: "Can I avoid the admin fee?", answer: "Only in the two exempt cases above; otherwise it is charged automatically on refunds. The lever is the return rate itself: accurate sizing charts, honest photos and clear descriptions. Every point of return rate you cut is admin fees you never pay, before you count the return shipping you also save." },
     ...returnShippingFaqs,
   ];
@@ -42,7 +45,7 @@ export default function RefundFeePage() {
 
   return <main className="mx-auto max-w-5xl px-6 py-12 sm:py-16">
     <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-indigo-700">TikTok Shop fees, made clear</p>
-    <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">TikTok Shop Refund Administration Fee</h1>
+    <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">{title}</h1>
     <p className="mt-5 max-w-2xl text-lg text-slate-600">The fee almost nobody models — and the reason high-return categories quietly bleed money.</p>
     <p className="mt-3 text-sm text-slate-500">Rates last verified: {refund.verified} · US rule</p>
     <p className="mt-8 max-w-3xl rounded-2xl border border-indigo-200 bg-indigo-50 p-6 leading-relaxed"><strong>The short answer:</strong> when a US order is refunded, you do not get the whole referral fee back — TikTok keeps a refund administration fee of {share} of the referral fee, capped at {cap} per SKU. Two cases are exempt: {exemptA}, and {exemptB}. Return shipping is a separate cost that this fee does not cover; see <a className="font-semibold text-indigo-700 underline" href="#return-shipping">who pays for return shipping</a>.</p>
@@ -67,7 +70,7 @@ export default function RefundFeePage() {
           return <td key={rate} className={td}>{money(result.fee)}{result.capped ? " (capped)" : result.atCap ? " (at cap)" : ""}</td>;
         })}</tr>)}</tbody>
       </table></div>
-      <p className="mt-4 text-sm leading-relaxed text-slate-600">Read it as: admin fee = {share} × referral fee. The {percent(jewelry.rate)} column applies only to the five jewelry sub-categories TikTok Shop lists at {percent(jewelry.rate)} ({reducedJewelry.join(", ")}) and to pre-owned categories; other jewelry, such as silver and pearl, is {percent(standard)}. On pre-owned sales above {whole(preOwned.threshold)}, the portion over {whole(preOwned.threshold)} is charged {percent(preOwned.rateAboveThreshold)} instead of {percent(preOwned.rate)}, so a {whole(12000)} pre-owned sale carries a {whole(calcPreOwnedReferralFee(12000))} referral fee (<a className="text-indigo-700 underline" href={referral.source} rel="noopener noreferrer" target="_blank">Category Referral Rates</a>). The {percent(reported.rate)} column is the widely reported effective rate; the fee scales with whatever rate your account actually pays, so check your settlement lines.</p>
+      <p className="mt-4 text-sm leading-relaxed text-slate-600">Read it as: admin fee = {share} × referral fee. The {percent(jewelry.rate)} column applies only to the five jewelry sub-categories TikTok Shop lists at {percent(jewelry.rate)} ({reducedJewelry.join(", ")}) and to pre-owned categories; other jewelry, such as silver and pearl, is {percent(standard)}. From {promo.from} to {promo.through}, in the high-value categories TikTok lists, the part of a sale above the category threshold ({thresholdList}) is charged {percent(promo.rate)} instead of the category rate (<a className="text-indigo-700 underline" href={referral.source} rel="noopener noreferrer" target="_blank">Category Referral Rates</a>). The fee scales with whatever referral rate your order is charged, so check your settlement lines.</p>
     </section>
 
     <section className={card} aria-labelledby="why-heading">
@@ -131,7 +134,7 @@ export default function RefundFeePage() {
     </section>
 
     <section className="mt-14 max-w-3xl" aria-labelledby="faq-heading"><h2 id="faq-heading" className="text-2xl font-bold">Frequently asked questions</h2>{faqs.map(faq => <div key={faq.question} className="mt-6"><h3 className="font-semibold">{faq.question}</h3><p className="mt-2 leading-relaxed text-slate-600">{faq.answer}</p></div>)}</section>
-    <p className="mt-12 text-sm text-slate-500">FeeFact is an independent tool, not affiliated with TikTok or ByteDance. <Link className="text-indigo-700 underline" href="/">All FeeFact tools</Link></p>
+    <p className="mt-12 text-sm text-slate-500">FeeFact is an independent tool, not affiliated with TikTok or ByteDance. <Link className="text-indigo-700 underline" href="/">All FeeFact tools</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-affiliate-commission">TikTok Shop affiliate commission</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-shipping-fees">TikTok Shop shipping fees</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-vs-amazon-fees">TikTok Shop vs Amazon fees</Link> · <Link className="text-indigo-700 underline" href="/tools/batch-sku-profit">Batch SKU profit calculator</Link></p>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
   </main>;
 }

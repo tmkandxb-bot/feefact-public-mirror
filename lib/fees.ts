@@ -1,3 +1,5 @@
+import { verifiedOn } from "./feeChanges";
+
 export type ProcessingFee = {
   slug: string;
   name: string;
@@ -22,8 +24,10 @@ export const fees: readonly ProcessingFee[] = [
 export const tiktokShopUsReferral = {
   source: "https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en",
   reducedJewelry: ["Diamond", "Gold", "Jade", "Platinum/Carat Gold", "Ruby/Sapphire/Emerald"],
-  // Pre-owned: 5% up to the threshold, 3% on the portion of a sale above it.
-  preOwned: { rate: 0.05, threshold: 10000, rateAboveThreshold: 0.03 },
+  // Listed Pre-Owned categories (Collectible Trading Cards, Watches, Pre-Loved Luggage & Bags, Refurbished Phones & Electronics,
+  // Footwear excl. Sneakers): 5% up to the threshold, 2.9% on the portion above it under the High-Value Product Referral Fee
+  // Promotion, October 30 to December 31, 2026 (page updated 12/01/2026, read December 6, 2026). After that date: 未核实.
+  preOwned: { rate: 0.05, threshold: 4500, rateAboveThreshold: 0.029 },
 } as const;
 
 export const tiktokShopRefund = {
@@ -31,7 +35,7 @@ export const tiktokShopRefund = {
   currency: "USD",
   adminShareOfReferral: 0.2,
   capPerSku: 5,
-  verified: "November 21, 2026",
+  verified: verifiedOn,
   source: "https://seller-us.tiktok.com/university/essay?knowledge_id=5982454398175018&lang=en",
   // Refunds on which the policy charges no administration fee (Refunds and Returns section).
   exemptions: [
@@ -39,10 +43,8 @@ export const tiktokShopRefund = {
     "refunds the buyer starts before the order ships that meet TikTok Shop's auto-canceling criteria",
   ],
   referralRates: [
-    { rate: 0.03, label: "new seller", capLabel: "new seller promo" },
     { rate: 0.05, label: "listed jewelry / pre-owned", capLabel: "five listed jewelry sub-categories / pre-owned" },
     { rate: 0.06, label: "standard", capLabel: "standard US rate" },
-    { rate: 0.08, label: "reported", capLabel: "widely reported effective rate" },
   ],
   standardReferralRate: 0.06,
   exampleSales: [20, 35, 80, 200, 500],

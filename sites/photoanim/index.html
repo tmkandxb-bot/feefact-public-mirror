@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image to Prompt Generator — Photo to AI Prompt | PhotoAnim</title>
+<meta name="description" content="Free image to prompt generator. Upload a photo to extract Midjourney, Flux, Nano Banana, and General AI prompts. Processed in memory only, never stored on disk.">
+<link rel="canonical" href="https://photoanim.net/">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Image to Prompt Generator — Photo to AI Prompt | PhotoAnim">
+<meta property="og:description" content="Convert any photo into ready-to-use prompts for Midjourney, Flux, Nano Banana, and General AI models. Images are processed in memory only and never stored on disk.">
+<meta property="og:url" content="https://photoanim.net/">
+<link rel="stylesheet" href="/assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "PhotoAnim Image to Prompt Generator",
+  "url": "https://photoanim.net/",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Web",
+  "description": "Upload a photo to extract structured text prompts formatted for Midjourney, Flux, Nano Banana, and General AI models. PhotoAnim does not generate images, videos or audio.",
+  "offers": [
+    { "@type": "Offer", "name": "Free Tier", "price": "0", "priceCurrency": "USD" },
+    { "@type": "Offer", "name": "200 Credits Pack", "price": "4.99", "priceCurrency": "USD" },
+    { "@type": "Offer", "name": "Pro Monthly", "price": "9.99", "priceCurrency": "USD" }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Is this image to prompt generator free? Is it unlimited?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "You can test the image to prompt generator with 1 free guest try and 5 free General conversions per day—no signup or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro (1,000 conversions/month) via Dodo Payments."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I generate images, videos, or audio with PhotoAnim?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. PhotoAnim does not generate images, videos or audio. It is a dedicated image to prompt generator and prompt optimization tool: you upload a reference photo, and PhotoAnim outputs text prompts for your own AI image tools."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does the image to prompt generator support batch conversion?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Single-image conversion is available on the free tier, and Batch mode lets you upload up to 10 images in one pass on the $4.99 Credit Pack or $9.99/month Pro plan."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can AI recreate the same image from an extracted prompt?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No generative model creates an identical pixel copy from text alone, because image generators sample probabilistically. A detailed prompt from an image to prompt generator captures the subject, lighting, camera angle, and palette so your model produces a closely matched visual style."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do prompts differ between Midjourney, Flux, Nano Banana, and General?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Midjourney favors concise comma-separated visual phrases with flags like --ar and --stylize; Flux responds best to natural-language photographic prose; Nano Banana prefers structured scene, camera, lighting, and palette cues; and General provides model-agnostic plain English."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can ChatGPT turn an image into a prompt, or why use a dedicated image to prompt generator?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "General chat models can describe photos, but they often add conversational filler and require manual reformatting for each generator. PhotoAnim's image to prompt generator returns clean, model-native syntax across all four formats in one step, processes files strictly in memory, and supports 10-image batches."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What happens to my uploaded images, and which formats are supported?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "PhotoAnim accepts JPG, PNG, and WebP files up to 2 MB per image. Every uploaded photo is processed strictly in memory and discarded immediately after your text prompt is returned—never saved to disk. Paid purchases issue a portable credit code you can restore on any device. See our Privacy Policy."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="site">
+  <div class="header-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">P</span>PhotoAnim</a>
+    <nav class="main-nav" aria-label="Primary navigation">
+      <a href="/" aria-current="page">Image to Prompt Generator</a>
+      <a href="/image-prompt-generator/">Prompt Builder</a>
+      <a href="/ai-prompt-optimizer/">Prompt Optimizer</a>
+      <a href="/pricing/">Pricing</a>
+    </nav>
+  </div>
+</header>
+
+<div class="trustbar">
+  <strong>In-memory only:</strong> uploaded images are never stored on disk &nbsp;·&nbsp; <strong>PhotoAnim does not generate images, videos or audio.</strong>
+</div>
+
+<main>
+  <section class="hero-tool" id="tool">
+    <div class="wrap">
+      <div class="hero-head">
+        <span class="eyebrow">Image to Prompt Generator</span>
+        <h1>Image to Prompt Generator</h1>
+        <p class="lead">Upload any photo to extract clean, model-ready text prompts for <strong>General</strong>, <strong>Midjourney</strong>, <strong>Flux</strong>, and <strong>Nano Banana</strong>. Try 1 conversion as a guest or 5/day free.</p>
+      </div>
+
+      <!-- Quota & Credit Code Bar -->
+      <div class="quota-bar" aria-label="Account quota and credit code">
+        <div class="quota-status">
+          <span class="pill pill-accent" id="plan-badge">Guest</span>
+          <span id="quota-text">1 free guest try · Free tier: 5/day (General format)</span>
+        </div>
+        <div class="quota-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="toggle-free-pass-btn" aria-expanded="false" aria-controls="free-pass-panel">Unlock 5/day free</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="toggle-restore-btn" aria-expanded="false" aria-controls="restore-panel">Restore credit code</button>
+          <a class="btn btn-sm" href="#upgrade-panel" id="open-upgrade-link">Unlock all formats · $4.99</a>
+        </div>
+      </div>
+
+      <!-- Free Daily Pass Panel (5 free conversions/day, email verification required) -->
+      <div class="restore-panel" id="free-pass-panel" hidden>
+        <div class="panel-head" style="margin-bottom:4px">
+          <strong style="font-size:14px">Unlock 5 Free Conversions / Day</strong>
+          <span class="small">Verify a mainstream email address (e.g. Gmail, Outlook, iCloud, Yahoo, Proton, QQ, 163; no disposable emails; one free pass per mailbox) with a 6-digit code to activate 5 free conversions/day (General format). See our <a href="/privacy/">Privacy Policy</a>.</span>
+        </div>
+        <div class="restore-row" id="free-pass-email-row">
+          <input type="email" id="free-pass-email" placeholder="you@gmail.com" autocomplete="email" aria-label="Email for 5 free conversions per day">
+          <button type="button" class="btn btn-sm" id="send-free-code-btn">Send verification code</button>
+        </div>
+        <div class="restore-row" id="free-pass-code-row" style="margin-top:8px" hidden>
+          <input type="text" id="free-pass-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="Enter 6-digit code" aria-label="6-digit email verification code">
+          <button type="button" class="btn btn-sm" id="claim-free-pass-btn">Verify &amp; Activate 5/day</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="resend-free-code-btn">Resend code</button>
+        </div>
+        <div id="free-pass-msg" class="small" role="status" style="margin-top:8px"></div>
+      </div>
+
+      <!-- Credit Code Restore Panel -->
+      <div class="restore-panel" id="restore-panel" hidden>
+        <div class="panel-head" style="margin-bottom:4px">
+          <strong style="font-size:14px">Restore your Credit Code</strong>
+          <span class="small">Purchased $4.99 / 200 credits or $9.99/mo Pro? Enter your code below.</span>
+        </div>
+        <div class="restore-row">
+          <input type="text" id="credit-code-input" placeholder="e.g. PA-XXXX-XXXX-XXXX" autocomplete="off" aria-label="Credit code">
+          <button type="button" class="btn btn-sm" id="restore-code-btn">Restore</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="clear-code-btn" hidden>Disconnect code</button>
+        </div>
+        <div id="restore-msg" class="small" role="status" style="margin-top:8px"></div>
+      </div>
+
+      <!-- Main Two-Column Tool -->
+      <div class="tool-grid">
+        <!-- Left: Upload -->
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">1. Upload image</h2>
+            <div class="mode-switch" role="group" aria-label="Upload mode">
+              <button type="button" class="mode-btn active" id="mode-single" data-mode="single">Single</button>
+              <button type="button" class="mode-btn" id="mode-batch" data-mode="batch">Batch (up to 10) 🔒</button>
+            </div>
+          </div>
+
+          <div class="dropzone" id="dropzone">
+            <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" aria-label="Upload image file">
+            <div class="dropzone-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <div class="dropzone-title" id="dropzone-title">Drop an image, click to browse, or paste (Ctrl+V)</div>
+            <p class="dropzone-sub" id="dropzone-sub">JPG, PNG, or WebP · Max 2 MB per image · Processed in memory only</p>
+          </div>
+
+          <div id="preview-container"></div>
+
+          <div class="tool-controls">
+            <button type="button" class="btn btn-lg" id="convert-btn" disabled>Generate Prompt</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="clear-files-btn" hidden>Clear</button>
+          </div>
+
+          <div id="tool-msg" class="msg" role="status" hidden></div>
+          <p class="small" style="margin:12px 0 0">Images are sent to our vision worker in memory only and discarded immediately after analysis. PhotoAnim does not generate images, videos or audio.</p>
+        </div>
+
+        <!-- Right: Output -->
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">2. Prompt output</h2>
+            <span class="small" id="output-meta">4 formats available</span>
+          </div>
+
+          <div class="tabs" role="tablist" aria-label="Prompt output format">
+            <button type="button" class="tab active" role="tab" aria-selected="true" data-format="general">General</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-format="midjourney">Midjourney <span class="lock-tag" data-lock-tag>Paid</span></button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-format="flux">Flux <span class="lock-tag" data-lock-tag>Paid</span></button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-format="nano_banana">Nano Banana <span class="lock-tag" data-lock-tag>Paid</span></button>
+          </div>
+
+          <div class="output-box" id="output-box" aria-live="polite">
+            <span class="output-placeholder">Your generated prompt will appear here. Upload a photo on the left and click Generate Prompt.</span>
+          </div>
+
+          <div class="output-actions">
+            <span class="small" id="char-count">0 characters</span>
+            <div class="output-btns">
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-btn" disabled>Copy prompt</button>
+              <a class="btn btn-ghost btn-sm" id="optimize-link" href="/ai-prompt-optimizer/">Optimize prompt →</a>
+            </div>
+          </div>
+
+          <!-- Paywall Box (shown when hitting quota, batch, locked format, or upgrade CTA) -->
+          <div class="paywall-box" id="upgrade-panel">
+            <h3 id="paywall-heading">Unlock all 4 formats, batch 10 images &amp; prompt history</h3>
+            <p id="paywall-copy">Guest gets 1 free try; Free tier includes 5 General conversions/day. Upgrade via Dodo Payments for Midjourney, Flux, Nano Banana, batch upload (up to 10 photos), and saved history.</p>
+            <div class="paywall-plans">
+              <div class="paywall-plan featured">
+                <div class="pill pill-accent" style="margin-bottom:6px">One-Time Pack</div>
+                <div class="paywall-price">$4.99 <span>/ 200 credits</span></div>
+                <p class="small" style="margin:6px 0 10px">Credits never expire. All 4 formats + batch 10 + history.</p>
+                <button type="button" class="btn btn-sm btn-full" data-checkout-plan="credits_200">Buy 200 Credits — $4.99</button>
+              </div>
+              <div class="paywall-plan">
+                <div class="pill" style="margin-bottom:6px">Subscription</div>
+                <div class="paywall-price">$9.99 <span>/ month</span></div>
+                <p class="small" style="margin:6px 0 10px">1,000 conversions/month, all 4 formats, batch 10, prompt history, cancel anytime.</p>
+                <button type="button" class="btn btn-secondary btn-sm btn-full" data-checkout-plan="pro_monthly">Start Pro — $9.99/mo</button>
+              </div>
+            </div>
+
+            <!-- Inline Checkout Email Drawer -->
+            <div id="checkout-drawer" hidden style="border-top:1px solid var(--line);padding-top:12px;margin-top:8px">
+              <p style="font-size:13.5px;margin:0 0 6px"><strong id="checkout-plan-label">Selected: 200 Credits Pack ($4.99 one-time)</strong></p>
+              <p class="small" style="margin:0 0 8px">Dodo Payments checkout is currently running in <strong>Test Mode</strong> (no real charge will be made) while live merchant review is pending.</p>
+              <div class="restore-row" style="margin-top:0">
+                <input type="email" id="checkout-email" placeholder="you@example.com (for receipt &amp; credit code)" autocomplete="email" aria-label="Email for checkout">
+                <button type="button" class="btn btn-sm" id="checkout-submit-btn">Continue to Dodo Payments</button>
+              </div>
+              <div id="checkout-msg" class="small" role="status" style="margin-top:8px"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Prompt History (Paid Feature) -->
+      <div class="panel history-section" id="history-section">
+        <div class="panel-head">
+          <h2 class="panel-title">Prompt History <span class="pill" id="history-badge">Paid feature</span></h2>
+          <button type="button" class="btn btn-secondary btn-sm" id="clear-history-btn" hidden>Clear history</button>
+        </div>
+        <div id="history-locked" class="small">
+          Prompt history automatically saves your recent conversions in your browser when you activate a <strong>$4.99 / 200 credits</strong> pack or <strong>$9.99/month Pro</strong> subscription. <a href="#upgrade-panel">Unlock history</a> or <a href="#restore-panel" id="history-restore-link">restore an existing credit code</a>.
+        </div>
+        <div class="history-list" id="history-list" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Problem -->
+  <section class="sec">
+    <div class="wrap">
+      <h2>Why use an image to prompt generator instead of writing prompts by hand</h2>
+      <p class="lead">You have the exact lighting, composition, and mood in front of you—yet translating a photograph without an image to prompt generator takes trial and error. Missing a lens cue or stacking generic quality tags wastes generations and breaks visual consistency across a set.</p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Inconsistent vocabulary</h3>
+          <p>Manually guessing lighting and framing terms produces uneven results. An AI image to prompt generator keeps visual language precise from photo to photo.</p>
+        </div>
+        <div class="card">
+          <h3>Model syntax mismatch</h3>
+          <p>A Midjourney parameter list reads stiffly in Flux, while Nano Banana needs scene-first structure. Our image to prompt tool formats each output automatically.</p>
+        </div>
+        <div class="card">
+          <h3>Slow batch workflows</h3>
+          <p>Catalog, moodboard, and ad teams often need an image to prompt generator that handles 5–10 reference photos in one pass instead of one by one.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- How It Works -->
+  <section class="sec sec-soft">
+    <div class="wrap">
+      <h2>How this image to prompt generator works</h2>
+      <p class="lead">Reverse-engineering a photograph by hand takes guesswork. PhotoAnim's image to prompt generator inspects your reference image with vision analysis and translates visual details into clean text prompts you can paste directly into your preferred generator.</p>
+      <div class="grid-3">
+        <div class="card">
+          <div class="step-num">1</div>
+          <h3>Upload or paste a reference photo</h3>
+          <p>Drop a JPG, PNG, or WebP file into the image to prompt tool—or press Ctrl+V to paste a screenshot. On paid plans, switch to Batch mode to queue up to 10 images in one pass.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">2</div>
+          <h3>Vision model reads the scene</h3>
+          <p>Our Cloudflare Worker forwards the image in memory to Gemini vision analysis to identify subject, composition, lighting direction, lens depth, color palette, and texture. The file is never saved to disk.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">3</div>
+          <h3>Copy in 4 model-ready formats</h3>
+          <p>Copy the General prompt right away, or switch tabs for Midjourney, Flux, and Nano Banana formatting. Need fine-tuning? Send any image to prompt result straight to our <a href="/ai-prompt-optimizer/">AI Prompt Optimizer</a>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Use Cases -->
+  <section class="sec">
+    <div class="wrap">
+      <h2>Who uses an image to prompt generator</h2>
+      <div class="grid-4">
+        <div class="card">
+          <h3>AI artists &amp; illustrators</h3>
+          <p>Use the image to prompt generator to decode lighting, palette, and camera framing from sketches or reference photos into Midjourney and Flux prompts.</p>
+        </div>
+        <div class="card">
+          <h3>Ecommerce &amp; product teams</h3>
+          <p>Keep studio angles, backdrop textures, and softbox lighting consistent across batch image to prompt product-concept workflows.</p>
+        </div>
+        <div class="card">
+          <h3>Designers &amp; art directors</h3>
+          <p>Turn client moodboards into reusable text briefs in seconds using our batch image to prompt generator (up to 10 images per pass).</p>
+        </div>
+        <div class="card">
+          <h3>Content creators</h3>
+          <p>Extract clean thumbnail and editorial image to prompt drafts for Nano Banana or General workflows without starting from a blank box.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Why Choose PhotoAnim -->
+  <section class="sec sec-soft">
+    <div class="wrap">
+      <h2>Why choose PhotoAnim's image to prompt generator</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Strict in-memory image processing</h3>
+          <p>Every photo uploaded to our image to prompt generator is analyzed in memory and discarded immediately after your prompt is returned. Nothing is written to disk or added to a public gallery.</p>
+        </div>
+        <div class="card">
+          <h3>Four model-native formats in one credit</h3>
+          <p>One paid image to prompt conversion unlocks General, Midjourney, Flux, and Nano Banana outputs simultaneously—so you never pay four times for the same photo.</p>
+        </div>
+        <div class="card">
+          <h3>No password accounts required</h3>
+          <p>Try 1 conversion as a guest or 5/day free. Paid purchases issue a portable credit code via Dodo Payments that restores your image to prompt balance on any device.</p>
+        </div>
+        <div class="card">
+          <h3>Built for focused prompt workflows</h3>
+          <p>Pair our image to prompt generator with the free browser-side <a href="/image-prompt-generator/">Image Prompt Generator</a> and <a href="/ai-prompt-optimizer/">AI Prompt Optimizer</a>. PhotoAnim does not generate images, videos or audio.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Four Output Formats (Examples) -->
+  <section class="sec">
+    <div class="wrap">
+      <h2>Four prompt formats built for real AI workflows</h2>
+      <p>Different image generators respond to different prompt structures. A comma-separated tag list that works in Midjourney often reads stiffly in Flux, while Nano Banana prefers clear spatial and lighting instructions. PhotoAnim formats each output to fit its target model.</p>
+      <div class="grid-2">
+        <div class="card">
+          <h3>General (Free &amp; Guest)</h3>
+          <p>A balanced, plain-English description covering subject, setting, lighting, color tone, and framing. Works across virtually any text-to-image tool or multimodal assistant.</p>
+          <div class="code-sample">A sunlit ceramic coffee cup resting on a weathered oak cafe table beside an open linen notebook, warm morning window light casting soft diagonal shadows, shallow depth of field, natural film grain, warm earthy tones.</div>
+        </div>
+        <div class="card">
+          <h3>Midjourney (Credit Pack &amp; Pro)</h3>
+          <p>Concise visual phrases ordered by visual weight, paired with Midjourney-compatible parameters such as aspect ratio (<code>--ar</code>) and stylization (<code>--stylize</code>).</p>
+          <div class="code-sample">sunlit ceramic coffee cup on weathered oak cafe table, open linen notebook, warm morning window light, soft diagonal shadows, 50mm lens, shallow depth of field, subtle 35mm film grain --ar 4:5 --stylize 150</div>
+        </div>
+        <div class="card">
+          <h3>Flux (Credit Pack &amp; Pro)</h3>
+          <p>Natural-language photographic prose that emphasizes physical materials, lens perspective, and realistic lighting cues—the phrasing style Flux models follow most accurately.</p>
+          <div class="code-sample">An editorial photograph taken from a 45-degree tabletop angle of a handmade matte ceramic coffee cup next to an open linen-bound notebook on worn oak wood. Soft morning sunlight enters from a side window, creating gentle shadows and warm highlights across the porcelain glaze. Shot on a 50mm f/2 lens with natural color rendering.</div>
+        </div>
+        <div class="card">
+          <h3>Nano Banana (Credit Pack &amp; Pro)</h3>
+          <p>Scene-first, instruction-ready prompt structured for Google's Nano Banana / Gemini image workflow, clearly separating primary subject, environment, lighting, and photographic style.</p>
+          <div class="code-sample">Create a natural daylight photograph of a matte stoneware coffee cup on a rustic oak table next to an open cream notebook. Camera: 50mm eye-level tabletop angle with soft background blur. Lighting: warm morning side-light through a window with gentle diagonal shadows. Palette: warm wood, cream paper, muted espresso browns.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Free vs Paid Comparison -->
+  <section class="sec">
+    <div class="wrap">
+      <h2>Free daily access or simple pay-as-you-go credits</h2>
+      <p>Start with 1 guest try without creating an account, or use up to 5 free General conversions per day. When you need Midjourney, Flux, and Nano Banana formats, batch processing for up to 10 images, or saved prompt history, pick either our one-time credit pack or monthly Pro plan.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Feature</th>
+              <th>Guest</th>
+              <th>Free Daily</th>
+              <th>200 Credits ($4.99 one-time)</th>
+              <th>Pro ($9.99/month)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Allowance</td>
+              <td>1 free try</td>
+              <td>5 conversions / day</td>
+              <td>200 credits (never expire)</td>
+              <td>1,000 conversions / month</td>
+            </tr>
+            <tr>
+              <td>Prompt formats</td>
+              <td>General</td>
+              <td>General</td>
+              <td>All 4 (General, MJ, Flux, Nano Banana)</td>
+              <td>All 4 (General, MJ, Flux, Nano Banana)</td>
+            </tr>
+            <tr>
+              <td>Batch upload</td>
+              <td>Single image</td>
+              <td>Single image</td>
+              <td>Up to 10 images per batch</td>
+              <td>Up to 10 images per batch</td>
+            </tr>
+            <tr>
+              <td>Prompt history</td>
+              <td>Not included</td>
+              <td>Not included</td>
+              <td>Included (saved locally)</td>
+              <td>Included (saved locally)</td>
+            </tr>
+            <tr>
+              <td>Credit code recovery</td>
+              <td>—</td>
+              <td>—</td>
+              <td>Yes, works across devices</td>
+              <td>Yes, works across devices</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p><a class="btn" href="/pricing/">See full pricing &amp; billing details</a> <a class="btn btn-secondary" href="/image-prompt-generator/" style="margin-left:8px">Try the text-to-prompt builder</a></p>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="sec sec-soft">
+    <div class="wrap">
+      <h2>Frequently asked questions</h2>
+      <div class="faq">
+        <details>
+          <summary>Is this image to prompt generator free? Is it unlimited?</summary>
+          <p>You can test the image to prompt generator with 1 free guest try and 5 free General conversions per day—no signup or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.</p>
+        </details>
+        <details>
+          <summary>Can I generate images, videos, or audio with PhotoAnim?</summary>
+          <p>No. PhotoAnim does not generate images, videos or audio. It is a dedicated image to prompt generator and prompt optimization tool: you upload a reference photo, and PhotoAnim outputs text prompts for your own AI image tools.</p>
+        </details>
+        <details>
+          <summary>Does the image to prompt generator support batch conversion?</summary>
+          <p>Yes. Single-image conversion is available on the free tier, and Batch mode lets you upload up to 10 images in one pass on the $4.99 Credit Pack or $9.99/month Pro plan.</p>
+        </details>
+        <details>
+          <summary>Can AI recreate the same image from an extracted prompt?</summary>
+          <p>No generative model creates an identical pixel copy from text alone, because image generators sample probabilistically. A detailed prompt from an image to prompt generator captures the subject, lighting, camera angle, and palette so your model produces a closely matched visual style.</p>
+        </details>
+        <details>
+          <summary>How do prompts differ between Midjourney, Flux, Nano Banana, and General?</summary>
+          <p>Midjourney favors concise comma-separated visual phrases with flags like <code>--ar</code> and <code>--stylize</code>; Flux responds best to natural-language photographic prose; Nano Banana prefers structured scene, camera, lighting, and palette cues; and General provides model-agnostic plain English.</p>
+        </details>
+        <details>
+          <summary>Can ChatGPT turn an image into a prompt, or why use a dedicated image to prompt generator?</summary>
+          <p>General chat models can describe photos, but they often add conversational filler and require manual reformatting for each generator. PhotoAnim's image to prompt generator returns clean, model-native syntax across all four formats in one step, processes files strictly in memory, and supports 10-image batches.</p>
+        </details>
+        <details>
+          <summary>What happens to my uploaded images, and which formats are supported?</summary>
+          <p>PhotoAnim accepts JPG, PNG, and WebP files up to 2 MB per image. Every uploaded photo is processed strictly in memory and discarded immediately after your text prompt is returned—never saved to disk. Paid purchases issue a portable credit code you can restore on any device. See our <a href="/privacy/">Privacy Policy</a>.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- Explore More -->
+  <section class="sec">
+    <div class="wrap">
+      <h2>Explore more PhotoAnim tools</h2>
+      <div class="grid-3">
+        <div class="card">
+          <h3><a href="/image-prompt-generator/">Image Prompt Generator</a></h3>
+          <p>Build a structured prompt from scratch with subject, setting, lighting, camera, and aspect-ratio controls—free in your browser.</p>
+        </div>
+        <div class="card">
+          <h3><a href="/ai-prompt-optimizer/">AI Prompt Optimizer</a></h3>
+          <p>Strip conversational filler and legacy buzzwords from rough drafts and reformat cleanly for Midjourney, Flux, Nano Banana, or General models.</p>
+        </div>
+        <div class="card">
+          <h3><a href="/pricing/">PhotoAnim Pricing &amp; Policies</a></h3>
+          <p>Compare free daily access, $4.99 / 200 credits one-time, and $9.99/month Pro, or review our <a href="/privacy/">Privacy Policy</a> and <a href="/refund/">Refund Policy</a>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Closing CTA -->
+  <section class="sec sec-soft">
+    <div class="wrap" style="text-align:center">
+      <h2>Ready to turn a photo into a clean AI prompt?</h2>
+      <p class="lead" style="margin:0 auto 18px">Upload a reference image and extract structured prompts in seconds.</p>
+      <a class="btn btn-lg" href="#tool">Generate Prompt</a>
+      <p class="small" style="margin:12px 0 0">No credit card required · 1 guest try &amp; 5 free/day · Images processed in memory only</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">P</span>PhotoAnim</a>
+        <p class="small" style="margin-top:10px;max-width:36ch">Extract structured Midjourney, Flux, Nano Banana, and General prompts from any photo. Images are processed in memory only and never stored on disk.</p>
+        <p class="small"><strong>PhotoAnim does not generate images, videos or audio.</strong></p>
+      </div>
+      <div>
+        <strong style="color:var(--fg)">Tools</strong>
+        <ul class="footer-links">
+          <li><a href="/">Image to Prompt Generator</a></li>
+          <li><a href="/image-prompt-generator/">Image Prompt Generator</a></li>
+          <li><a href="/ai-prompt-optimizer/">AI Prompt Optimizer</a></li>
+          <li><a href="/pricing/">Pricing</a></li>
+        </ul>
+      </div>
+      <div>
+        <strong style="color:var(--fg)">Legal &amp; Support</strong>
+        <ul class="footer-links">
+          <li><a href="/privacy/">Privacy Policy</a></li>
+          <li><a href="/terms/">Terms of Service</a></li>
+          <li><a href="/refund/">Refund Policy</a></li>
+          <li><a href="/disclaimer/">Disclaimer</a></li>
+          <li><a href="mailto:admin@photoanim.net">admin@photoanim.net</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 PhotoAnim (photoanim.net)</span>
+      <span>Payments via Dodo Payments · Support: <a href="mailto:admin@photoanim.net">admin@photoanim.net</a></span>
+    </div>
+  </div>
+</footer>
+
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /payment-success/
+
+Sitemap: https://photoanim.net/sitemap.xml

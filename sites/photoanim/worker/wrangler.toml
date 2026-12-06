@@ -1,0 +1,35 @@
+# PhotoAnim API Worker. Serves /api/* on photoanim.net; static pages stay on Cloudflare Pages.
+# DNS note: never touch MX/SPF records on photoanim.net (Tencent Exmail is active).
+name = "photoanim-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["enable_request_signal"]  # request.signal aborts on client disconnect (default only from 2026-11-17)
+
+routes = [
+  { pattern = "photoanim.net/api/*", zone_name = "photoanim.net" },
+]
+
+# Hourly: delete free-pass verification records older than 24 h.
+[triggers]
+crons = ["0 * * * *"]
+
+[vars]
+DODO_ENVIRONMENT = "test"             # Locked to Test Mode in this build.
+SITE_ORIGIN = "https://photoanim.net"
+GEMINI_MODEL = "gemini-3.5-flash-lite" # Vision model
+# Dodo Payments Test Mode product IDs (pdt_xxx). Created in Dodo dashboard; not secret.
+DODO_PRODUCT_ID_CREDITS_200 = "pdt_0Nt20e6HPDcJFTse36MlP8ED" # $4.99 USD one-time (200 credits)
+DODO_PRODUCT_ID_PRO_MONTHLY = "pdt_0Nt21ZKvuNWYRJGbV4yne"    # $9.99 USD / month subscription
+# Sender of free-pass verification emails; must be on a domain verified in Resend. Not secret.
+FREE_PASS_EMAIL_FROM = ""             # e.g. "PhotoAnim <verify@photoanim.net>"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "photoanim"
+database_id = "3ae95119-561a-427a-9c09-75a1aa84d9d4"                      # created 2026-11-29 via `wrangler d1 create photoanim` (WNAM)
+
+# Secrets (set with `wrangler secret put`, NEVER committed to git):
+#   GEMINI_API_KEY               Dedicated Google AI Studio key for photoanim.net
+#   DODO_PAYMENTS_API_KEY        Dodo Payments Test Mode API key
+#   DODO_PAYMENTS_WEBHOOK_KEY    Dodo Payments Test Mode webhook signing secret (whsec_...)
+#   RESEND_API_KEY               Resend API key (sending access only) for free-pass verification emails

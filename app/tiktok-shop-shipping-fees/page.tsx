@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
 import { fbtFeePerUnit, fbtRateCard, findFbtTier } from "../../lib/fbt";
+import { verifiedOn } from "../../lib/feeChanges";
 import { formatMoney } from "../../lib/fees";
 import { compareSellerShippedWithFbt, keptAfterShipping, priceToKeep, referralRates, shippingExample } from "../../lib/shipping";
 
+const title = "TikTok Shop Shipping Fees: Who Pays? (2026)";
+
 export const metadata: Metadata = {
-  title: "TikTok Shop Shipping Fees — Who Pays for Shipping? | FeeFact",
+  title,
   description: "Who pays for shipping on TikTok Shop — buyer, seller or FBT — and what each setup does to your profit. Includes the Fulfilled by TikTok (FBT) rate card effective November 1, 2026.",
   alternates: { canonical: "https://feefact.com/tiktok-shop-shipping-fees/" },
 };
 
-const referralVerifiedOn = "November 21, 2026";
 const referralSource = "https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en";
 const percent = (rate: number, digits = 0) => `${(rate * 100).toFixed(digits).replace(/\.0$/, "")}%`;
 const longDate = (isoDate: string) => new Date(`${isoDate}T00:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
@@ -60,9 +62,9 @@ export default function ShippingFeesPage() {
 
   return <main className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
     <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-indigo-700">TikTok Shop US</p>
-    <h1 className="text-4xl font-bold tracking-tight">TikTok Shop Shipping Fees: Who Pays, and What It Does to Your Profit</h1>
+    <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
     <p className="mt-5 text-lg text-slate-600">Shipping is the fee that is not called a fee. Whether the buyer pays it at checkout or you bury it in the price, it comes out of the same order — here is the math.</p>
-    <p className="mt-3 text-sm text-slate-500">Referral fee last verified: {referralVerifiedOn} · FBT rate card effective {effective}</p>
+    <p className="mt-3 text-sm text-slate-500">Referral fee last verified: {verifiedOn} · FBT rate card effective {effective}</p>
     <p className="mt-6 font-semibold leading-relaxed">The short answer: somebody always pays for shipping — if the buyer doesn&apos;t pay it at checkout, it comes out of your price. In the worked example on this page (a {formatMoney(price)} item with a {formatMoney(carrierCost)} actual shipping cost), charging the buyer leaves you {formatMoney(buyerPaid.kept)}; absorbing it yourself leaves {formatMoney(freeShipping.kept)}.</p>
 
     <section className={card} aria-labelledby="ways-heading">
@@ -86,14 +88,13 @@ export default function ShippingFeesPage() {
 
     <section className={card} aria-labelledby="price-points-heading">
       <h2 id="price-points-heading" className="text-2xl font-bold">The same {formatMoney(carrierCost)} shipping cost at four price points</h2>
-      <p className={body}>Shipping is a fixed cost per order, so it bites hardest where the price is lowest. Same example shipping cost of {formatMoney(carrierCost)} per order; referral fee at the verified US baseline of <strong>{percent(rate)}</strong>, with the widely reported {percent(referralRates.reported)} alongside it. &quot;Kept&quot; is price minus referral fee minus shipping, before product cost, affiliate commission and ads.</p>
+      <p className={body}>Shipping is a fixed cost per order, so it bites hardest where the price is lowest. Same example shipping cost of {formatMoney(carrierCost)} per order; referral fee at the verified US baseline of <strong>{percent(rate)}</strong>. &quot;Kept&quot; is price minus referral fee minus shipping, before product cost, affiliate commission and ads.</p>
       <div className="mt-6 overflow-x-auto"><table className="w-full text-left text-sm">
         <caption className="sr-only">Shipping cost as a share of price at four example prices</caption>
-        <thead><tr className="border-b text-slate-500"><th scope="col" className="py-2">Item price</th>{[`Referral fee ${percent(rate)}`, `Referral fee ${percent(referralRates.reported)}`, `Kept at ${percent(rate)}`, `Kept at ${percent(referralRates.reported)}`, "Shipping as % of price"].map(column => <th key={column} scope="col" className={num}>{column}</th>)}</tr></thead>
+        <thead><tr className="border-b text-slate-500"><th scope="col" className="py-2">Item price</th>{[`Referral fee ${percent(rate)}`, `Kept at ${percent(rate)}`, "Shipping as % of price"].map(column => <th key={column} scope="col" className={num}>{column}</th>)}</tr></thead>
         <tbody>{pricePoints.map(point => {
           const verified = keptAfterShipping({ price: point, shippingCost: carrierCost });
-          const reported = keptAfterShipping({ price: point, shippingCost: carrierCost, referralRate: referralRates.reported });
-          return <tr key={point} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{formatMoney(point)}</th><td className={num}>{formatMoney(verified.referralFee)}</td><td className={num}>{formatMoney(reported.referralFee)}</td><td className={num}>{formatMoney(verified.kept)}</td><td className={num}>{formatMoney(reported.kept)}</td><td className={num}>{percent(carrierCost / point, 1)}</td></tr>;
+          return <tr key={point} className="border-b last:border-0"><th scope="row" className="py-2 font-normal">{formatMoney(point)}</th><td className={num}>{formatMoney(verified.referralFee)}</td><td className={num}>{formatMoney(verified.kept)}</td><td className={num}>{percent(carrierCost / point, 1)}</td></tr>;
         })}</tbody>
       </table></div>
       <p className={body}>At {formatMoney(lowest)}, shipping alone is {percent(carrierCost / lowest)} of the price — before the referral fee, before the product itself. This is why low-ticket sellers feel shipping first, and why the per-sale breakdown matters most under $20.</p>
@@ -101,7 +102,7 @@ export default function ShippingFeesPage() {
 
     <section className={card} aria-labelledby="break-even-heading">
       <h2 id="break-even-heading" className="text-2xl font-bold">Free shipping break-even: how many more orders do you need?</h2>
-      <p className={body}>Free shipping only pays if the extra orders it brings cover what it costs. Take the same {formatMoney(price)} item and run the full stack: product cost <strong>{formatMoney(productCost)}</strong> (example — your number), affiliate commission {percent(affiliateRate)} = <strong>{formatMoney(affiliate)}</strong> (example — your rate), referral fee {percent(rate)} = <strong>{formatMoney(buyerPaid.referralFee)}</strong> with buyer-paid shipping or <strong>{formatMoney(freeShipping.referralFee)}</strong> with free shipping, shipping <strong>{formatMoney(carrierCost)}</strong> (example).</p>
+      <p className={body}>Free shipping only pays if the extra orders it brings cover what it costs. Take the same {formatMoney(price)} item and run the full stack: product cost <strong>{formatMoney(productCost)}</strong> (example — your number), <a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-affiliate-commission">affiliate commission</a> {percent(affiliateRate)} = <strong>{formatMoney(affiliate)}</strong> (example — your rate), referral fee {percent(rate)} = <strong>{formatMoney(buyerPaid.referralFee)}</strong> with buyer-paid shipping or <strong>{formatMoney(freeShipping.referralFee)}</strong> with free shipping, shipping <strong>{formatMoney(carrierCost)}</strong> (example).</p>
       <MoneyTable caption="Full cost stack with buyer-paid shipping and with free shipping" columns={[`A: Buyer pays ${formatMoney(buyerShippingCharge)} shipping`, "B: Free shipping"]} rows={[
         { label: "Collected from buyer", values: [formatMoney(buyerPaid.collected), formatMoney(freeShipping.collected)] },
         { label: `− Referral fee (${percent(rate)})`, values: [formatMoney(buyerPaid.referralFee), formatMoney(freeShipping.referralFee)] },
@@ -147,7 +148,7 @@ export default function ShippingFeesPage() {
     <section className={card} aria-labelledby="margin-heading">
       <h2 id="margin-heading" className="text-2xl font-bold">Where shipping quietly eats the margin</h2>
       <p className={body}><strong>Pricing on referral fee alone.</strong> A {percent(rate)} fee sounds small; a {formatMoney(carrierCost)} shipping cost on a {formatMoney(price)} item is {percent(carrierCost / price)}. Sellers who price to cover &quot;the TikTok fee&quot; and treat shipping as an afterthought systematically underprice.</p>
-      <p className={body}><strong>Returns.</strong> When an order is refunded, the outbound postage you already paid the carrier is generally gone. That is on top of TikTok&apos;s refund administration fee (20% of the referral fee, capped at $5 per SKU in the US).</p>
+      <p className={body}><strong>Returns.</strong> When an order is refunded, the outbound postage you already paid the carrier is generally gone. That is on top of TikTok&apos;s <a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-refund-fee">refund administration fee</a> (20% of the referral fee, capped at $5 per SKU in the US).</p>
       <p className={body}><strong>Weight and distance.</strong> Your real per-order cost depends on your product&apos;s weight, dimensions and where your buyers live. Use your own average from your carrier invoices — a network-wide &quot;typical shipping cost&quot; would be a made-up number, and we do not publish those.</p>
     </section>
 
