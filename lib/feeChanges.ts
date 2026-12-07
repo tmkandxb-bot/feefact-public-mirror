@@ -12,7 +12,7 @@ export const sources = {
   usLogistics: { title: "TikTok Shop US: Logistics & Fulfillment", url: "https://seller-us.tiktok.com/university/essay?knowledge_id=7740101263378189&lang=en", pageDate: "September 9, 2026" },
   ukCommission: { title: "TikTok Shop UK: Commission Rate by Product Categories", url: "https://seller-uk.tiktok.com/university/essay?knowledge_id=3315312175236897", pageDate: "September 18, 2025" },
   euCommission: { title: "TikTok Shop EU: Commission Rate Policy", url: "https://seller-it.tiktok.com/university/essay?knowledge_id=1743723416618774", pageDate: "September 29, 2026" },
-  sgCommission: { title: "TikTok Shop Singapore: Platform Commission Fee", url: "https://seller-sg.tiktok.com/university/essay?knowledge_id=2161524467910401&lang=en", pageDate: "November 24, 2026" },
+  sgCommission: { title: "TikTok Shop Singapore: Platform Commission Fee", url: "https://seller-sg.tiktok.com/university/essay?knowledge_id=2161524467910401&lang=en", pageDate: "December 7, 2026" },
 } as const;
 
 export type SourceKey = keyof typeof sources;
