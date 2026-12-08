@@ -4272,6 +4272,34 @@ test('free pass routes: /api/verify-code issues the pass; /api/free-pass only se
   assert.equal((await worker.fetch(freePassRequest('/api/free-pass/send-code', { email }, ip), env)).status, 404);
 });
 
+test('free pass: malformed addresses get 400 INVALID_EMAIL on every route before any email is sent', async () => {
+  const env = makeEnv();
+  const ip = '203.0.113.130';
+  const mailbox = fakeMailbox();
+  const bad = [
+    '.example@outlook.com', 'example.@outlook.com', 'exa..mple@outlook.com', 'exa mple@gmail.com',
+    'a@b@gmail.com', 'exa(mple)@gmail.com', '"quoted"@gmail.com', 'example@-gmail.com', 'example@gmail..com',
+    '@gmail.com', 'example@gmail', 'a'.repeat(65) + '@gmail.com',
+  ];
+  for (const email of bad) {
+    for (const [path, body] of [['/api/send-code', { email }], ['/api/verify-code', { email, code: '123456' }], ['/api/free-pass', { email }]]) {
+      const res = await worker.fetch(freePassRequest(path, body, ip), env);
+      assert.equal(res.status, 400, path + ' ' + email);
+      assert.equal((await res.json()).code, 'INVALID_EMAIL', path + ' ' + email);
+    }
+    const direct = await sendCode(env, email, { ip, mailbox });
+    assert.equal(direct.status, 400, email);
+  }
+  assert.equal(mailbox.sent.length, 0);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 0);
+
+  // Ordinary addresses, including dots, plus tags and mixed case, still pass.
+  for (const email of ['first.last@outlook.com', 'First.Last+tag@Gmail.com', 'a_b-c@qq.com', 'x@163.com']) {
+    assert.equal((await sendCode(env, email, { ip: '203.0.113.' + (131 + mailbox.sent.length), mailbox })).status, 200, email);
+  }
+  assert.equal(mailbox.sent.length, 4);
+});
+
 test('free pass: Apple alias domains are one mailbox; the cron purges verification records after 24 h', async () => {
   const env = makeEnv();
   const t0 = Date.parse('2026-11-29T10:00:00Z');

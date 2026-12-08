@@ -11,6 +11,9 @@ import { canonicalEmail, emailDomainRefusal } from './email-domains.js';
 
 const enc = new TextEncoder();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+// Free-pass mailboxes: dot-separated atoms on both sides (no leading, trailing or doubled dots),
+// local part at most 64 characters, hostname labels without leading or trailing hyphens.
+const FREE_PASS_EMAIL_RE = /^(?=[^@]{1,64}@)[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const ORDER_RE = /^pa_ord_[a-f0-9]{24}$/;
 const CREDIT_CODE_RE = /^PA-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
@@ -639,7 +642,7 @@ function fail(request, env, status, code, error, extra = {}) {
 // `email` is the canonical mailbox (the identity of the free pass); `address` is where mail is sent.
 function parseFreePassEmail(request, env, input) {
   const address = String((input && input.email) || '').trim().toLowerCase();
-  if (!EMAIL_RE.test(address) || address.length > 254) {
+  if (!EMAIL_RE.test(address) || address.length > 254 || !FREE_PASS_EMAIL_RE.test(address)) {
     return { response: fail(request, env, 400, 'INVALID_EMAIL', 'Enter a valid email address.') };
   }
   const refusal = emailDomainRefusal(address);
