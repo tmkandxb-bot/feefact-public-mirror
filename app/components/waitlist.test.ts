@@ -8,6 +8,7 @@ describe("calculator waitlist", () => {
   beforeEach(() => {
     storage.clear();
     request.mockReset();
+    vi.stubEnv("NEXT_PUBLIC_WAITLIST_URL", undefined);
     vi.stubGlobal("fetch", request);
     vi.stubGlobal("window", { localStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
@@ -15,7 +16,10 @@ describe("calculator waitlist", () => {
     } });
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
 
   it.each([
     "", "not-an-email", "one@example", "one@@example.com", "name@example..com", "first last@example.com",
@@ -32,7 +36,7 @@ describe("calculator waitlist", () => {
     let resolveRequest!: (response: Response) => void;
     request.mockReturnValue(new Promise(resolve => { resolveRequest = resolve; }));
     const submission = submitWaitlist(" One+SKU@Example.COM ", "calculator:stripe");
-    expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/api\/waitlist$/), {
+    expect(request).toHaveBeenCalledWith("https://feefact.com/api/waitlist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: "one+sku@example.com", source: "calculator:stripe" }),
@@ -43,6 +47,17 @@ describe("calculator waitlist", () => {
     await submission;
     expect(hasWaitlistUnlock()).toBe(true);
     expect([...storage.values()]).toEqual(["true"]);
+  });
+
+  it("uses the full configured URL without appending a path", async () => {
+    const url = "https://preview.example.test/signup?campaign=calculator";
+    vi.stubEnv("NEXT_PUBLIC_WAITLIST_URL", url);
+    request.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await submitWaitlist("one@example.com", "batch-sku-profit");
+
+    expect(request).toHaveBeenCalledWith(url, expect.objectContaining({ method: "POST" }));
+    expect(hasWaitlistUnlock()).toBe(true);
   });
 
   it("stays locked on an HTTP error", async () => {
