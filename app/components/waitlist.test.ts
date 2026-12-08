@@ -51,7 +51,7 @@ describe("calculator waitlist", () => {
     expect(hasWaitlistUnlock()).toBe(false);
   });
 
-  it.each(["user@example.xn--p1ai", "user@пример.рф"])("accepts internationalized email domain %s", async email => {
+  it.each(["user@example.xn--p1ai", "user@пример.рф", "user@example.भारत", "user@i̇stanbul.com"])("accepts internationalized email domain %s", async email => {
     request.mockResolvedValue(new Response(null, { status: 204 }));
     await expect(submitWaitlist(email, "batch-sku-profit")).resolves.toBeUndefined();
     expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/api\/waitlist$/), expect.objectContaining({
