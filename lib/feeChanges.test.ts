@@ -9,6 +9,17 @@ describe("fee change log", () => {
     }
   });
 
+  it("logs the seller-reported 8% claim separately from the published rate", () => {
+    expect(changes.filter(entry => entry.status === "Reported")).toEqual([{
+      date: "Aug 4, 2026",
+      market: "US",
+      change: "Some sellers report referral fees rising to 8% for most non-food categories from August 4, 2026. TikTok's published category table still shows 6% (last verified December 6, 2026); unconfirmed — reported, not official.",
+      status: "Reported",
+      reportedSource: "Delzonic 2026-08-28",
+    }]);
+    expect(rates.us.standard).toBe(0.06);
+  });
+
   it("works the page examples to the cent", () => {
     expect(feeAtRates(examples.usOrder, [rates.us.standard, rates.us.jewelryAndPreOwned])).toEqual([2.1, 1.75]);
     expect(feeAtRates(examples.auctionOrder, [rates.us.standard, rates.auction.newSeller, rates.auction.existingSellerHighValue])).toEqual([36, 24, 18]);

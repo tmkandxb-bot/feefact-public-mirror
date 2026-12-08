@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { verifiedOn } from "./feeChanges";
+import { changes, verifiedOn } from "./feeChanges";
 import { returnShippingSources } from "./returnShipping";
 
 const root = join(process.cwd(), "deploy/static");
@@ -52,7 +52,20 @@ describe("static fee page handoff", () => {
     expect(html).toMatch(new RegExp(`last verified: (?:<!-- -->)?${verifiedOn}`, "i"));
     expect(html).not.toMatch(/November (21|29), 2026/);
     expect(html.match(/<script\b[^>]*>/g)).toEqual(['<script type="application/ld+json">']);
-    expect(html).not.toMatch(/\/_next\/|(?<![\d.])8%|\b3% (?:promo|[·—] new seller)/i);
+    let officialHtml = html;
+    if (route === "tiktok-shop-fee-changes") {
+      const reportedRows = html.match(/<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?>Reported<\/td><\/tr>/g) ?? [];
+      const reportedEntries = changes.filter(entry => entry.status === "Reported");
+      expect(reportedRows).toHaveLength(reportedEntries.length);
+      for (const [index, entry] of reportedEntries.entries()) {
+        const row = reportedRows[index];
+        expect(row).toContain(`>${entry.date}</td>`);
+        expect(row).toContain(`>${entry.change}<!-- --> <span>Source: ${entry.reportedSource}.</span></td>`);
+        officialHtml = officialHtml.replace(row, "");
+      }
+      expect(html).toContain("One entry currently carries this label.");
+    }
+    expect(officialHtml).not.toMatch(/\/_next\/|(?<![\d.])8%|\b3% (?:promo|[·—] new seller)/i);
     for (const figure of figures) expect(html).toContain(figure);
   });
 

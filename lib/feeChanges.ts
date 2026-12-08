@@ -62,13 +62,17 @@ export function highValueFee(base: number, rate: number, threshold: number) {
   return cents(Math.min(base, threshold) * rate + Math.max(base - threshold, 0) * highValuePromo.rate);
 }
 
-export type Change = { date: string; market: "US" | "UK" | "EU"; change: string; status: "Official" | "Reported"; source?: SourceKey };
+export type Change = { date: string; market: "US" | "UK" | "EU"; change: string } & (
+  | { status: "Official"; source: SourceKey }
+  | { status: "Reported"; source?: never; reportedSource: string }
+);
 
 // Newest first.
 export const changes: readonly Change[] = [
   { date: "Nov 1, 2026", market: "US", change: "FBT: fulfillment fee reduced for single-unit items in the 70 lb to 150 lb tiers. Exit Inventory Shipping Fee also changes: the heading of TikTok's rate card page dates it November 1, 2026 and the fee's own section dates it November 10, 2026.", status: "Official", source: "usFbt" },
   { date: "Oct 30 – Dec 31, 2026", market: "US", change: "High-Value Product Referral Fee Promotion: in the listed categories, the part of a sale above the category threshold ($1,500, $3,000 or $4,500) is charged 2.9%. The category's own 5% or 6% still applies up to the threshold. Applied automatically, with no enrollment. TikTok's table page dated December 1, 2026 carries this policy and no longer has the earlier note that charged 3% on the part of a Collectibles or Pre-Owned sale above $10,000.", status: "Official", source: "usReferral" },
   { date: "Oct 1 – Dec 31, 2026", market: "US", change: "Seller LIVE Auction referral fee temporarily reduced on auctions with a $1 starting bid: 4% for qualifying new auction sellers, 3% for high-value orders from existing sellers (jewelry $1,500 and up, other targeted categories $500 and up). Capped at $400,000 of qualified auction sales per seller per week. Ends December 31, 2026.", status: "Official", source: "usAuction" },
+  { date: "Aug 4, 2026", market: "US", change: "Some sellers report referral fees rising to 8% for most non-food categories from August 4, 2026. TikTok's published category table still shows 6% (last verified December 6, 2026); unconfirmed — reported, not official.", status: "Reported", reportedSource: "Delzonic 2026-08-28" },
   { date: "Jul 2026", market: "US", change: "Pre-Order and Made-to-Order: eligible sellers can switch the features on themselves in Seller Center, with no Account Manager submission, under refreshed eligibility criteria. No fee change is stated.", status: "Official", source: "usPolicyPulse" },
   { date: "Jul 13, 2026", market: "US", change: "FBT: rate card extended to items over 50 lb, up to 150 lb.", status: "Official", source: "usFbt" },
   { date: "Jul 10, 2026", market: "US", change: "FBT: TX Hub Placement Fee introduced.", status: "Official", source: "usFbt" },
