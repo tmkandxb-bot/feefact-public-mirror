@@ -58,7 +58,7 @@ export default function FeeChangesPage() {
         <tbody className="block sm:table-row-group">{changes.map(entry => <tr key={entry.date + entry.change} className="grid grid-cols-[auto_auto_1fr] border-b align-top last:border-0 sm:table-row">
           <td className={`${cell} whitespace-nowrap font-medium sm:font-normal`}>{entry.date}</td>
           <td className={cell}>{entry.market}</td>
-          <td className={`${cell} order-last col-span-3 pt-0 sm:pt-2`}>{entry.change}{entry.status === "Official" ? <> <Source id={entry.source}>Source</Source>.</> : <> <span>Source: {entry.reportedSource}.</span></>}</td>
+          <td className={`${cell} order-last col-span-3 pt-0 sm:pt-2`}>{entry.change}{entry.status === "Official" ? <> <Source id={entry.source}>Source</Source>.</> : <> <span>Source: <a className="underline" href={entry.reportedSource.url} rel="noopener noreferrer" target="_blank">{entry.reportedSource.label}</a>.</span></>}</td>
           <td className="py-2 text-right">{entry.status}</td>
         </tr>)}</tbody>
       </table></div>
