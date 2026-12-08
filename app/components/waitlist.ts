@@ -1,6 +1,7 @@
 const unlockKey = "feefact-pro-waitlist-unlocked";
 const apiBase = process.env.NEXT_PUBLIC_FEEFACT_API_BASE ?? "https://feefact-api.yixinyiyigaoqian.workers.dev";
 const submissionError = "Could not join the waitlist. Please try again.";
+const emailPattern = new RegExp(String.raw`^[^\s@,]+@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:\p{L}{2,}|xn--[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)$`, "iu");
 
 export function hasWaitlistUnlock() {
   try {
@@ -12,7 +13,7 @@ export function hasWaitlistUnlock() {
 
 export async function submitWaitlist(input: string, source: string) {
   const email = input.trim();
-  if (email.length > 254 || !/^[^\s@,]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(email)) {
+  if (email.length > 254 || !emailPattern.test(email)) {
     throw new Error("Enter a valid email address.");
   }
 

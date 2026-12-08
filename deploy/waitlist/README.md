@@ -11,6 +11,8 @@ if (new URL(request.url).pathname === "/api/waitlist") {
 }
 
 // At module scope:
+const emailPattern = new RegExp(String.raw`^[^\s@,]+@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:\p{L}{2,}|xn--[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)$`, "iu");
+
 async function handleWaitlist(request, kv) {
   const allowedOrigin = "https://feefact.com";
   const origin = request.headers.get("Origin");
@@ -37,7 +39,7 @@ async function handleWaitlist(request, kv) {
   }
   const emailInput = typeof body?.email === "string" ? body.email.trim() : "";
   const source = body?.source;
-  if (emailInput.length > 254 || !/^[^\s@,]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(emailInput)) {
+  if (emailInput.length > 254 || !emailPattern.test(emailInput)) {
     return json({ error: "Invalid email" }, 400);
   }
   if (typeof source !== "string" || source.length > 100 ||
