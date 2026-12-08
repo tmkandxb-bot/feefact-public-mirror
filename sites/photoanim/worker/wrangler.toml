@@ -21,7 +21,7 @@ GEMINI_MODEL = "gemini-3.5-flash-lite" # Vision model
 DODO_PRODUCT_ID_CREDITS_200 = "pdt_0Nt20e6HPDcJFTse36MlP8ED" # $4.99 USD one-time (200 credits)
 DODO_PRODUCT_ID_PRO_MONTHLY = "pdt_0Nt21ZKvuNWYRJGbV4yne"    # $9.99 USD / month subscription
 # Sender of free-pass verification emails; must be on a domain verified in Resend. Not secret.
-FREE_PASS_EMAIL_FROM = ""             # e.g. "PhotoAnim <verify@photoanim.net>"
+FREE_PASS_EMAIL_FROM = "verify@photoanim.net"
 
 [[d1_databases]]
 binding = "DB"
