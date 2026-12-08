@@ -45,7 +45,7 @@ export default function FeeChangesPage() {
 
   return <main className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
     <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
-    <p className="mt-5 text-lg text-slate-600">Every fee change we can verify, dated and labeled: <strong>Official</strong> means it is in TikTok&apos;s published tables; <strong>Reported</strong> means sellers are charged it but the table hasn&apos;t caught up.</p>
+    <p className="mt-5 text-lg text-slate-600">Verified changes and seller reports, dated and labeled: <strong>Official</strong> means it is in TikTok&apos;s published tables; <strong>Reported</strong> means sellers say they were charged it, but TikTok has not confirmed it.</p>
     <p className="mt-3 text-sm text-slate-500">Maintained by FeeFact · We re-verify rates monthly · Rates last verified: {verifiedOn}</p>
     <p className="mt-6 font-semibold leading-relaxed">The short answer: at the last verification on {verifiedOn}, the US published table still lists {percent(us.standard)} for most categories and UK/EU standard referral is {percent(uk.standard)}. Every change we verify is logged on this page.</p>
 
@@ -58,7 +58,7 @@ export default function FeeChangesPage() {
         <tbody className="block sm:table-row-group">{changes.map(entry => <tr key={entry.date + entry.change} className="grid grid-cols-[auto_auto_1fr] border-b align-top last:border-0 sm:table-row">
           <td className={`${cell} whitespace-nowrap font-medium sm:font-normal`}>{entry.date}</td>
           <td className={cell}>{entry.market}</td>
-          <td className={`${cell} order-last col-span-3 pt-0 sm:pt-2`}>{entry.change}{entry.source && <> <Source id={entry.source}>Source</Source>.</>}</td>
+          <td className={`${cell} order-last col-span-3 pt-0 sm:pt-2`}>{entry.change}{entry.status === "Official" ? <> <Source id={entry.source}>Source</Source>.</> : <> <span>Source: {entry.reportedSource}.</span></>}</td>
           <td className="py-2 text-right">{entry.status}</td>
         </tr>)}</tbody>
       </table></div>
@@ -110,7 +110,7 @@ export default function FeeChangesPage() {
     <section className={card} aria-labelledby="labels-heading">
       <h2 id="labels-heading" className="text-2xl font-bold">How we label and verify changes</h2>
       <p className={body}><strong>Official.</strong> We read it on a TikTok Shop Seller University page and link that page. If a page for another country states a rate, we log it for that country only.</p>
-      <p className={body}><strong>Reported.</strong> Sellers say they are charged it, but no official page states it. We keep these in the log, clearly labeled, because they affect what you are paid. No entry carries this label at the moment.</p>
+      <p className={body}><strong>Reported.</strong> Sellers say they are charged it, but no official page states it. We keep these in the log, clearly labeled, because they affect what you are paid. One entry currently carries this label.</p>
       <p className={body}><strong>Left out.</strong> If we cannot find a number on an official page and cannot label it honestly, it is not on this page. Example: TikTok Shop Singapore publishes a 1.09% pre-order service fee (<Source id="sgCommission">Singapore commission page</Source>); we found no US page stating a pre-order fee, so the log lists none for the US. The US pages confirm only that eligible sellers can activate Pre-Order and Made-to-Order themselves and that Pre-Order handling time can be 3 to 60 calendar days (<Source id="usLogistics">Logistics &amp; Fulfillment</Source>).</p>
     </section>
 
