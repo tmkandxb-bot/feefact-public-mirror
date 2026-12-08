@@ -1,4 +1,4 @@
-// PhotoAnim API Worker: /api/convert, /api/quota, /api/free-pass/send-code, /api/free-pass,
+// PhotoAnim API Worker: /api/convert, /api/quota, /api/send-code, /api/verify-code, /api/free-pass,
 // /api/checkout, /api/dodo-webhook, /api/order-status,
 // /api/credits/status, /api/credits/recover, /api/history.
 //
@@ -732,7 +732,18 @@ export async function handleFreePassSendCode(request, env, deps = {}) {
   }, 200, request, env);
 }
 
-export async function handleFreePass(request, env, deps = {}) {
+// POST /api/verify-code: checks the emailed code and issues the verified free-pass token.
+export function handleVerifyCode(request, env, deps = {}) {
+  return freePassFlow(request, env, deps, true);
+}
+
+// POST /api/free-pass: re-reads the quota of a token whose mailbox is already verified. It never
+// accepts a code and never issues or verifies anything.
+export function handleFreePass(request, env, deps = {}) {
+  return freePassFlow(request, env, deps, false);
+}
+
+async function freePassFlow(request, env, deps, verifying) {
   if (!env.DB) return fail(request, env, 503, 'SERVICE_NOT_CONFIGURED', 'Service not configured.');
   let input;
   try { input = await request.json(); } catch { return fail(request, env, 400, 'INVALID_JSON', 'Invalid JSON.'); }
@@ -756,9 +767,12 @@ export async function handleFreePass(request, env, deps = {}) {
   }
 
   let clientToken = suppliedToken;
-  let alreadyClaimed = true;
-  // A token that already passed verification for this email only re-reads its quota; anything else needs a code.
-  if (!existing) {
+  let alreadyVerified = Boolean(existing);
+  if (!verifying) {
+    if (!existing) {
+      return fail(request, env, 403, 'VERIFICATION_REQUIRED', 'Verify your email with the code we sent before claiming the free pass.');
+    }
+  } else {
     if (!code) {
       return fail(request, env, 403, 'VERIFICATION_REQUIRED', 'Verify your email with the code we sent before claiming the free pass.');
     }
@@ -817,7 +831,7 @@ export async function handleFreePass(request, env, deps = {}) {
     if (!results[2] || !results[2].meta || results[2].meta.changes === 0) {
       return fail(request, env, 410, 'CODE_EXPIRED', 'This code has expired or was already used. Request a new one.');
     }
-    alreadyClaimed = Boolean(results[0] && results[0].meta && results[0].meta.changes > 0);
+    alreadyVerified = alreadyVerified || Boolean(results[0] && results[0].meta && results[0].meta.changes > 0);
   }
 
   const subjectKey = 'free:' + await sha256Hex(email);
@@ -837,7 +851,7 @@ export async function handleFreePass(request, env, deps = {}) {
   return json({
     tier: 'free',
     token: clientToken,
-    alreadyClaimed,
+    alreadyClaimed: alreadyVerified,
     dailyLimit: QUOTAS.FREE_DAILY_LIMIT,
     remaining: Math.max(0, QUOTAS.FREE_DAILY_LIMIT - used),
     features: featuresForTier('free'),
@@ -2429,8 +2443,11 @@ export default {
       if (pathname === '/api/quota') {
         return request.method === 'GET' ? handleQuota(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
-      if (pathname === '/api/free-pass/send-code') {
+      if (pathname === '/api/send-code') {
         return request.method === 'POST' ? handleFreePassSendCode(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/verify-code') {
+        return request.method === 'POST' ? handleVerifyCode(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/free-pass') {
         return request.method === 'POST' ? handleFreePass(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
