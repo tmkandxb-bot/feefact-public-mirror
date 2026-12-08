@@ -17,7 +17,10 @@ describe("calculator waitlist", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each(["", "not-an-email", "one@example", "one@@example.com", "name@example..com", "first last@example.com"])(
+  it.each([
+    "", "not-an-email", "one@example", "one@@example.com", "name@example..com", "first last@example.com",
+    "alice@exam,ple.com", "ali,ce@example.com", "alice@exam_ple.com", "alice@example.c", "alice@example.c0m",
+  ])(
     "rejects invalid email %j before submitting", async email => {
       await expect(submitWaitlist(email, "batch-sku-profit")).rejects.toThrow("Enter a valid email address.");
       expect(request).not.toHaveBeenCalled();

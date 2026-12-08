@@ -11,8 +11,8 @@ export function hasWaitlistUnlock() {
 }
 
 export async function submitWaitlist(input: string, source: string) {
-  const email = input.trim().toLowerCase();
-  if (email.length > 254 || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email)) {
+  const email = input.trim();
+  if (email.length > 254 || !/^[^\s@,]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(email)) {
     throw new Error("Enter a valid email address.");
   }
 
@@ -20,7 +20,7 @@ export async function submitWaitlist(input: string, source: string) {
     const response = await fetch(`${apiBase.replace(/\/$/, "")}/api/waitlist`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, source }),
+      body: JSON.stringify({ email: email.toLowerCase(), source }),
     });
     if (!response.ok) throw new Error(submissionError);
   } catch {

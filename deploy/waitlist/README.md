@@ -35,9 +35,9 @@ async function handleWaitlist(request, kv) {
   } catch {
     return json({ error: "Invalid JSON" }, 400);
   }
-  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  const emailInput = typeof body?.email === "string" ? body.email.trim() : "";
   const source = body?.source;
-  if (email.length > 254 || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email)) {
+  if (emailInput.length > 254 || !/^[^\s@,]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(emailInput)) {
     return json({ error: "Invalid email" }, 400);
   }
   if (typeof source !== "string" || source.length > 100 ||
@@ -45,6 +45,7 @@ async function handleWaitlist(request, kv) {
     return json({ error: "Invalid source" }, 400);
   }
 
+  const email = emailInput.toLowerCase();
   try {
     const existing = await kv.get(email, "json");
     if (existing === null) {
