@@ -32,7 +32,7 @@ describe("calculator waitlist", () => {
     },
   );
 
-  it("POSTs the normalized email and source and persists an unlock only after a 2xx", async () => {
+  it("POSTs the normalized email and source and persists an unlock only after a 2xx with ok: true", async () => {
     let resolveRequest!: (response: Response) => void;
     request.mockReturnValue(new Promise(resolve => { resolveRequest = resolve; }));
     const submission = submitWaitlist(" One+SKU@Example.COM ", "calculator:stripe");
@@ -43,7 +43,7 @@ describe("calculator waitlist", () => {
     });
     expect(hasWaitlistUnlock()).toBe(false);
 
-    resolveRequest(new Response(null, { status: 204 }));
+    resolveRequest(Response.json({ ok: true }));
     await submission;
     expect(hasWaitlistUnlock()).toBe(true);
     expect([...storage.values()]).toEqual(["true"]);
@@ -52,7 +52,7 @@ describe("calculator waitlist", () => {
   it("uses the full configured URL without appending a path", async () => {
     const url = "https://preview.example.test/signup?campaign=calculator";
     vi.stubEnv("NEXT_PUBLIC_WAITLIST_URL", url);
-    request.mockResolvedValue(new Response(null, { status: 204 }));
+    request.mockResolvedValue(Response.json({ ok: true }));
 
     await submitWaitlist("one@example.com", "batch-sku-profit");
 
@@ -61,13 +61,24 @@ describe("calculator waitlist", () => {
   });
 
   it("stays locked on an HTTP error", async () => {
-    request.mockResolvedValue(new Response(null, { status: 503 }));
+    request.mockResolvedValue(Response.json({ ok: true }, { status: 503 }));
+    await expect(submitWaitlist("one@example.com", "batch-sku-profit")).rejects.toThrow("Could not join the waitlist.");
+    expect(hasWaitlistUnlock()).toBe(false);
+  });
+
+  it.each([
+    ["ok: false", () => Response.json({ ok: false })],
+    ["a truthy non-boolean ok", () => Response.json({ ok: "true" })],
+    ["missing ok", () => Response.json({})],
+    ["a non-JSON body", () => new Response("<html>Not a waitlist response</html>")],
+  ])("stays locked on a 2xx with %s", async (_description, response) => {
+    request.mockResolvedValue(response());
     await expect(submitWaitlist("one@example.com", "batch-sku-profit")).rejects.toThrow("Could not join the waitlist.");
     expect(hasWaitlistUnlock()).toBe(false);
   });
 
   it.each(["user@example.xn--p1ai", "user@пример.рф", "user@example.भारत", "user@i̇stanbul.com"])("accepts internationalized email domain %s", async email => {
-    request.mockResolvedValue(new Response(null, { status: 204 }));
+    request.mockResolvedValue(Response.json({ ok: true }));
     await expect(submitWaitlist(email, "batch-sku-profit")).resolves.toBeUndefined();
     expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/api\/waitlist$/), expect.objectContaining({
       body: JSON.stringify({ email, source: "batch-sku-profit" }),

@@ -23,7 +23,7 @@ export async function submitWaitlist(input: string, source: string) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: email.toLowerCase(), source }),
     });
-    if (!response.ok) throw new Error(submissionError);
+    if (!response.ok || (await response.json())?.ok !== true) throw new Error(submissionError);
   } catch {
     throw new Error(submissionError);
   }
