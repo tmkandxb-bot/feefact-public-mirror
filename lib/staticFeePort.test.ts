@@ -60,7 +60,7 @@ describe("static fee page handoff", () => {
       for (const [index, entry] of reportedEntries.entries()) {
         const row = reportedRows[index];
         expect(row).toContain(`>${entry.date}</td>`);
-        expect(row).toContain(`>${entry.change}<!-- --> <span>Source: ${entry.reportedSource}.</span></td>`);
+        expect(row).toContain(`>${entry.change}<!-- --> <span>Source: <a class="underline" href="${entry.reportedSource.url}" rel="noopener noreferrer" target="_blank">${entry.reportedSource.label}</a>.</span></td>`);
         officialHtml = officialHtml.replace(row, "");
       }
       expect(html).toContain("One entry currently carries this label.");

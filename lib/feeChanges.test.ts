@@ -15,7 +15,10 @@ describe("fee change log", () => {
       market: "US",
       change: "Some sellers report referral fees rising to 8% for most non-food categories from August 4, 2026. TikTok's published category table still shows 6% (last verified December 6, 2026); unconfirmed — reported, not official.",
       status: "Reported",
-      reportedSource: "Delzonic 2026-08-28",
+      reportedSource: {
+        label: "Delzonic 2026-08-28",
+        url: "https://delzonic.com/blogs/tiktok-shop-fee-increase-2026/",
+      },
     }]);
     expect(rates.us.standard).toBe(0.06);
   });
