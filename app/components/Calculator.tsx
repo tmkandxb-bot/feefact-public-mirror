@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { calcProcessingFee, parseSale } from "../../lib/calc";
 import { formatMoney, type ProcessingFee } from "../../lib/fees";
+import WaitlistGate from "./WaitlistGate";
 
 export default function Calculator({ fee }: { fee: ProcessingFee }) {
   const searchParams = useSearchParams();
@@ -13,7 +14,8 @@ export default function Calculator({ fee }: { fee: ProcessingFee }) {
   useEffect(() => {
     setSale(current => parseSale(current) === parseSale(urlSale) ? current : String(parseSale(urlSale)));
   }, [urlSale]);
-  const result = useMemo(() => calcProcessingFee(parseSale(sale), fee), [sale, fee]);
+  const saleAmount = parseSale(sale);
+  const result = useMemo(() => calcProcessingFee(saleAmount, fee), [saleAmount, fee]);
 
   function updateSale(value: string) {
     setSale(value);
@@ -31,5 +33,12 @@ export default function Calculator({ fee }: { fee: ProcessingFee }) {
       <div className="flex justify-between border-t pt-4 text-xl font-bold"><dt>Net profit</dt><dd className="text-indigo-700">{formatMoney(result.net, fee.currency)}</dd></div>
     </dl>
     <p className="mt-4 text-sm text-slate-500">After processing fees only. Excludes product costs, shipping, taxes and other charges.</p>
+    <WaitlistGate source={`calculator:${fee.slug}`}>
+      <dl className="mt-4 space-y-2 text-sm" aria-live="polite">
+        <div className="flex justify-between"><dt>Sale price</dt><dd>{formatMoney(saleAmount, fee.currency)}</dd></div>
+        <div className="flex justify-between"><dt>Percentage fee</dt><dd>{formatMoney(calcProcessingFee(saleAmount, { rate: fee.rate, fixed: 0 }).processingFee, fee.currency)}</dd></div>
+        <div className="flex justify-between"><dt>Fixed fee</dt><dd>{formatMoney(fee.fixed, fee.currency)}</dd></div>
+      </dl>
+    </WaitlistGate>
   </div>;
 }
