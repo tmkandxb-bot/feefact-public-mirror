@@ -840,7 +840,7 @@
     if (els.resendFreeCodeBtn) els.resendFreeCodeBtn.disabled = true;
     setFreePassMsg('Sending 6-digit verification code…', '');
 
-    fetch('/api/free-pass/send-code', {
+    fetch('/api/send-code', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email })
@@ -883,7 +883,7 @@
         if (els.resendFreeCodeBtn && Date.now() >= state.resendCooldownUntil) {
           els.resendFreeCodeBtn.disabled = false;
         }
-        setFreePassMsg('Could not reach /api/free-pass/send-code right now. Please try again in a moment.', '#b45309');
+        setFreePassMsg('Could not reach /api/send-code right now. Please try again in a moment.', '#b45309');
       });
   }
 
@@ -904,7 +904,7 @@
     els.claimFreePassBtn.disabled = true;
     setFreePassMsg('Verifying code…', '');
 
-    fetch('/api/free-pass', {
+    fetch('/api/verify-code', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email, code: code })
@@ -962,7 +962,7 @@
       })
       .catch(function () {
         els.claimFreePassBtn.disabled = false;
-        setFreePassMsg('Could not reach /api/free-pass right now. Please try again in a moment.', '#b45309');
+        setFreePassMsg('Could not reach /api/verify-code right now. Please try again in a moment.', '#b45309');
       });
   }
 

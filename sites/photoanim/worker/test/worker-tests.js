@@ -10,6 +10,7 @@ import worker, {
   handleCreditsStatus,
   handleCreditsRecover,
   handleFreePass,
+  handleVerifyCode,
   handleFreePassSendCode,
   purgeOldVerifications,
   handleQuota,
@@ -61,13 +62,17 @@ function freePassRequest(path, body, ip) {
 
 function sendCode(env, email, { ip, now, mailbox } = {}) {
   return handleFreePassSendCode(
-    freePassRequest('/api/free-pass/send-code', { email }, ip), env,
+    freePassRequest('/api/send-code', { email }, ip), env,
     { ...(now ? { now } : {}), fetch: (mailbox || fakeMailbox()).fetch }
   );
 }
 
 function claim(env, body, { ip, now } = {}) {
-  return handleFreePass(freePassRequest('/api/free-pass', body, ip), env, now ? { now } : {});
+  // A body carrying a code is a verification; without one it is a quota read for a verified token.
+  const deps = now ? { now } : {};
+  return body && body.code
+    ? handleVerifyCode(freePassRequest('/api/verify-code', body, ip), env, deps)
+    : handleFreePass(freePassRequest('/api/free-pass', body, ip), env, deps);
 }
 
 // Full verified claim: request a code, read it from the fake mailbox, submit it.
@@ -4192,13 +4197,13 @@ test('free pass: send-code fails closed without the email secret or when the pro
   let providerBody;
   try {
     let res = await handleFreePassSendCode(
-      freePassRequest('/api/free-pass/send-code', { email: 'fail@gmail.com' }, '203.0.113.90'), env,
+      freePassRequest('/api/send-code', { email: 'fail@gmail.com' }, '203.0.113.90'), env,
       { now: () => t0, fetch: async (url, init) => { providerBody = init.body; return new Response('{"message":"secret upstream detail"}', { status: 500 }); } }
     );
     assert.equal(res.status, 502);
     assert.equal((await res.json()).code, 'EMAIL_SEND_FAILED');
     res = await handleFreePassSendCode(
-      freePassRequest('/api/free-pass/send-code', { email: 'fail@gmail.com' }, '203.0.113.90'), env,
+      freePassRequest('/api/send-code', { email: 'fail@gmail.com' }, '203.0.113.90'), env,
       { now: () => t0, fetch: async () => { throw new Error('network down'); } }
     );
     assert.equal(res.status, 502);
@@ -4215,10 +4220,84 @@ test('free pass: send-code fails closed without the email secret or when the pro
   assert.equal((await sendCode(env, 'fail@gmail.com', { ip: '203.0.113.90', now: () => t0 })).status, 200);
 
   // Routed through the Worker entry point.
-  const routed = await worker.fetch(freePassRequest('/api/free-pass/send-code', { email: 'x@mailinator.com' }), makeEnv());
+  const routed = await worker.fetch(freePassRequest('/api/send-code', { email: 'x@mailinator.com' }), makeEnv());
   assert.equal(routed.status, 403);
-  const wrongMethod = await worker.fetch(new Request('https://photoanim.net/api/free-pass/send-code'), makeEnv());
+  const wrongMethod = await worker.fetch(new Request('https://photoanim.net/api/send-code'), makeEnv());
   assert.equal(wrongMethod.status, 405);
+});
+
+test('free pass routes: /api/verify-code issues the pass; /api/free-pass only serves a verified token and ignores codes', async () => {
+  const env = makeEnv();
+  const ip = '203.0.113.120';
+  const t0 = Date.parse('2026-11-29T10:00:00Z');
+  const now = () => t0;
+  const email = 'routes@gmail.com';
+  const mailbox = fakeMailbox();
+  assert.equal((await sendCode(env, email, { ip, now, mailbox })).status, 200);
+  const code = mailbox.last().code;
+
+  // The right code sent to /api/free-pass grants nothing and does not use the code up.
+  let res = await handleFreePass(freePassRequest('/api/free-pass', { email, code }, ip), env, { now });
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, 'VERIFICATION_REQUIRED');
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM free_passes').get().n, 0);
+  assert.equal(env.DB._db.prepare('SELECT consumed_at FROM email_verifications').get().consumed_at, null);
+
+  // /api/verify-code without a code is refused; with the code it issues the token.
+  res = await handleVerifyCode(freePassRequest('/api/verify-code', { email }, ip), env, { now });
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, 'VERIFICATION_REQUIRED');
+  res = await handleVerifyCode(freePassRequest('/api/verify-code', { email, code }, ip), env, { now });
+  assert.equal(res.status, 200);
+  const pass = await res.json();
+  assert.equal(pass.tier, 'free');
+  assert.equal(pass.remaining, 5);
+
+  // A verified token reads its quota from /api/free-pass; an unknown token and a missing token do not.
+  res = await handleFreePass(freePassRequest('/api/free-pass', { email, token: pass.token }, ip), env, { now });
+  assert.equal(res.status, 200);
+  const read = await res.json();
+  assert.equal(read.token, pass.token);
+  assert.equal(read.alreadyClaimed, true);
+  assert.equal(read.remaining, 5);
+  res = await handleFreePass(freePassRequest('/api/free-pass', { email, token: 'tok_unknown_0123456789abcdef0123456' }, ip), env, { now });
+  assert.equal(res.status, 403);
+  res = await handleFreePass(freePassRequest('/api/free-pass', { email }, ip), env, { now });
+  assert.equal(res.status, 403);
+
+  // Through the Worker entry point: the new paths are routed, the old send path is gone.
+  res = await worker.fetch(freePassRequest('/api/verify-code', { email, code: '000000' }, ip), env);
+  assert.equal(res.status, 410);
+  assert.equal((await worker.fetch(new Request('https://photoanim.net/api/verify-code'), env)).status, 405);
+  assert.equal((await worker.fetch(freePassRequest('/api/free-pass/send-code', { email }, ip), env)).status, 404);
+});
+
+test('free pass: malformed addresses get 400 INVALID_EMAIL on every route before any email is sent', async () => {
+  const env = makeEnv();
+  const ip = '203.0.113.130';
+  const mailbox = fakeMailbox();
+  const bad = [
+    '.example@outlook.com', 'example.@outlook.com', 'exa..mple@outlook.com', 'exa mple@gmail.com',
+    'a@b@gmail.com', 'exa(mple)@gmail.com', '"quoted"@gmail.com', 'example@-gmail.com', 'example@gmail..com',
+    '@gmail.com', 'example@gmail', 'a'.repeat(65) + '@gmail.com',
+  ];
+  for (const email of bad) {
+    for (const [path, body] of [['/api/send-code', { email }], ['/api/verify-code', { email, code: '123456' }], ['/api/free-pass', { email }]]) {
+      const res = await worker.fetch(freePassRequest(path, body, ip), env);
+      assert.equal(res.status, 400, path + ' ' + email);
+      assert.equal((await res.json()).code, 'INVALID_EMAIL', path + ' ' + email);
+    }
+    const direct = await sendCode(env, email, { ip, mailbox });
+    assert.equal(direct.status, 400, email);
+  }
+  assert.equal(mailbox.sent.length, 0);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM email_verifications').get().n, 0);
+
+  // Ordinary addresses, including dots, plus tags and mixed case, still pass.
+  for (const email of ['first.last@outlook.com', 'First.Last+tag@Gmail.com', 'a_b-c@qq.com', 'x@163.com']) {
+    assert.equal((await sendCode(env, email, { ip: '203.0.113.' + (131 + mailbox.sent.length), mailbox })).status, 200, email);
+  }
+  assert.equal(mailbox.sent.length, 4);
 });
 
 test('free pass: Apple alias domains are one mailbox; the cron purges verification records after 24 h', async () => {
