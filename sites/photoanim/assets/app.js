@@ -522,7 +522,7 @@
     }
 
     showToolMsg((res.data && res.data.error) || 'Quota reached. Upgrade or restore a credit code to continue.', 'warn');
-    highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.');
+    highlightPaywall('Upgrade for 200 credits or Pro monthly access', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Waffo.');
   }
 
   function convertFiles(files) {
@@ -553,13 +553,13 @@
     var wasPaid = isPaid();
     if (state.files.length > 1 && !wasPaid) {
       showToolMsg('Batch conversion (up to 10 images) requires active credits or a Pro subscription. Upgrade below or switch to Single Image mode for free conversions.', 'warn');
-      highlightPaywall('Batch conversion (up to 10 images) is a paid feature', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.');
+      highlightPaywall('Batch conversion (up to 10 images) is a paid feature', 'Choose $4.99 / 200 credits one-time or $9.99/month Pro (1,000 conversions/month) via Waffo.');
       return;
     }
 
     if (!wasPaid && state.plan === 'free' && state.freeUsedToday >= FREE_DAILY_LIMIT) {
       showToolMsg('You have used all 5 free conversions for today. Upgrade to $4.99 / 200 credits or $9.99/mo Pro to continue immediately.', 'warn');
-      highlightPaywall('Daily free limit reached (5/5)', 'Get 200 never-expiring credits for $4.99 one-time or $9.99/month Pro via Dodo Payments.');
+      highlightPaywall('Daily free limit reached (5/5)', 'Get 200 never-expiring credits for $4.99 one-time or $9.99/month Pro via Waffo.');
       return;
     }
 
@@ -1085,7 +1085,7 @@
     }
     var plan = state.selectedCheckoutPlan || 'credits_200';
     els.checkoutSubmitBtn.disabled = true;
-    els.checkoutMsg.textContent = 'Opening Dodo Payments checkout…';
+    els.checkoutMsg.textContent = 'Opening Waffo checkout…';
     els.checkoutMsg.style.color = '';
 
     fetch('/api/checkout', {
@@ -1100,7 +1100,7 @@
       })
       .then(function (res) {
         if (!res.ok || !res.data || !res.data.checkoutUrl) {
-          throw new Error((res.data && res.data.error) || 'Could not start Dodo Payments checkout.');
+          throw new Error((res.data && res.data.error) || 'Could not start Waffo checkout.');
         }
         try {
           var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');

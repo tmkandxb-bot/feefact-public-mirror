@@ -1,0 +1,23 @@
+import { expect, it } from 'vitest';
+
+const pages = import.meta.glob('../**/*.html', { eager: true, query: '?raw', import: 'default' });
+
+it.each(Object.entries(pages))('%s shows the support contact and no legacy processor copy', (_, page) => {
+  const footer = page.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1];
+  expect(footer).toContain('Questions or support: <a href="mailto:admin@photoanim.net">admin@photoanim.net</a>');
+  expect(page).not.toContain('Dodo Payments');
+});
+
+it('discloses the actual AI model and limits the output to text prompts', () => {
+  const terms = pages['../terms/index.html'];
+  expect(terms).toContain('gemini-3.5-flash-lite');
+  expect(terms).toContain('PhotoAnim does not generate images, videos or audio.');
+  expect(terms).toContain('Breach and termination');
+});
+
+it('identifies both paid plans as digital products and names the Merchant of Record', () => {
+  const refund = pages['../refund/index.html'];
+  expect(refund).toContain('The 200 Credits Pack and Pro Monthly are digital products.');
+  expect(refund).toContain('Merchant of Record: Waffo');
+  expect(refund).toContain('1,000 image-to-prompt conversions per billing month');
+});
