@@ -82,3 +82,17 @@ it("links from the terms refund section to the full refund policy", () => {
   const terms = readFileSync(join(site, "terms", "index.html"), "utf8");
   expect(terms).toMatch(/<h2>Refunds<\/h2>\s*<p>We do not refund delivered PDFs that open normally[^<]+<a href="\/refund\/">Refund Policy<\/a>/);
 });
+
+it("identifies Waffo as the Merchant of Record for paid statements", () => {
+  const terms = readFileSync(join(site, "terms", "index.html"), "utf8");
+  expect(terms).toContain('When paid checkout is available, <strong>Waffo</strong> collects payment for all paid orders in USD as the Merchant of Record.');
+});
+
+it("states the grounds for suspension or termination and how to request closure", () => {
+  const terms = readFileSync(join(site, "terms", "index.html"), "utf8");
+  const termination = terms.match(/<h2>Breach and termination<\/h2>\s*<p>([^\n]+)<\/p>/)?.[1];
+  expect(termination).toContain("These Terms apply for as long as you use MyForm413.");
+  expect(termination).toContain("We may suspend or terminate your access if you materially breach these Terms, if we reasonably suspect fraudulent activity, or if required by law.");
+  expect(termination).toContain('To request closure of your access, contact <a href="mailto:hello@myform413.com">hello@myform413.com</a>.');
+  expect(termination).toContain('Any refund is subject to our <a href="/refund/">Refund Policy</a> and applicable law.');
+});
