@@ -1,19 +1,40 @@
 /* MyForm413 export paywall. Filling stays free; the download button opens checkout.
-   Loaded after app.js. Form answers stay in sessionStorage with the form ID and its orders. */
+   Loaded after app.js. Form answers stay in sessionStorage. */
 (function () {
   'use strict';
-  var DRAFT_KEY = 'mf413.draft';       // sessionStorage: {formId, answers, orders}
+  var DRAFT_KEY = 'mf413.applicantDraft';
+  var ORDER_PREFIX = 'mf413.applicantOrders.';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
-  var btn, panel, formId, orders = [], unlocked = false;
+  var btn, panel, unlockedApplicant = '';
 
   function randomId(bytes) {
     var b = new Uint8Array(bytes); crypto.getRandomValues(b);
     return Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
   }
 
+  function applicantName() {
+    return String(state.personal.name || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  async function applicantHash(name) {
+    var hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name)));
+    return Array.prototype.map.call(hash, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  }
+
+  function loadOrders(hash) {
+    try {
+      var stored = JSON.parse(localStorage.getItem(ORDER_PREFIX + hash));
+      return Array.isArray(stored) ? stored : [];
+    } catch (e) { return []; }
+  }
+
+  function saveOrder(hash, order) {
+    localStorage.setItem(ORDER_PREFIX + hash, JSON.stringify([order].concat(loadOrders(hash))));
+  }
+
   function saveDraft() {
     try {
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({formId: formId, answers: state, orders: orders}));
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(state));
       return true;
     } catch (e) { return false; }
   }
@@ -22,10 +43,7 @@
     if (!raw) return false;
     try {
       var saved = JSON.parse(raw);
-      if (!saved || !/^[a-f0-9]{32}$/.test(saved.formId) || !saved.answers) return false;
-      formId = saved.formId;
-      orders = Array.isArray(saved.orders) ? saved.orders : [];
-      Object.keys(saved.answers).forEach(function (k) { if (k in state) state[k] = saved.answers[k]; });
+      Object.keys(saved).forEach(function (k) { if (k in state) state[k] = saved[k]; });
       document.querySelectorAll('[data-g][data-k]').forEach(function (el) {
         var v = (state[el.dataset.g] || {})[el.dataset.k]; if (v != null) el.value = v;
       });
@@ -37,9 +55,9 @@
     } catch (e) { return false; }
   }
 
-  function checkPaid(order) {
+  function checkPaid(order, hash) {
     return fetch('/api/order-status?order=' + encodeURIComponent(order.orderId) + '&token=' +
-      encodeURIComponent(order.token) + '&form=' + encodeURIComponent(formId))
+      encodeURIComponent(order.token) + '&applicant=' + encodeURIComponent(hash))
       .then(function (r) { return r.json(); })
       .then(function (j) { return !!(j && j.paid); })
       .catch(function () { return false; });
@@ -62,55 +80,56 @@
     panel.querySelector('.pw-pay').addEventListener('click', startCheckout);
   }
 
-  function startCheckout() {
+  async function startCheckout() {
+    var name = applicantName();
+    if (!name) { setMsg('Enter the applicant’s full name before checkout.', true); return; }
     var email = panel.querySelector('.pw-email').value.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setMsg('Enter a valid email address.', true); return; }
     var pay = panel.querySelector('.pw-pay'); pay.disabled = true; setMsg('Opening checkout…');
     var token = randomId(32);
-    paidSinceLoad().then(function (paid) {
-      if (paid) { btn.textContent = 'Payment received — download your Form 413 (PDF)'; throw {alreadyPaid: true}; }
+    try {
+      var hash = await applicantHash(name);
+      if (await paidSinceLoad(name, hash)) {
+        btn.textContent = 'Payment received — download your Form 413 (PDF)';
+        return;
+      }
+      if (name !== applicantName()) return;
       if (!saveDraft()) throw new Error('Allow browser storage before starting checkout.');
-      return fetch('/api/checkout', {
+      var r = await fetch('/api/checkout', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({email: email, token: token, formId: formId})
+        body: JSON.stringify({email: email, token: token, applicantHash: hash})
       });
-    }).then(function (r) { return r.json().then(function (j) { return {ok: r.ok, j: j}; }); })
-      .then(function (res) {
-        if (!res.ok || !res.j.checkoutUrl) throw new Error(res.j && res.j.error || 'Could not start checkout.');
-        orders.unshift({orderId: res.j.orderId, token: token});
-        if (!saveDraft()) {
-          orders.shift();
-          throw new Error('Could not save this checkout in your browser.');
-        }
-        try { sessionStorage.setItem(WAIT_KEY, '1'); } catch (e) {}
-        window.location.href = res.j.checkoutUrl;
-      })
-      .catch(function (e) { pay.disabled = false; if (e && e.alreadyPaid) return; setMsg(e.message || 'Could not start checkout. Please try again.', true); });
+      var result = await r.json();
+      if (!r.ok || !result.checkoutUrl) throw new Error(result.error || 'Could not start checkout.');
+      if (name !== applicantName()) return;
+      saveOrder(hash, {orderId: result.orderId, token: token});
+      sessionStorage.setItem(WAIT_KEY, '1');
+      window.location.href = result.checkoutUrl;
+    } catch (e) {
+      setMsg(e.message || 'Could not start checkout. Please try again.', true);
+    } finally {
+      pay.disabled = false;
+    }
   }
 
-  function unlock() {
-    unlocked = true;
-    if (panel) panel.hidden = true;
-  }
-
-  function anyPaid() {
-    return Promise.all(orders.map(checkPaid)).then(function (r) { return r.indexOf(true) !== -1; });
-  }
-
-  function paidSinceLoad() {
-    if (!orders.length) return Promise.resolve(false);
-    return anyPaid().then(function (paid) { if (paid) unlock(); return paid; });
+  async function paidSinceLoad(name, hash) {
+    if (!name) return false;
+    hash = hash || await applicantHash(name);
+    var results = await Promise.all(loadOrders(hash).map(function (order) { return checkPaid(order, hash); }));
+    if (name !== applicantName() || results.indexOf(true) === -1) return false;
+    unlockedApplicant = name;
+    panel.hidden = true;
+    return true;
   }
 
   // After checkout the webhook can land a few seconds after the buyer returns.
-  function waitForPayment(tries, returning) {
-    anyPaid().then(function (paid) {
+  function waitForPayment(name, tries) {
+    paidSinceLoad(name).then(function (paid) {
       if (paid) {
-        unlock();
-        if (returning) btn.textContent = 'Payment received — download your Form 413 (PDF)';
-      } else if (tries > 0) {
-        setTimeout(function () { waitForPayment(tries - 1, returning); }, 2000);
-      } else if (returning) {
+        btn.textContent = 'Payment received — download your Form 413 (PDF)';
+      } else if (tries > 0 && name === applicantName()) {
+        setTimeout(function () { waitForPayment(name, tries - 1); }, 2000);
+      } else {
         panel.hidden = false; panel.querySelector('.pw-pay').disabled = false;
         setMsg('We have not received your payment confirmation yet. If you paid, reload this page in a minute — your answers are kept in this tab.', true);
       }
@@ -123,25 +142,34 @@
     buildPanel();
     // Capture phase: runs before app.js's own click handler on the button.
     btn.addEventListener('click', function (e) {
-      if (unlocked) return;
+      var name = applicantName();
+      if (name && unlockedApplicant === name) return;
       e.stopImmediatePropagation(); e.preventDefault();
       // A payment may have been confirmed since the page loaded: ask again before offering checkout.
-      paidSinceLoad().then(function (paid) {
+      return paidSinceLoad(name).then(function (paid) {
         if (paid) { btn.click(); return; }
         panel.hidden = false; panel.querySelector('.pw-email').focus();
+        setMsg(name ? '' : 'Enter the applicant’s full name before checkout.', !name);
       });
     }, true);
 
     var hadDraft = restoreDraft();
-    if (!formId) formId = randomId(16);
+    var nameField = document.querySelector('[data-g="personal"][data-k="name"]');
+    var downloadLabel = btn.textContent;
     document.addEventListener('input', function (e) {
       if (e.target.matches('[data-g][data-k], [data-arr][data-k]')) saveDraft();
+      if (e.target === nameField && unlockedApplicant && unlockedApplicant !== applicantName()) {
+        btn.textContent = downloadLabel;
+        panel.hidden = true;
+      }
     });
     var returning = false;
     try { returning = hadDraft && sessionStorage.getItem(WAIT_KEY) === '1'; sessionStorage.removeItem(WAIT_KEY); } catch (e) {}
-    if (returning) showStep(6);
-    if (returning && orders.length) { panel.hidden = false; setMsg('Checking your payment…'); panel.querySelector('.pw-pay').disabled = true; }
-    if (orders.length) waitForPayment(returning ? 30 : 0, returning);
+    if (returning) {
+      showStep(6);
+      panel.hidden = false; setMsg('Checking your payment…'); panel.querySelector('.pw-pay').disabled = true;
+      waitForPayment(applicantName(), 30);
+    }
     if (/[?&]paid=/.test(location.search) && history.replaceState) {
       history.replaceState(null, '', location.pathname + location.hash);
     }

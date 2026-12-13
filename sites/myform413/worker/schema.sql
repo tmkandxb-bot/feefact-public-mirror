@@ -2,17 +2,19 @@
 --   wrangler d1 execute myform413 --file=schema.sql
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY,
-  form_id TEXT NOT NULL,
+  applicant_hash TEXT NOT NULL,
   email TEXT NOT NULL,               -- email entered on the site (lowercased)
   token_hash TEXT NOT NULL,          -- sha256 of the browser's export token
   tier TEXT NOT NULL,                -- 'first' ($19) or 'standard' ($29)
+  product_id TEXT NOT NULL,
   amount_cents INTEGER NOT NULL,
   currency TEXT NOT NULL,
   mode TEXT NOT NULL CHECK (mode = 'test'),
   status TEXT NOT NULL,              -- 'pending' | 'paid'
   waffo_session_id TEXT NOT NULL UNIQUE,
   waffo_order_id TEXT UNIQUE,
-  created_at TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL,
+  expires_at_ms INTEGER NOT NULL,
   paid_at TEXT
 );
 CREATE INDEX IF NOT EXISTS orders_email ON orders (email, status);

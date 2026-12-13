@@ -1,22 +1,28 @@
 # MyForm413 payment Worker (Waffo Pancake, Test Mode)
 
-Filling the form is free. The download button on Step 6 opens checkout: **$29** per
-statement, **$19** for a customer's first order. These amounts are fixed; see `src/pricing.js`.
+Filling the form is free. In this Test Mode checkout, Step 6 opens checkout at
+**$29** per applicant, or **$19** for a customer's first order. See `src/pricing.js`.
 
 | Route | What it does |
 | - | - |
-| `POST /api/checkout` | Takes `{email, token, formId}`, picks the tier server-side, creates a Test Mode session with Store Slug auth, saves the returned session ID, and returns `checkoutUrl`. |
-| `POST /api/waffo-webhook` | Verifies `X-Waffo-Signature` (RSA-SHA256 over `${t}.${rawBody}`, 45-minute tolerance). Stores only selected fields for successful Test Mode `order.completed` events, deduplicated by event and Waffo order IDs. It does not store the raw body. |
-| `GET /api/order-status` | `{paid}` only when the order, form ID, and browser token match. |
+| `POST /api/checkout` | Takes `{email, token, applicantHash}`, picks the tier server-side, creates a Store Slug Test session, saves its ID and expiry, and returns `checkoutUrl`. |
+| `POST /api/waffo-webhook` | Verifies `X-Waffo-Signature` against the raw body (RSA-SHA256 over `${t}.${rawBody}`, 45-minute tolerance). Accepts successful `order.completed` events only for the configured Test store; stores selected fields, deduplicates by event and Waffo order IDs, and never stores the raw body. |
+| `GET /api/order-status` | `{paid}` only when the order, applicant-name hash, and browser token match. |
 
-`../paywall.js` keeps the random form ID, its orders, and answers together in the
-tab's `sessionStorage` across edits, reloads, and checkout redirects. A new statement
-opens in a fresh tab with a new ID. Form answers are never sent to the Worker.
+`../paywall.js` keeps answers in the tab's `sessionStorage`. It sends a SHA-256
+hash of the normalized applicant name, not the name or the other answers.
+The browser keeps order tokens by applicant hash, which allows free re-downloads
+for the same applicant across tabs in the same browser.
 
-Store Slug ignores merchant order references and metadata, and the documented webhook
-has no session ID. Signed payments are recorded as `unmatched` and **do not unlock
-a download** until Waffo provides a documented correlation ID. There is no email-
-or redirect-based automatic matching.
+Store Slug ignores merchant order references and metadata, and the current webhook
+has neither the session ID nor the applicant name. As a **Test Mode fallback**, a
+verified payment can unlock only a unique pending local order for the signed buyer
+email, mapped product name, currency, pre-tax amount, and session validity window
+at the signed payment time. Zero candidates are `unmatched`; multiple candidates
+are `ambiguous`. Neither unlocks. This is not proof of session identity: a
+separate purchase of the same product can coincide with a pending order; an
+edited checkout email can also leave a payment unmatched. Keep the trusted
+session ID match seam for future use. The browser return URL cannot confirm payment.
 
 ## How "first order $19" is decided
 
@@ -27,15 +33,17 @@ $29 product. The browser cannot choose the tier. A different email gets $19 agai
 
 None of this is in the repo, and no credential has been used so far:
 
-1. In the Waffo dashboard, **Test Mode**: two one-time USD products, $29.00 and $19.00.
-   Configure their `PROD_` IDs and the public `WAFFO_STORE_SLUG` via Worker variables.
+1. The MyForm413 Test storefront ID, public slug and two one-time product IDs
+   ($29.00 and $19.00 USD) are set in `wrangler.toml`. The signed product names
+   must match the names in `src/pricing.js`.
 2. `wrangler d1 create myform413`, put the id in `wrangler.toml`, then
    `wrangler d1 execute myform413 --remote --file=schema.sql`.
 3. Configure `WAFFO_WEBHOOK_PUBLIC_KEY` with the Test webhook verification public key.
    Store Slug checkout does not use an API key.
 4. Register `https://myform413.com/api/waffo-webhook` as the Test webhook for `order.completed`.
 5. Do not publish the paywall until the Worker is deployed and the Test Mode
-   end-to-end flow can match payments to orders.
+   flow has been verified end to end. The launch-period free-download copy remains
+   until production checkout goes live.
 
 Until the Worker is deployed, do not publish `paywall.js`: the download button would
 show the paywall with no working checkout behind it.
@@ -56,6 +64,6 @@ MF413_SITE_DIR=/path/to/live-site-files node test/dev-server.js   # local end-to
 - The PDF is built in the browser, so the paywall is enforced by page script; someone
   who edits the page's JavaScript can skip it. Enforcing it fully would mean building
   the PDF on the server, which conflicts with "your data never leaves your browser".
-- An order unlocks only its own statement. Keep the tab open for free corrections
-  and re-downloads; closing it discards the draft and its local order tokens.
+- An order unlocks only the same normalized applicant name. Closing the tab
+  discards the answers; clearing browser storage discards the order tokens.
 - Waffo shows tax on top of the list price where it applies; the check compares the pre-tax list price.

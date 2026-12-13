@@ -13,6 +13,12 @@ export function productIdFor(env, tier) {
   return tier === 'first' ? env.WAFFO_PRODUCT_ID_FIRST : env.WAFFO_PRODUCT_ID_STANDARD;
 }
 
+export function webhookProductId(env, productName) {
+  if (productName === 'SBA Form 413 Download') return productIdFor(env, 'standard');
+  if (productName === 'SBA Form 413 Download (First)') return productIdFor(env, 'first');
+  return null;
+}
+
 export function toCents(display) {
   if (typeof display !== 'string' || !/^\d+(\.\d{1,2})?$/.test(display)) return null;
   return Math.round(parseFloat(display) * 100);

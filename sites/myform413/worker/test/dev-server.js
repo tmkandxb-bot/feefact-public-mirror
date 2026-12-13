@@ -16,6 +16,7 @@ const roots = [process.env.MF413_SITE_DIR, new URL('../../', import.meta.url).pa
 const hook = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const env = {
   DB: d1(), WAFFO_ENVIRONMENT: 'test', SITE_ORIGIN: origin, WAFFO_STORE_SLUG: 'local-test-store',
+  WAFFO_STORE_ID: 'STO_local',
   WAFFO_WEBHOOK_PUBLIC_KEY: hook.publicKey.export({ type: 'spki', format: 'pem' }),
   WAFFO_PRODUCT_ID_STANDARD: 'PROD_local_29', WAFFO_PRODUCT_ID_FIRST: 'PROD_local_19',
 };
@@ -27,7 +28,7 @@ const fakeWaffo = async (url, init) => {
   const body = JSON.parse(init.body);
   const id = 'cs_' + crypto.randomBytes(6).toString('hex');
   sessions.set(id, body);
-  return new Response(JSON.stringify({ data: { sessionId: id, checkoutUrl: `${origin}/__fake-waffo/${id}` } }));
+  return new Response(JSON.stringify({ data: { sessionId: id, checkoutUrl: `${origin}/__fake-waffo/${id}`, expiresAt: new Date(Date.now() + 3600000).toISOString() } }));
 };
 
 async function toRequest(req) {
@@ -59,7 +60,8 @@ http.createServer(async (req, res) => {
       id: 'PAY_' + m[1], eventType: 'order.completed', eventId: 'PAY_' + m[1], storeId: 'STO_local', mode: 'test',
       timestamp: new Date().toISOString(),
       data: { orderId: 'ORD_' + m[1], buyerEmail: s.buyerEmail, currency: s.currency, paymentStatus: 'succeeded',
-        listPrice: { subtotal: price, total: price } },
+        listPrice: { subtotal: price, total: price },
+        productName: price === '19.00' ? 'SBA Form 413 Download (First)' : 'SBA Form 413 Download' },
     };
     const raw = JSON.stringify(event), t = Date.now();
     const v1 = crypto.sign('sha256', Buffer.from(`${t}.${raw}`), hook.privateKey).toString('base64');

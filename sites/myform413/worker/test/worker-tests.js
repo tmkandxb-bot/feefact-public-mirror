@@ -16,26 +16,30 @@ function makeEnv() {
   return {
     DB: d1(), WAFFO_ENVIRONMENT: 'test', SITE_ORIGIN: 'https://myform413.com',
     WAFFO_STORE_SLUG: 'test-store',
+    WAFFO_STORE_ID: 'STO_1',
     WAFFO_WEBHOOK_PUBLIC_KEY: pem(hook.publicKey, 'spki'),
     WAFFO_PRODUCT_ID_STANDARD: 'PROD_std', WAFFO_PRODUCT_ID_FIRST: 'PROD_first',
   };
 }
 
-function fakeWaffo(calls) {
+function fakeWaffo(calls, expiresAt) {
   return async (url, init) => {
     const sessionId = 'cs_' + crypto.randomUUID();
     calls.push({ url, init, body: JSON.parse(init.body), sessionId });
-    return new Response(JSON.stringify({ data: { sessionId, checkoutUrl: 'https://checkout.waffo.ai/cs_1', expiresAt: 'x' } }));
+    return new Response(JSON.stringify({ data: { sessionId, checkoutUrl: 'https://checkout.waffo.ai/cs_1', expiresAt } }));
   };
 }
 
 const TOKEN = 'a'.repeat(64);
-const FORM_ID = '1'.repeat(32);
-const OTHER_FORM = '2'.repeat(32);
-async function checkout(env, email, formId = FORM_ID, calls = []) {
+const APPLICANT = '1'.repeat(64);
+const OTHER_APPLICANT = '2'.repeat(64);
+const CREATED = '2026-01-01T11:00:00.000Z';
+const EXPIRES = '2026-01-01T13:00:00.000Z';
+async function checkout(env, email, applicantHash = APPLICANT, expiresAt = EXPIRES) {
+  const calls = [];
   const res = await handleCheckout(new Request('https://myform413.com/api/checkout', {
-    method: 'POST', body: JSON.stringify({ email, token: TOKEN, formId }),
-  }), env, { fetch: fakeWaffo(calls) });
+    method: 'POST', body: JSON.stringify({ email, token: TOKEN, applicantHash }),
+  }), env, { fetch: fakeWaffo(calls, expiresAt), now: () => Date.parse(CREATED) });
   return { res, body: await res.json(), calls };
 }
 
@@ -55,13 +59,14 @@ function completed(subtotal, extra = {}) {
     data: {
       orderId: 'ORD_1', buyerEmail: 'a@example.com', currency: 'USD', paymentStatus: 'succeeded',
       listPrice: { subtotal, total: subtotal }, paymentLast4: '4242',
+      productName: subtotal === '29.00' ? 'SBA Form 413 Download' : 'SBA Form 413 Download (First)',
     },
     ...extra,
   };
 }
 
-async function status(env, orderId, token = TOKEN, formId = FORM_ID) {
-  const r = await handleOrderStatus(new Request(`https://myform413.com/api/order-status?order=${orderId}&token=${token}&form=${formId}`), env);
+async function status(env, orderId, token = TOKEN, applicantHash = APPLICANT) {
+  const r = await handleOrderStatus(new Request(`https://myform413.com/api/order-status?order=${orderId}&token=${token}&applicant=${applicantHash}`), env);
   return r.json();
 }
 
@@ -91,16 +96,17 @@ test('checkout: first order is $19 and uses only Test Store Slug auth', async ()
 test('checkout rejects bad input and missing config', async () => {
   const env = makeEnv();
   assert.equal((await checkout(env, 'nope')).res.status, 400);
-  assert.equal((await checkout(env, 'a@example.com', 'bad-form')).res.status, 400);
+  assert.equal((await checkout(env, 'a@example.com', 'raw applicant name')).res.status, 400);
+  assert.equal((await checkout(env, 'a@example.com', APPLICANT, 'bad expiry')).res.status, 502);
   assert.equal((await checkout({ ...env, WAFFO_STORE_SLUG: '' }, 'a@example.com')).res.status, 503);
   const live = await checkout({ ...env, WAFFO_ENVIRONMENT: 'prod' }, 'a@example.com');
   assert.equal(live.res.status, 503);
   assert.equal(live.calls.length, 0);
 });
 
-test('webhook records minimal fields but never guesses the order, even with undocumented IDs', async () => {
+test('webhook records minimal fields but ignores undocumented IDs for an expired session', async () => {
   const env = makeEnv();
-  const first = (await checkout(env, 'a@example.com')).body;
+  const first = (await checkout(env, 'a@example.com', APPLICANT, '2026-01-01T11:30:00.000Z')).body;
   const order = await env.DB.prepare('SELECT waffo_session_id FROM orders WHERE id = ?1').bind(first.orderId).first();
   const ev = completed('19.00');
   ev.data.orderMerchantExternalId = first.orderId;
@@ -126,24 +132,41 @@ async function matchStub(env, orderId) {
   return { documentedSessionId: () => order.waffo_session_id };
 }
 
-test('when a trusted session ID is available, only the paid form unlocks and future orders cost $29', async () => {
+test('signed webhook fallback unlocks only the paid applicant and moves future orders to $29', async () => {
   const env = makeEnv();
-  const first = (await checkout(env, 'a@example.com')).body;
-  const another = (await checkout(env, 'a@example.com', OTHER_FORM)).body;
+  const first = (await checkout(env, ' A@Example.COM ')).body;
   const ev = completed('19.00');
-  assert.equal((await handleWebhook(signedWebhook(ev), env, await matchStub(env, first.orderId))).status, 200);
+  assert.equal((await handleWebhook(signedWebhook(ev), env)).status, 200);
   assert.equal((await status(env, first.orderId)).paid, true);
   assert.equal((await status(env, first.orderId)).paid, true);
   assert.equal((await status(env, first.orderId, 'b'.repeat(64))).paid, false);
-  assert.equal((await status(env, first.orderId, TOKEN, OTHER_FORM)).paid, false);
-  assert.equal((await status(env, another.orderId, TOKEN, OTHER_FORM)).paid, false);
-  const replay = await handleWebhook(signedWebhook({ ...ev, eventId: 'PAY_2' }), env, await matchStub(env, another.orderId));
-  assert.equal((await replay.json()).duplicate, true);
-  assert.equal((await status(env, another.orderId, TOKEN, OTHER_FORM)).paid, false);
-  const second = await checkout(env, 'a@example.com', OTHER_FORM);
+  assert.equal((await status(env, first.orderId, TOKEN, OTHER_APPLICANT)).paid, false);
+  const second = await checkout(env, 'a@example.com', OTHER_APPLICANT);
   assert.equal(second.body.tier, 'standard');
   assert.equal(second.body.amount, '29.00');
   assert.equal(second.calls[0].body.productId, 'PROD_std');
+  assert.equal((await status(env, second.body.orderId, TOKEN, OTHER_APPLICANT)).paid, false);
+  const replay = await handleWebhook(signedWebhook({ ...ev, eventId: 'PAY_2' }), env);
+  assert.equal((await replay.json()).duplicate, true);
+  const standard = completed('29.00', { eventId: 'PAY_3' });
+  standard.data.orderId = 'ORD_2';
+  await handleWebhook(signedWebhook(standard), env);
+  assert.equal((await status(env, second.body.orderId, TOKEN, OTHER_APPLICANT)).paid, true);
+});
+
+test('fallback refuses ambiguous applicants; the future trusted session-ID seam still works', async () => {
+  const env = makeEnv();
+  const first = (await checkout(env, 'a@example.com')).body;
+  const second = (await checkout(env, 'a@example.com', OTHER_APPLICANT)).body;
+  await handleWebhook(signedWebhook(completed('19.00')), env);
+  assert.equal((await env.DB.prepare('SELECT processing_status FROM webhook_events').first()).processing_status, 'ambiguous');
+  assert.equal((await status(env, first.orderId)).paid, false);
+  assert.equal((await status(env, second.orderId, TOKEN, OTHER_APPLICANT)).paid, false);
+  const exact = completed('19.00', { eventId: 'PAY_2' });
+  exact.data.orderId = 'ORD_2';
+  await handleWebhook(signedWebhook(exact), env, await matchStub(env, second.orderId));
+  assert.equal((await status(env, second.orderId, TOKEN, OTHER_APPLICANT)).paid, true);
+  assert.equal((await status(env, first.orderId)).paid, false);
 });
 
 test('webhook: bad, tampered, stale or missing signatures are rejected and unlock nothing', async () => {
@@ -163,23 +186,31 @@ test('webhook: bad, tampered, stale or missing signatures are rejected and unloc
   assert.equal(await verifyWebhookSignature('{}', 't=abc,v1=zz', env.WAFFO_WEBHOOK_PUBLIC_KEY), false);
 });
 
-test('webhook: wrong amount, wrong mode or non-payment events do not unlock', async () => {
+test('webhook: wrong amount, product, currency, store, mode or event type does not unlock', async () => {
   const env = makeEnv();
   const { orderId } = (await checkout(env, 'a@example.com')).body;
   const match = await matchStub(env, orderId);
   await handleWebhook(signedWebhook(completed('1.00')), env, match);
+  const wrongProduct = completed('19.00', { eventId: 'PAY_WRONG_PRODUCT' });
+  wrongProduct.data.orderId = 'ORD_WRONG_PRODUCT';
+  wrongProduct.data.productName = 'Unexpected product';
+  await handleWebhook(signedWebhook(wrongProduct), env);
+  const wrongCurrency = completed('19.00', { eventId: 'PAY_WRONG_CURRENCY' });
+  wrongCurrency.data.orderId = 'ORD_WRONG_CURRENCY';
+  wrongCurrency.data.currency = 'EUR';
+  await handleWebhook(signedWebhook(wrongCurrency), env);
+  await handleWebhook(signedWebhook(completed('19.00', { storeId: 'STO_OTHER', eventId: 'PAY_WRONG_STORE' })), env);
   await handleWebhook(signedWebhook(completed('19.00', { mode: 'prod', eventId: 'PAY_2' })), env, match);
   await handleWebhook(signedWebhook({ ...completed('19.00'), eventType: 'refund.succeeded', eventId: 'R1' }), env, match);
   assert.equal((await status(env, orderId)).paid, false);
-  assert.equal((await env.DB.prepare('SELECT processing_status FROM webhook_events WHERE event_id = ?1').bind('PAY_1').first()).processing_status, 'amount_mismatch');
-  assert.equal((await env.DB.prepare('SELECT count(*) AS count FROM webhook_events').first()).count, 1);
+  assert.equal((await env.DB.prepare('SELECT processing_status FROM webhook_events WHERE event_id = ?1').bind('PAY_1').first()).processing_status, 'amount_or_product_mismatch');
+  assert.equal((await env.DB.prepare('SELECT count(*) AS count FROM webhook_events').first()).count, 3);
 });
 
 test('webhook: a redelivery after a failed order update still marks the order paid', async () => {
   const env = makeEnv();
   const { orderId } = (await checkout(env, 'a@example.com')).body;
   const ev = completed('19.00');
-  const match = await matchStub(env, orderId);
   const db = env.DB;
   env.DB = { ...db, prepare(sql) {
     if (/^INSERT INTO webhook_events/.test(sql.trim())) {
@@ -187,9 +218,9 @@ test('webhook: a redelivery after a failed order update still marks the order pa
     }
     return db.prepare(sql);
   } };
-  await assert.rejects(handleWebhook(signedWebhook(ev), env, match));
+  await assert.rejects(handleWebhook(signedWebhook(ev), env));
   assert.equal((await status({ ...env, DB: db }, orderId)).paid, false);
   env.DB = db;
-  assert.equal((await handleWebhook(signedWebhook(ev), env, match)).status, 200);
+  assert.equal((await handleWebhook(signedWebhook(ev), env)).status, 200);
   assert.equal((await status(env, orderId)).paid, true);
 });

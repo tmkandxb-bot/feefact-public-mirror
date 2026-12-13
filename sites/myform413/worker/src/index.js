@@ -1,13 +1,15 @@
 // MyForm413 payment Worker: /api/checkout, /api/waffo-webhook, /api/order-status.
 // Filling the form stays free and local; only the export (PDF download) is paid.
 import { createCheckoutSession, verifyWebhookSignature } from './waffo.js';
-import { CURRENCY, PRICES, tierFor, productIdFor, toCents } from './pricing.js';
+import { CURRENCY, PRICES, tierFor, productIdFor, webhookProductId, toCents } from './pricing.js';
 
 const enc = new TextEncoder();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const ORDER_RE = /^mf413_[a-f0-9]{32}$/;
-const FORM_RE = /^[a-f0-9]{32}$/;
+const APPLICANT_HASH_RE = /^[a-f0-9]{64}$/;
+const PENDING_AT = `mode = 'test' AND status = 'pending' AND email = ?1 AND currency = ?2
+  AND amount_cents = ?3 AND product_id = ?4 AND ?5 BETWEEN created_at_ms AND expires_at_ms`;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -31,7 +33,7 @@ function isTestConfigured(env) {
 }
 
 function configured(env) {
-  return isTestConfigured(env) && env.WAFFO_STORE_SLUG &&
+  return isTestConfigured(env) && env.WAFFO_STORE_SLUG && env.WAFFO_STORE_ID &&
     env.WAFFO_PRODUCT_ID_STANDARD && env.WAFFO_PRODUCT_ID_FIRST && env.SITE_ORIGIN;
 }
 
@@ -49,21 +51,24 @@ export async function handleCheckout(request, env, deps = {}) {
   try { input = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400); }
   const email = String((input && input.email) || '').trim().toLowerCase();
   const token = String((input && input.token) || '');
-  const formId = String((input && input.formId) || '');
+  const applicantHash = input && input.applicantHash;
   if (!EMAIL_RE.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
   if (!TOKEN_RE.test(token)) return json({ error: 'Invalid export token.' }, 400);
-  if (!FORM_RE.test(formId)) return json({ error: 'Invalid form ID.' }, 400);
+  if (typeof applicantHash !== 'string' || !APPLICANT_HASH_RE.test(applicantHash)) {
+    return json({ error: 'Enter the applicant’s full name before checkout.' }, 400);
+  }
 
   // The price tier is decided here, never by the browser.
   const tier = tierFor(await hasPaidBefore(env, email));
   const price = PRICES[tier];
   const orderId = newOrderId();
-  const now = new Date().toISOString();
+  const productId = productIdFor(env, tier);
+  const createdAt = deps.now ? deps.now() : Date.now();
 
   let session;
   try {
     session = await createCheckoutSession(env, {
-      productId: productIdFor(env, tier),
+      productId,
       currency: CURRENCY,
       buyerEmail: email,
       successUrl: `${env.SITE_ORIGIN.replace(/\/$/, '')}/?paid=${orderId}#start`,
@@ -74,10 +79,16 @@ export async function handleCheckout(request, env, deps = {}) {
     return json({ error: 'Could not start checkout. Please try again.' }, 502);
   }
 
+  const expiresAt = Date.parse(session.expiresAt);
+  if (!Number.isFinite(expiresAt) || expiresAt <= createdAt) {
+    return json({ error: 'Waffo did not return a valid checkout expiry.' }, 502);
+  }
   await env.DB.prepare(
-    `INSERT INTO orders (id, form_id, email, token_hash, tier, amount_cents, currency, mode, status, waffo_session_id, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'test', 'pending', ?8, ?9)`
-  ).bind(orderId, formId, email, await sha256Hex(token), tier, price.cents, CURRENCY, session.sessionId, now).run();
+    `INSERT INTO orders (id, applicant_hash, email, token_hash, tier, product_id, amount_cents, currency,
+       mode, status, waffo_session_id, created_at_ms, expires_at_ms)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'test', 'pending', ?9, ?10, ?11)`
+  ).bind(orderId, applicantHash, email, await sha256Hex(token), tier, productId,
+    price.cents, CURRENCY, session.sessionId, createdAt, expiresAt).run();
 
   return json({ orderId, tier, amount: price.amount, currency: CURRENCY, checkoutUrl: session.checkoutUrl });
 }
@@ -87,8 +98,30 @@ function documentedSessionId() {
   return null;
 }
 
+async function matchOrder(db, sessionId, productId, email, currency, amount, paidAt) {
+  if (sessionId) {
+    const order = await db.prepare(
+      "SELECT id, currency, amount_cents, product_id FROM orders WHERE waffo_session_id = ?1 AND mode = 'test'"
+    ).bind(sessionId).first();
+    if (!order) return { status: 'unmatched' };
+    if (amount !== order.amount_cents || currency !== order.currency || productId !== order.product_id) {
+      return { status: 'amount_or_product_mismatch' };
+    }
+    return { orderId: order.id, status: 'unmatched' };
+  }
+  if (!EMAIL_RE.test(email) || !productId || amount === null || currency !== CURRENCY || !Number.isFinite(paidAt)) {
+    return { status: 'unmatched' };
+  }
+  const criteria = [email, currency, amount, productId, paidAt];
+  const { count, order_id } = await db.prepare(
+    `SELECT COUNT(*) AS count, MIN(id) AS order_id FROM orders WHERE ${PENDING_AT}`
+  ).bind(...criteria).first();
+  if (count !== 1) return { status: count > 1 ? 'ambiguous' : 'unmatched' };
+  return { orderId: order_id, status: 'unmatched', criteria };
+}
+
 export async function handleWebhook(request, env, deps = {}) {
-  if (!isTestConfigured(env)) return json({ error: 'Webhook is not configured for Test Mode.' }, 503);
+  if (!isTestConfigured(env) || !env.WAFFO_STORE_ID) return json({ error: 'Webhook is not configured for Test Mode.' }, 503);
   // Verify against the raw body, before any parsing.
   const raw = await request.text();
   const ok = await verifyWebhookSignature(
@@ -99,6 +132,7 @@ export async function handleWebhook(request, env, deps = {}) {
   let event;
   try { event = JSON.parse(raw); } catch { return json({ error: 'Invalid JSON.' }, 400); }
   if (!event || event.mode !== 'test') return json({ received: true, ignored: 'mode' });
+  if (event.storeId !== env.WAFFO_STORE_ID) return json({ received: true, ignored: 'store' });
   const data = event.data || {};
   if (event.eventType !== 'order.completed' || data.paymentStatus !== 'succeeded') {
     return json({ received: true, ignored: 'type or status' });
@@ -112,11 +146,8 @@ export async function handleWebhook(request, env, deps = {}) {
   const currency = typeof data.currency === 'string' ? data.currency : null;
   const buyerEmail = typeof data.buyerEmail === 'string' ? data.buyerEmail.trim().toLowerCase() : '';
   const sessionId = (deps.documentedSessionId || documentedSessionId)(event);
-  const order = sessionId ? await env.DB.prepare(
-    "SELECT id, currency, amount_cents FROM orders WHERE waffo_session_id = ?1 AND mode = 'test'"
-  ).bind(sessionId).first() : null;
-  const matchesQuote = order && paidCents === order.amount_cents && currency === order.currency;
-  const processingStatus = order ? 'amount_mismatch' : 'unmatched';
+  const paidAt = Date.parse(data.paymentTimestamp ?? event.timestamp);
+  const match = await matchOrder(env.DB, sessionId, webhookProductId(env, data.productName), buyerEmail, currency, paidCents, paidAt);
   const insert = env.DB.prepare(
     `INSERT INTO webhook_events
        (event_id, mode, waffo_order_id, buyer_email_hash, currency, amount_cents, payment_status, event_at, received_at, processing_status)
@@ -126,15 +157,18 @@ export async function handleWebhook(request, env, deps = {}) {
      ON CONFLICT DO NOTHING`
   ).bind(event.eventId, data.orderId, buyerEmail ? await sha256Hex(buyerEmail) : null, currency, paidCents,
     data.paymentStatus, typeof event.timestamp === 'string' ? event.timestamp : null, now,
-    matchesQuote ? order.id : null, matchesQuote ? 'unmatched' : processingStatus);
+    match.orderId || null, match.status);
   let inserted;
-  if (matchesQuote) {
+  if (match.orderId) {
+    const eligibility = match.criteria
+      ? `AND (SELECT COUNT(*) FROM orders WHERE ${PENDING_AT}) = 1` : '';
     [, inserted] = await env.DB.batch([env.DB.prepare(
-      `UPDATE orders SET waffo_order_id = ?1, status = 'paid', paid_at = ?2
-       WHERE id = ?3 AND status = 'pending'
-       AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE event_id = ?4 OR waffo_order_id = ?1)
-       AND NOT EXISTS (SELECT 1 FROM orders WHERE waffo_order_id = ?1)`
-    ).bind(data.orderId, now, order.id, event.eventId), insert]);
+      `UPDATE orders SET waffo_order_id = ?6, status = 'paid', paid_at = ?7
+       WHERE id = ?8 AND status = 'pending'
+       ${eligibility}
+       AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE event_id = ?9 OR waffo_order_id = ?6)
+       AND NOT EXISTS (SELECT 1 FROM orders WHERE waffo_order_id = ?6)`
+    ).bind(...(match.criteria || [null, null, null, null, null]), data.orderId, now, match.orderId, event.eventId), insert]);
   } else {
     inserted = await insert.run();
   }
@@ -146,10 +180,10 @@ export async function handleOrderStatus(request, env) {
   const url = new URL(request.url);
   const id = url.searchParams.get('order') || '';
   const token = url.searchParams.get('token') || '';
-  const formId = url.searchParams.get('form') || '';
-  if (!ORDER_RE.test(id) || !TOKEN_RE.test(token) || !FORM_RE.test(formId)) return json({ paid: false }, 400);
-  const order = await env.DB.prepare("SELECT status, token_hash, tier FROM orders WHERE id = ?1 AND form_id = ?2 AND mode = 'test'")
-    .bind(id, formId).first();
+  const applicantHash = url.searchParams.get('applicant') || '';
+  if (!ORDER_RE.test(id) || !TOKEN_RE.test(token) || !APPLICANT_HASH_RE.test(applicantHash)) return json({ paid: false }, 400);
+  const order = await env.DB.prepare("SELECT status, token_hash, tier FROM orders WHERE id = ?1 AND applicant_hash = ?2 AND mode = 'test'")
+    .bind(id, applicantHash).first();
   if (!order || order.token_hash !== await sha256Hex(token)) return json({ paid: false }, 404);
   return json({ paid: order.status === 'paid', tier: order.tier });
 }
