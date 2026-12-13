@@ -15,6 +15,25 @@ it('discloses the actual AI model and limits the output to text prompts', () => 
   expect(terms).toContain('Breach and termination');
 });
 
+it('refunds the unused prepaid portion pro rata when PhotoAnim terminates without user breach', () => {
+  expect(pages['../terms/index.html']).toContain('other than your breach of these Terms, we will refund the prepaid, unused portion of your purchase on a pro-rata basis');
+  expect(pages['../refund/index.html']).toContain('refund the prepaid, unused portion of your purchase on a pro-rata basis');
+});
+
+it('limits free-pass email use, explains deletion requests, and lists Waffo Prompt Sift', () => {
+  const privacy = pages['../privacy/index.html'];
+  expect(privacy).toContain('only to send the verification code and to determine your eligibility for the free daily quota');
+  expect(privacy).toContain('request deletion of your free-pass email record at any time by emailing <a href="mailto:admin@photoanim.net">admin@photoanim.net</a>');
+  expect(privacy).toContain('<strong>Waffo Prompt Sift:</strong>');
+  expect(privacy).not.toContain('pending operator confirmation');
+});
+
+it('states Pro auto-renewal and end-of-period cancellation on the pricing card', () => {
+  const pricing = pages['../pricing/index.html'];
+  expect(pricing).toContain('Renews automatically every month until you cancel');
+  expect(pricing).toContain('Cancel anytime; Pro stays active until the end of the paid month');
+});
+
 it('identifies both paid plans as digital products and names the Merchant of Record', () => {
   const refund = pages['../refund/index.html'];
   expect(refund).toContain('The 200 Credits Pack and Pro Monthly are digital products.');
