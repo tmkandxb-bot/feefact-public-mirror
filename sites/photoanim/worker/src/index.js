@@ -1610,9 +1610,10 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
     return json({ received: true, duplicate, recorded: true, matchedOrder: Boolean(order) });
   }
 
-  if (eventType === 'subscription.renewed') {
-    // The billing period rolled forward: access runs to the new period end and the 1,000
-    // conversions start counting again from the new period start.
+  if (eventType === 'subscription.renewed' || eventType === 'subscription.recovered') {
+    // The billing period rolled forward (a renewal, or an overdue renewal collected on retry):
+    // access runs to the new period end and the 1,000 conversions start counting again from
+    // the new period start.
     if (!waffoOrderId) return json({ received: true, duplicate, ignored: 'missing_order_id' });
     const periodEnd = waffoPeriodEnd(data.currentPeriodEnd);
     const periodStart = waffoPeriodStart(data.currentPeriodStart);

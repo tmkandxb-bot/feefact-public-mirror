@@ -134,11 +134,13 @@ test('Prompt Sift: block and review withhold all prompts with a friendly 422 and
     const body = await res.json();
     assert.equal(body.code, verdict === 'block' ? 'CONTENT_BLOCKED' : 'CONTENT_REVIEW');
     assert.equal(body.results, undefined);
-    assert.deepEqual(body.images, [2]);
+    // Scans run concurrently, so which image got the second scan varies.
+    assert.equal(body.images.length, 1);
+    assert.ok([1, 2, 3].includes(body.images[0]));
     assert.equal(body.quotaReturned, true);
     assert.match(body.error, verdict === 'block' ? /doesn't meet our usage guidelines/ : /closer safety review/);
     assert.equal(sift.calls.length, 3);
-    assert.deepEqual(body.moderationRequestIds, ['REQ_test_1', 'REQ_test_2', 'REQ_test_3']);
+    assert.deepEqual([...body.moderationRequestIds].sort(), ['REQ_test_1', 'REQ_test_2', 'REQ_test_3']);
     // Every verdict is on record, nothing counted against the Pro allowance, no history saved.
     assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM moderation_checks WHERE conversion_id = ?').get(body.conversionId).n, 3);
     assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM pro_usage').get().n, 0);
@@ -318,6 +320,18 @@ test('Pro Monthly: 1,000 conversions per billing period; subscription.renewed st
   const fresh = await convert(env, { code, images: 10, sift: fakeSift(), now: renewNow });
   assert.equal(fresh.status, 200);
   assert.equal((await fresh.json()).remaining, 990);
+
+  // An overdue renewal collected on retry (subscription.recovered) restores access after expiry.
+  const lateNow = Date.parse('2027-02-14T09:00:00Z');
+  assert.equal((await convert(env, { code, images: 1, sift: fakeSift(), now: lateNow })).status, 402);
+  const recovered = await webhook(env, evt('subscription.recovered', 'ORD_pro_1-2027-02-14T09:00:00.000Z', {
+    orderId: 'ORD_pro_1', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    billingPeriod: 'monthly', currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: lateNow });
+  assert.equal(recovered.status, 200);
+  const back = await convert(env, { code, images: 1, sift: fakeSift(), now: lateNow });
+  assert.equal(back.status, 200);
+  assert.equal((await back.json()).remaining, 999);
 
   // A renewal for a subscription not activated here is retried, not dropped.
   const early = await webhook(env, evt('subscription.renewed', 'ORD_unknown-renewed-2027-02-12', {

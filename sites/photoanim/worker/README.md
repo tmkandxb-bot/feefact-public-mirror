@@ -64,7 +64,7 @@ The 5/day free pass is granted only after the user proves they receive mail at t
 - `POST /api/waffo-webhook` — Verifies `X-Waffo-Signature` (`t=<ms>,v1=<base64>`, RSA-SHA256 over `` `${t}.${rawBody}` `` with `WAFFO_WEBHOOK_PUBLIC_KEY`) on the untouched raw body before parsing, 45-minute timestamp window (Waffo retries replay the original `t`); accepts only `storeId = WAFFO_STORE_ID` and `mode = "test"`; deduplicates by `(eventType, eventId)`. Orders are matched by `orderMerchantExternalId` (else the stored Waffo order id); unmatched events grant nothing.
   - `order.completed` (Credits): checks product amount and currency against the plan, then issues the 200-credit code once and records the payment id.
   - `subscription.activated` (Pro): issues the Pro code with access to the end of `currentPeriodEnd` (UTC, end of that date) and the usage period from `currentPeriodStart`. `subscription.payment_succeeded` only records the receipt in `waffo_payments` (Waffo sends both on the first charge; access comes from activation).
-  - `subscription.renewed`: moves access end and usage period start forward only (new 1,000 count); `409` until the activation is known so Waffo retries. `subscription.canceled`: marks the subscription canceled, access stays to the paid period end.
+  - `subscription.renewed` / `subscription.recovered` (overdue renewal collected on retry): moves access end and usage period start forward only (new 1,000 count); `409` until the activation is known so Waffo retries. `subscription.canceled`: marks the subscription canceled, access stays to the paid period end.
   - Waffo refunds are not handled in this build.
 - `GET /api/order-status?order=<orderId>&token=<token>` — Polled by `/payment-success/` to retrieve the issued credit code once paid (including `partially_refunded` orders with remaining credits).
 - `GET /api/credits/status` — Validates `X-Credit-Code` (or `?code=`) and returns balance, subscription status, and features.
@@ -90,7 +90,7 @@ The 5/day free pass is granted only after the user proves they receive mail at t
    wrangler secret put WAFFO_PRIVATE_KEY          # Test Mode API Key private key (PEM)
    wrangler secret put WAFFO_WEBHOOK_PUBLIC_KEY   # Test Mode webhook public key (PEM)
    ```
-   Register `https://photoanim.net/api/waffo-webhook` on the Waffo PhotoAnim store (Test Mode) for `order.completed`, `subscription.activated`, `subscription.payment_succeeded`, `subscription.renewed`, `subscription.canceled`.
+   Register `https://photoanim.net/api/waffo-webhook` on the Waffo PhotoAnim store (Test Mode) for `order.completed`, `subscription.activated`, `subscription.payment_succeeded`, `subscription.renewed`, `subscription.recovered`, `subscription.canceled`.
 4. Register `https://photoanim.net/api/dodo-webhook` in Dodo Payments (Test Mode) for events: `payment.succeeded`, `subscription.active`, `subscription.renewed`, `subscription.cancelled`, `subscription.expired`, `subscription.failed`, `subscription.on_hold`, `refund.succeeded`.
 5. Review account (Waffo account review): `node scripts/review-account.mjs --email waffotester@gmail.com --expires YYYY-MM-DD > review.sql`, then `wrangler d1 execute photoanim --remote --file=review.sql`. It creates a Pro (highest tier) credit code for that email with no payment behind it, ending at `--expires`; the code is printed on stderr only. Delete `review.sql` afterwards.
 6. DNS reminder: **never modify MX or SPF records** on `photoanim.net` (Tencent Exmail is active).
