@@ -27,10 +27,10 @@
     <div class="wrap-prose prose">
       <span class="eyebrow">Legal</span>
       <h1>Privacy Policy</h1>
-      <p class="small">Last updated: November 29, 2026 · Operator: PhotoAnim (<a href="mailto:admin@photoanim.net">admin@photoanim.net</a>)</p>
+      <p class="small">Last updated: December 12, 2026 · Operator: PhotoAnim (<a href="mailto:admin@photoanim.net">admin@photoanim.net</a>)</p>
 
       <div class="notice-card">
-        <strong>Summary:</strong> Uploaded images are processed in memory only and never stored on disk. PhotoAnim does not generate images, videos or audio. Payments are handled by Dodo Payments.
+        <strong>Summary:</strong> Uploaded images are processed in memory only and never stored on disk. PhotoAnim does not generate images, videos or audio. Payments are handled by Waffo.
       </div>
 
       <h2>1. Uploaded Images (In-Memory Processing Only)</h2>
@@ -39,7 +39,7 @@
 
       <h2>2. Data We Collect</h2>
       <ul>
-        <li><strong>Billing and credit code records:</strong> When you purchase the $4.99 / 200 credits one-time pack or the $9.99/month Pro subscription, checkout is processed by <strong>Dodo Payments</strong>. We do not see or store your credit card or bank details. We receive and store your email address, order reference, plan type, credit code, and remaining credit balance so we can honor your purchase and restore your code if you contact support.</li>
+        <li><strong>Billing and credit code records:</strong> When you purchase the $4.99 / 200 credits one-time pack or the $9.99/month Pro subscription, checkout is processed by <strong>Waffo</strong>. We do not see or store your credit card or bank details. We receive and store your email address, order reference, plan type, credit code, and remaining credit balance so we can honor your purchase and restore your code if you contact support.</li>
         <li><strong>Abuse prevention, email verification, and daily free quota:</strong> To enforce the 1-try guest limit and 5 conversions/day free quota, our Worker processes a hashed network identifier (IP hash) and daily usage counters in Cloudflare D1. Activating the 5 conversions/day free pass requires verifying a supported mainstream email address (disposable/temporary email domains are blocked) with a one-time 6-digit verification code sent via <strong>Resend</strong> (plain-text verification email only; sender address to be configured by the operator, e.g. <code>verify@photoanim.net</code>, currently pending configuration). During verification, our Worker stores your canonicalized email address, a salted SHA-256 hash of the verification code (the plain-text code is never stored or logged), a hashed IP address, attempt counts, and timestamps in Cloudflare D1 (<code>email_verifications</code>). Codes expire after <strong>10 minutes</strong>, are single-use (locked after 5 wrong guesses), and are rate-limited to 1 send per mailbox per 60 seconds, 5 per mailbox per 24 hours, and 10 per IP per 24 hours. Once verified, our Worker stores your canonicalized email address, the SHA-256 hash of your free-pass token, the verification timestamp (<code>verified_at</code>), and creation timestamp in Cloudflare D1 (<code>free_passes</code>) solely to bind one free pass per mailbox and enforce the 5 conversions/day free quota (alongside a per-IP daily limit). We do not send marketing emails and use this address for no other purpose.</li>
         <li><strong>Browser local storage:</strong> Your browser stores your active credit code (if you enter or receive one), your free-pass token (if you activate the 5 conversions/day free tier), local daily usage counters, recent checkout order references (order ID, plan, and timestamp—no email address is stored in <code>localStorage</code>), and—on paid plans—your hashed per-code prompt history in <code>localStorage</code>. Prompt handoffs to the AI Prompt Optimizer use one-shot <code>sessionStorage</code>. You can clear prompt history or disconnect your credit code at any time from the homepage.</li>
       </ul>
@@ -49,7 +49,7 @@
         <li><strong>Cloudflare:</strong> Hosts our static pages (Cloudflare Pages) and API Worker (Cloudflare Workers) and provides DDoS and transport security.</li>
         <li><strong>Google Gemini API:</strong> Receives the in-memory image payload solely to return a text prompt description.</li>
         <li><strong>Resend:</strong> Delivers one-time 6-digit plain-text email verification codes for activating the 5 conversions/day free pass (operator sender configuration pending).</li>
-        <li><strong>Dodo Payments:</strong> Processes checkout, payment methods, invoices, tax compliance, and subscription billing. Their privacy practices govern information you enter on the Dodo Payments checkout page.</li>
+        <li><strong>Waffo:</strong> Processes checkout, payment methods, invoices, tax compliance, and subscription billing. Their privacy practices govern information you enter on the Waffo checkout page.</li>
       </ul>
 
       <h2>4. Data Retention and Deletion</h2>
@@ -71,6 +71,7 @@
     <div class="footer-bottom" style="border-top:0;padding-top:0">
       <span>© 2026 PhotoAnim (photoanim.net) · PhotoAnim does not generate images, videos or audio.</span>
       <span><a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="/refund/">Refund</a> · <a href="/disclaimer/">Disclaimer</a></span>
+      <span>Questions or support: <a href="mailto:admin@photoanim.net">admin@photoanim.net</a></span>
     </div>
   </div>
 </footer>

@@ -49,6 +49,12 @@ export function productIdForPlan(env, planId) {
   return '';
 }
 
+export function waffoProductIdForPlan(env, planId) {
+  if (planId === 'credits_200') return String(env.WAFFO_PRODUCT_ID_CREDITS_200 || '').trim();
+  if (planId === 'pro_monthly') return String(env.WAFFO_PRODUCT_ID_PRO_MONTHLY || '').trim();
+  return '';
+}
+
 export function planForProductId(env, productId) {
   if (!productId) return null;
   if (env.DODO_PRODUCT_ID_CREDITS_200 && productId === env.DODO_PRODUCT_ID_CREDITS_200) {
