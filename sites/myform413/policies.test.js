@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 
 const site = fileURLToPath(new URL(".", import.meta.url));
 
-it("links to both policies and support in every MyForm413 footer", () => {
+it("links to the policies and support in every MyForm413 footer", () => {
   const pages = readdirSync(site, { recursive: true }).filter((path) => path.endsWith(".html"));
   expect(pages.length).toBeGreaterThan(0);
 
@@ -14,12 +14,13 @@ it("links to both policies and support in every MyForm413 footer", () => {
     const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? "";
     expect(footer, path).toContain('href="/terms/"');
     expect(footer, path).toContain('href="/refund/"');
+    expect(footer, path).toMatch(/href="\/refund\/">Refund Policy<\/a>\s*(?:·\s*)?<a href="\/privacy\/">Privacy<\/a>/);
     expect(footer, path).toContain('Questions or support: <a');
     expect(footer, path).toContain('href="mailto:hello@myform413.com">hello@myform413.com</a>');
   }
 });
 
-it.each(["terms", "refund"])("publishes /%s/ as a standalone indexed policy", (slug) => {
+it.each(["terms", "refund", "privacy"])("publishes /%s/ as a standalone indexed policy", (slug) => {
   const html = readFileSync(join(site, slug, "index.html"), "utf8");
   const url = `https://myform413.com/${slug}/`;
   const title = html.match(/<title>([^<]+)<\/title>/)?.[1] ?? "";
@@ -29,6 +30,24 @@ it.each(["terms", "refund"])("publishes /%s/ as a standalone indexed policy", (s
   expect(html).toContain(`rel="canonical" href="${url}"`);
   expect(html).toContain('href="/">SBA Form 413 Personal Financial Statement Generator</a>');
   expect(readFileSync(join(site, "sitemap.xml"), "utf8")).toContain(`<loc>${url}</loc>`);
+});
+
+it("explains MyForm413 data handling and order record deletion", () => {
+  const privacy = readFileSync(join(site, "privacy", "index.html"), "utf8");
+  expect(privacy).toContain("Your form answers stay in your browser.");
+  expect(privacy).toContain("When paid checkout is enabled, we store your payment email, a SHA-256 hash of the applicant name");
+  expect(privacy).toContain("Your browser sends the original recovery code to our server when you create a checkout, check your order status, or restore a download.");
+  expect(privacy).toContain("Cloudflare D1) stores only the SHA-256 hash of the code");
+  expect(privacy).toContain("session storage");
+  expect(privacy).toContain("save a draft of your answers in session storage as you edit the form, even before you start checkout");
+  expect(privacy).toContain("local storage keeps order IDs and recovery codes");
+  expect(privacy).toContain("Waffo, our payment processor");
+  expect(privacy).toContain("a buyer email in its payment notification (webhook), we use it to match the payment to an order and store its SHA-256 hash");
+  expect(privacy).toContain("use that hash to check whether the email entered at checkout qualifies for the first-statement price");
+  expect(privacy).toContain("Cloudflare D1 to store order and payment records");
+  expect(privacy).toContain('href="mailto:hello@myform413.com">hello@myform413.com</a> to exercise those rights or request deletion of order-related records');
+  expect(privacy).toContain("except those we are required by law to keep.");
+  expect(privacy).not.toMatch(/\b\d+\s+(?:(?:business|calendar)\s+)?days?\b/i);
 });
 
 it("keeps the launch download offer on the homepage", () => {
