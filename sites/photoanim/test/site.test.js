@@ -21,3 +21,12 @@ it('identifies both paid plans as digital products and names the Merchant of Rec
   expect(refund).toContain('Merchant of Record: Waffo');
   expect(refund).toContain('1,000 image-to-prompt conversions per billing month');
 });
+
+it('discloses output moderation, withheld conversions, and audit records', () => {
+  const disclaimer = pages['../disclaimer/index.html'];
+  expect(disclaimer).toContain('images only, not user-written prompts');
+  expect(disclaimer).toContain('before showing them to you, we scan the generated text with Waffo Prompt Sift');
+  expect(disclaimer).toContain('only if every scan returns <code>allow</code>');
+  expect(disclaimer).toMatch(/<code>review<\/code> or <code>block<\/code>.*instead of delivering.*return its reserved quota or credits/);
+  expect(disclaimer).toContain('<code>requestId</code>), we record it against the conversion for audit spot checks');
+});
