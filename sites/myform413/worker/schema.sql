@@ -10,8 +10,8 @@ CREATE TABLE IF NOT EXISTS orders (
   amount_cents INTEGER NOT NULL,
   currency TEXT NOT NULL,
   mode TEXT NOT NULL CHECK (mode = 'test'),
-  status TEXT NOT NULL,              -- 'pending' | 'paid'
-  waffo_session_id TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL,              -- 'creating' | 'pending' | 'paid'
+  waffo_session_id TEXT UNIQUE,
   waffo_order_id TEXT UNIQUE,
   created_at_ms INTEGER NOT NULL,
   expires_at_ms INTEGER NOT NULL,

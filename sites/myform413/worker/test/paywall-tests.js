@@ -9,21 +9,29 @@ const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 const DRAFT = 'mf413.applicantDraft';
 const ORDER_PREFIX = 'mf413.applicantOrders.';
 
-function loadPage(storage, orders, fetch) {
+function loadPage(storage, orders, fetch, downloadMode = 'test-checkout') {
   const listeners = {};
   const state = { personal: {} };
   const pay = { addEventListener(type, handler) { this.click = handler; } };
+  const restore = { addEventListener(type, handler) { this.click = handler; } };
+  const code = {};
+  const issued = {};
+  const continueButton = {};
   const email = { value: 'a@example.com', focus() {} };
   const msg = { style: {} };
-  const panel = { style: {}, querySelector(s) { return { '.pw-pay': pay, '.pw-email': email, '.pw-msg': msg }[s]; } };
+  const panel = { style: {}, querySelector(s) {
+    return { '.pw-pay': pay, '.pw-email': email, '.pw-msg': msg, '.pw-recovery': code,
+      '.pw-restore': restore, '.pw-issued-code': issued, '.pw-continue': continueButton, '.pw-next': {} }[s];
+  } };
   const nameField = { matches: () => true };
   let downloads = 0;
   const btn = {
+    dataset: { downloadMode },
     closest: () => ({ insertAdjacentElement() {} }),
     addEventListener(type, handler) { this.onClick = handler; },
     click() {
       let stopped = false;
-      const result = this.onClick({ stopImmediatePropagation() { stopped = true; }, preventDefault() {} });
+      const result = this.onClick?.({ stopImmediatePropagation() { stopped = true; }, preventDefault() {} });
       if (!stopped) downloads++;
       return result;
     },
@@ -44,7 +52,7 @@ function loadPage(storage, orders, fetch) {
   });
   listeners.DOMContentLoaded();
   return {
-    btn, pay, location, state,
+    btn, pay, location, state, code, issued, continueButton, restore,
     downloads: () => downloads,
     edit(name) { state.personal.name = name; listeners.input({ target: nameField }); },
   };
@@ -72,6 +80,9 @@ test('paywall permits free re-download by the same normalized applicant name, no
   await page.btn.click();
   assert.equal(page.downloads(), 0);
   await page.pay.click();
+  assert.equal(page.issued.value, checkout[0].token);
+  assert.equal(page.location.href, undefined);
+  page.continueButton.onclick();
   assert.equal(page.location.href, 'https://checkout.example/path');
   assert.deepEqual(Object.keys(checkout[0]).sort(), ['applicantHash', 'email', 'token']);
   paidApplicant = createHash('sha256').update('first applicant').digest('hex');
@@ -102,4 +113,38 @@ test('paywall permits free re-download by the same normalized applicant name, no
   assert.equal(fresh.downloads(), 1);
   assert.deepEqual(statusChecks, [paidApplicant, paidApplicant]);
   assert.equal(checkout.length, 1);
+});
+
+test('the published launch setting bypasses the paywall and makes no payment requests', async () => {
+  const mode = html.match(/id="downloadBtn" data-download-mode="([^"]+)"/)[1];
+  const page = loadPage(new Map(), new Map(), () => assert.fail('launch requests no payment API'), mode);
+  await page.btn.click();
+  assert.equal(page.downloads(), 1);
+  assert.equal(page.pay.click, undefined);
+});
+
+test('a new browser can restore the paid download with the original email, applicant and private code', async () => {
+  const applicantHash = createHash('sha256').update('first applicant').digest('hex');
+  const recoveryCode = 'a'.repeat(64);
+  const calls = [];
+  const page = loadPage(new Map(), new Map(), async (url, init) => {
+    calls.push(url);
+    if (url === '/api/recover') {
+      assert.deepEqual(JSON.parse(init.body), { email: 'a@example.com', applicantHash, recoveryCode });
+      return { ok: true, json: async () => ({ orderId: 'order' }) };
+    }
+    assert.equal(new URL(url, 'https://myform413.com').searchParams.get('applicant'), applicantHash);
+    assert.ok(!url.includes(recoveryCode));
+    assert.equal(init.headers.Authorization, 'Bearer ' + recoveryCode);
+    return { json: async () => ({ paid: true }) };
+  });
+  page.edit('First Applicant');
+  await page.btn.click();
+  assert.equal(page.downloads(), 0);
+  page.code.value = recoveryCode;
+  await page.restore.click();
+  await page.btn.click();
+  assert.equal(page.downloads(), 1);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0], '/api/recover');
 });

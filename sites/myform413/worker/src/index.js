@@ -8,6 +8,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const ORDER_RE = /^mf413_[a-f0-9]{32}$/;
 const APPLICANT_HASH_RE = /^[a-f0-9]{64}$/;
+const CHECKOUT_HOLD_MS = 60_000;
 const PENDING_AT = `mode = 'test' AND status = 'pending' AND email = ?1 AND currency = ?2
   AND amount_cents = ?3 AND product_id = ?4 AND ?5 BETWEEN created_at_ms AND expires_at_ms`;
 
@@ -63,9 +64,22 @@ export async function handleCheckout(request, env, deps = {}) {
   const price = PRICES[tier];
   const orderId = newOrderId();
   const productId = productIdFor(env, tier);
-  const createdAt = deps.now ? deps.now() : Date.now();
+  const clock = deps.now || Date.now;
+  const tokenHash = await sha256Hex(token);
+  const createdAt = clock();
+  const holdUntil = createdAt + CHECKOUT_HOLD_MS;
+  const held = await env.DB.prepare(
+    `INSERT INTO orders (id, applicant_hash, email, token_hash, tier, product_id, amount_cents, currency,
+       mode, status, created_at_ms, expires_at_ms)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'test', 'creating', ?9, ?10
+     WHERE NOT EXISTS (SELECT 1 FROM orders WHERE email = ?3 AND mode = 'test'
+       AND status IN ('creating', 'pending') AND expires_at_ms >= ?9)`
+  ).bind(orderId, applicantHash, email, tokenHash, tier, productId,
+    price.cents, CURRENCY, createdAt, holdUntil).run();
+  if (!held.meta.changes) return json({ error: 'There is already a checkout open for this email. Finish it or wait until it expires before starting another.' }, 409);
 
   let session;
+  let expiresAt;
   try {
     session = await createCheckoutSession(env, {
       productId,
@@ -74,21 +88,19 @@ export async function handleCheckout(request, env, deps = {}) {
       successUrl: `${env.SITE_ORIGIN.replace(/\/$/, '')}/?paid=${orderId}#start`,
       allowPromotionCodes: false,
     }, deps.fetch);
+    expiresAt = Date.parse(session.expiresAt);
+    if (!Number.isFinite(expiresAt) || expiresAt <= clock()) throw new Error('Waffo returned an invalid checkout expiry.');
   } catch (e) {
+    await env.DB.prepare("DELETE FROM orders WHERE id = ?1 AND status = 'creating'").bind(orderId).run();
     console.error(e.message);
     return json({ error: 'Could not start checkout. Please try again.' }, 502);
   }
 
-  const expiresAt = Date.parse(session.expiresAt);
-  if (!Number.isFinite(expiresAt) || expiresAt <= createdAt) {
-    return json({ error: 'Waffo did not return a valid checkout expiry.' }, 502);
-  }
-  await env.DB.prepare(
-    `INSERT INTO orders (id, applicant_hash, email, token_hash, tier, product_id, amount_cents, currency,
-       mode, status, waffo_session_id, created_at_ms, expires_at_ms)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'test', 'pending', ?9, ?10, ?11)`
-  ).bind(orderId, applicantHash, email, await sha256Hex(token), tier, productId,
-    price.cents, CURRENCY, session.sessionId, createdAt, expiresAt).run();
+  const finalized = await env.DB.prepare(
+    `UPDATE orders SET status = 'pending', waffo_session_id = ?2, expires_at_ms = ?3
+     WHERE id = ?1 AND status = 'creating' AND expires_at_ms >= ?4`
+  ).bind(orderId, session.sessionId, expiresAt, clock()).run();
+  if (!finalized.meta.changes) return json({ error: 'Checkout took too long. Please try again.' }, 502);
 
   return json({ orderId, tier, amount: price.amount, currency: CURRENCY, checkoutUrl: session.checkoutUrl });
 }
@@ -179,13 +191,31 @@ export async function handleOrderStatus(request, env) {
   if (!isTestConfigured(env)) return json({ error: 'Not configured.' }, 503);
   const url = new URL(request.url);
   const id = url.searchParams.get('order') || '';
-  const token = url.searchParams.get('token') || '';
+  const token = (request.headers.get('Authorization') || '').replace(/^Bearer /, '');
   const applicantHash = url.searchParams.get('applicant') || '';
   if (!ORDER_RE.test(id) || !TOKEN_RE.test(token) || !APPLICANT_HASH_RE.test(applicantHash)) return json({ paid: false }, 400);
   const order = await env.DB.prepare("SELECT status, token_hash, tier FROM orders WHERE id = ?1 AND applicant_hash = ?2 AND mode = 'test'")
     .bind(id, applicantHash).first();
   if (!order || order.token_hash !== await sha256Hex(token)) return json({ paid: false }, 404);
   return json({ paid: order.status === 'paid', tier: order.tier });
+}
+
+export async function handleRecovery(request, env) {
+  if (!isTestConfigured(env)) return json({ error: 'Recovery is not configured.' }, 503);
+  let input;
+  try { input = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400); }
+  const email = String(input?.email || '').trim().toLowerCase();
+  const { applicantHash, recoveryCode } = input || {};
+  const notFound = () => json({ error: 'No paid download matches that email, applicant name, and recovery code.' }, 404);
+  if (!EMAIL_RE.test(email) || email.length > 254 || typeof applicantHash !== 'string' ||
+      !APPLICANT_HASH_RE.test(applicantHash) || typeof recoveryCode !== 'string' || !/^[a-f0-9]{64}$/.test(recoveryCode)) {
+    return notFound();
+  }
+  const order = await env.DB.prepare(
+    `SELECT id FROM orders WHERE email = ?1 AND applicant_hash = ?2 AND token_hash = ?3
+       AND mode = 'test' AND status = 'paid' LIMIT 1`
+  ).bind(email, applicantHash, await sha256Hex(recoveryCode)).first();
+  return order ? json({ orderId: order.id }) : notFound();
 }
 
 export default {
@@ -200,6 +230,9 @@ export default {
       }
       if (pathname === '/api/order-status') {
         return request.method === 'GET' ? await handleOrderStatus(request, env) : json({ error: 'Method not allowed.' }, 405);
+      }
+      if (pathname === '/api/recover') {
+        return request.method === 'POST' ? await handleRecovery(request, env) : json({ error: 'Method not allowed.' }, 405);
       }
       return json({ error: 'Not found.' }, 404);
     } catch (e) {

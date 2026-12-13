@@ -12,7 +12,7 @@ import { d1 } from './d1-shim.js';
 
 const port = Number(process.argv[2] || 8413);
 const origin = `http://localhost:${port}`;
-const roots = [process.env.MF413_SITE_DIR, new URL('../../', import.meta.url).pathname].filter(Boolean);
+const roots = [new URL('../../', import.meta.url).pathname, process.env.MF413_SITE_DIR].filter(Boolean);
 const hook = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const env = {
   DB: d1(), WAFFO_ENVIRONMENT: 'test', SITE_ORIGIN: origin, WAFFO_STORE_SLUG: 'local-test-store',
@@ -77,6 +77,9 @@ http.createServer(async (req, res) => {
     const file = path.join(root, rel);
     if (file.startsWith(path.resolve(root)) && fs.existsSync(file) && fs.statSync(file).isFile()) {
       res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
+      if (rel === '/index.html' && process.env.MF413_TEST_CHECKOUT === '1') {
+        return res.end(fs.readFileSync(file, 'utf8').replace('data-download-mode="free-launch"', 'data-download-mode="test-checkout"'));
+      }
       return fs.createReadStream(file).pipe(res);
     }
   }

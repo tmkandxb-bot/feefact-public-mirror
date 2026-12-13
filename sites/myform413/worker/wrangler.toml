@@ -9,6 +9,7 @@ routes = [
   { pattern = "myform413.com/api/checkout*", zone_name = "myform413.com" },
   { pattern = "myform413.com/api/waffo-webhook*", zone_name = "myform413.com" },
   { pattern = "myform413.com/api/order-status*", zone_name = "myform413.com" },
+  { pattern = "myform413.com/api/recover", zone_name = "myform413.com" },
 ]
 
 [vars]

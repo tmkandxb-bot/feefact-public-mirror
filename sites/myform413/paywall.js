@@ -5,7 +5,7 @@
   var DRAFT_KEY = 'mf413.applicantDraft';
   var ORDER_PREFIX = 'mf413.applicantOrders.';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
-  var btn, panel, unlockedApplicant = '';
+  var btn, panel, unlockedApplicant = '', preparedApplicant = '';
 
   function randomId(bytes) {
     var b = new Uint8Array(bytes); crypto.getRandomValues(b);
@@ -56,8 +56,9 @@
   }
 
   function checkPaid(order, hash) {
-    return fetch('/api/order-status?order=' + encodeURIComponent(order.orderId) + '&token=' +
-      encodeURIComponent(order.token) + '&applicant=' + encodeURIComponent(hash))
+    return fetch('/api/order-status?order=' + encodeURIComponent(order.orderId) + '&applicant=' + encodeURIComponent(hash), {
+      headers: {Authorization: 'Bearer ' + order.token}
+    })
       .then(function (r) { return r.json(); })
       .then(function (j) { return !!(j && j.paid); })
       .catch(function () { return false; });
@@ -74,10 +75,17 @@
     panel.innerHTML =
       '<p style="margin:0 0 10px"><b>Filling was free.</b> Downloading your completed Form 413 is $29 — $19 for your first statement.</p>' +
       '<label>Email for your payment <input type="email" class="pw-email" autocomplete="email" placeholder="you@example.com"></label>' +
-      '<div class="btnrow" style="margin-top:12px;padding-top:0;border-top:0"><button class="btn pw-pay" type="button">Continue to secure checkout</button></div>' +
+      '<div class="btnrow" style="margin-top:12px;padding-top:0;border-top:0"><button class="btn pw-pay" type="button">Prepare secure checkout</button></div>' +
+      '<div class="pw-next" hidden><label>Save this private recovery code before paying <input class="pw-issued-code" type="text" readonly></label>' +
+      '<p class="small">Use the same applicant name, checkout email and this code to download on another browser.</p>' +
+      '<button class="btn pw-continue" type="button">Continue to secure checkout</button></div>' +
+      '<details><summary>Already paid? Restore your download</summary>' +
+      '<label>Recovery code <input type="text" class="pw-recovery" autocomplete="off" spellcheck="false"></label>' +
+      '<button class="btn ghost pw-restore" type="button">Restore download</button></details>' +
       '<p class="small pw-msg" role="status" style="margin:10px 0 0"></p>';
     btn.closest('.btnrow').insertAdjacentElement('afterend', panel);
     panel.querySelector('.pw-pay').addEventListener('click', startCheckout);
+    panel.querySelector('.pw-restore').addEventListener('click', restorePayment);
   }
 
   async function startCheckout() {
@@ -87,6 +95,7 @@
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setMsg('Enter a valid email address.', true); return; }
     var pay = panel.querySelector('.pw-pay'); pay.disabled = true; setMsg('Opening checkout…');
     var token = randomId(32);
+    var ready = false;
     try {
       var hash = await applicantHash(name);
       if (await paidSinceLoad(name, hash)) {
@@ -103,12 +112,44 @@
       if (!r.ok || !result.checkoutUrl) throw new Error(result.error || 'Could not start checkout.');
       if (name !== applicantName()) return;
       saveOrder(hash, {orderId: result.orderId, token: token});
-      sessionStorage.setItem(WAIT_KEY, '1');
-      window.location.href = result.checkoutUrl;
+      panel.querySelector('.pw-issued-code').value = token;
+      panel.querySelector('.pw-continue').onclick = function () {
+        if (name !== applicantName() || !saveDraft()) {
+          setMsg('Return to the original applicant name and allow browser storage to continue.', true);
+          return;
+        }
+        sessionStorage.setItem(WAIT_KEY, '1');
+        window.location.href = result.checkoutUrl;
+      };
+      panel.querySelector('.pw-next').hidden = false;
+      preparedApplicant = name;
+      ready = true;
+      setMsg('');
     } catch (e) {
       setMsg(e.message || 'Could not start checkout. Please try again.', true);
     } finally {
-      pay.disabled = false;
+      pay.disabled = ready;
+    }
+  }
+
+  async function restorePayment() {
+    var name = applicantName();
+    var email = panel.querySelector('.pw-email').value.trim();
+    var code = panel.querySelector('.pw-recovery').value.trim().toLowerCase();
+    if (!name || !email || !code) { setMsg('Enter the original applicant name, checkout email and recovery code.', true); return; }
+    try {
+      var hash = await applicantHash(name);
+      var res = await fetch('/api/recover', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email: email, applicantHash: hash, recoveryCode: code})
+      });
+      var result = await res.json();
+      if (!res.ok || !result.orderId) throw new Error(result.error || 'Could not restore this download.');
+      if (name !== applicantName()) return;
+      saveOrder(hash, {orderId: result.orderId, token: code});
+      if (await paidSinceLoad(name, hash)) btn.textContent = 'Payment restored — download your Form 413 (PDF)';
+    } catch (e) {
+      setMsg(e.message || 'Could not restore this download.', true);
     }
   }
 
@@ -138,7 +179,7 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     btn = document.getElementById('downloadBtn');
-    if (!btn) return;
+    if (!btn || btn.dataset.downloadMode !== 'test-checkout') return;
     buildPanel();
     // Capture phase: runs before app.js's own click handler on the button.
     btn.addEventListener('click', function (e) {
@@ -158,6 +199,12 @@
     var downloadLabel = btn.textContent;
     document.addEventListener('input', function (e) {
       if (e.target.matches('[data-g][data-k], [data-arr][data-k]')) saveDraft();
+      if (e.target === nameField && preparedApplicant && preparedApplicant !== applicantName()) {
+        panel.querySelector('.pw-next').hidden = true;
+        panel.querySelector('.pw-issued-code').value = '';
+        panel.querySelector('.pw-pay').disabled = false;
+        preparedApplicant = '';
+      }
       if (e.target === nameField && unlockedApplicant && unlockedApplicant !== applicantName()) {
         btn.textContent = downloadLabel;
         panel.hidden = true;

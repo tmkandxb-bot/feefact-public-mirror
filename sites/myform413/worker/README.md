@@ -1,18 +1,22 @@
 # MyForm413 payment Worker (Waffo Pancake, Test Mode)
 
-Filling the form is free. In this Test Mode checkout, Step 6 opens checkout at
-**$29** per applicant, or **$19** for a customer's first order. See `src/pricing.js`.
+Filling and downloading are free in the checked-in launch mode. Only the separate
+Test checkout preview intercepts Step 6. It quotes **$29** per applicant, or **$19**
+for a customer's first order. See `src/pricing.js`.
 
 | Route | What it does |
 | - | - |
-| `POST /api/checkout` | Takes `{email, token, applicantHash}`, picks the tier server-side, creates a Store Slug Test session, saves its ID and expiry, and returns `checkoutUrl`. |
+| `POST /api/checkout` | Takes `{email, token, applicantHash}`, reserves the email and saves the applicant hash before creating a Store Slug Test session, then saves the session ID and expiry before returning the URL. An active checkout for that email returns HTTP 409. |
 | `POST /api/waffo-webhook` | Verifies `X-Waffo-Signature` against the raw body (RSA-SHA256 over `${t}.${rawBody}`, 45-minute tolerance). Accepts successful `order.completed` events only for the configured Test store; stores selected fields, deduplicates by event and Waffo order IDs, and never stores the raw body. |
-| `GET /api/order-status` | `{paid}` only when the order, applicant-name hash, and browser token match. |
+| `GET /api/order-status` | `{paid}` only when the order, applicant-name hash, and bearer token match. |
+| `POST /api/recover` | Returns the paid order ID only for the original checkout email, applicant-name hash, and private recovery code. Never creates a checkout. |
 
 `../paywall.js` keeps answers in the tab's `sessionStorage`. It sends a SHA-256
 hash of the normalized applicant name, not the name or the other answers.
-The browser keeps order tokens by applicant hash, which allows free re-downloads
-for the same applicant across tabs in the same browser.
+The browser keeps tokens by applicant hash for re-downloads. Before payment, the token
+is shown as a private recovery code. Save it for use with the original email and
+applicant name on a new browser. The server stores only its hash; order-status
+checks send it in an Authorization header rather than the URL.
 
 Store Slug ignores merchant order references and metadata, and the current webhook
 has neither the session ID nor the applicant name. As a **Test Mode fallback**, a
@@ -21,8 +25,11 @@ email, mapped product name, currency, pre-tax amount, and session validity windo
 at the signed payment time. Zero candidates are `unmatched`; multiple candidates
 are `ambiguous`. Neither unlocks. This is not proof of session identity: a
 separate purchase of the same product can coincide with a pending order; an
-edited checkout email can also leave a payment unmatched. Keep the trusted
-session ID match seam for future use. The browser return URL cannot confirm payment.
+edited checkout email can also leave a payment unmatched. To prevent overlapping
+local sessions, only one can be created for an email until payment matches or the
+provider's expiry passes. We do not locally supersede a link the provider could
+still accept. The trusted session ID seam remains; the browser return URL cannot
+confirm payment.
 
 ## How "first order $19" is decided
 
@@ -56,7 +63,7 @@ pre-Store-Slug local schema.
 
 ```
 npm test                                                          # unit tests, Node 22.5+
-MF413_SITE_DIR=/path/to/live-site-files node test/dev-server.js   # local end-to-end with a fake Waffo
+MF413_TEST_CHECKOUT=1 MF413_SITE_DIR=/path/to/live-site-files node test/dev-server.js
 ```
 
 ## Known limits
@@ -65,5 +72,6 @@ MF413_SITE_DIR=/path/to/live-site-files node test/dev-server.js   # local end-to
   who edits the page's JavaScript can skip it. Enforcing it fully would mean building
   the PDF on the server, which conflicts with "your data never leaves your browser".
 - An order unlocks only the same normalized applicant name. Closing the tab
-  discards the answers; clearing browser storage discards the order tokens.
+  discards the answers; a separately saved recovery code is needed if local
+  order tokens are lost.
 - Waffo shows tax on top of the list price where it applies; the check compares the pre-tax list price.

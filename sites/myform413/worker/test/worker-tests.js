@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import './paywall-tests.js';
 import { d1 } from './d1-shim.js';
-import { handleCheckout, handleWebhook, handleOrderStatus } from '../src/index.js';
+import { handleCheckout, handleWebhook, handleOrderStatus, handleRecovery } from '../src/index.js';
 import { verifyWebhookSignature } from '../src/waffo.js';
 import { PRICES } from '../src/pricing.js';
 
@@ -35,11 +35,11 @@ const APPLICANT = '1'.repeat(64);
 const OTHER_APPLICANT = '2'.repeat(64);
 const CREATED = '2026-01-01T11:00:00.000Z';
 const EXPIRES = '2026-01-01T13:00:00.000Z';
-async function checkout(env, email, applicantHash = APPLICANT, expiresAt = EXPIRES) {
+async function checkout(env, email, applicantHash = APPLICANT, expiresAt = EXPIRES, createdAt = CREATED) {
   const calls = [];
   const res = await handleCheckout(new Request('https://myform413.com/api/checkout', {
     method: 'POST', body: JSON.stringify({ email, token: TOKEN, applicantHash }),
-  }), env, { fetch: fakeWaffo(calls, expiresAt), now: () => Date.parse(CREATED) });
+  }), env, { fetch: fakeWaffo(calls, expiresAt), now: () => Date.parse(createdAt) });
   return { res, body: await res.json(), calls };
 }
 
@@ -66,7 +66,9 @@ function completed(subtotal, extra = {}) {
 }
 
 async function status(env, orderId, token = TOKEN, applicantHash = APPLICANT) {
-  const r = await handleOrderStatus(new Request(`https://myform413.com/api/order-status?order=${orderId}&token=${token}&applicant=${applicantHash}`), env);
+  const r = await handleOrderStatus(new Request(`https://myform413.com/api/order-status?order=${orderId}&applicant=${applicantHash}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }), env);
   return r.json();
 }
 
@@ -157,7 +159,13 @@ test('signed webhook fallback unlocks only the paid applicant and moves future o
 test('fallback refuses ambiguous applicants; the future trusted session-ID seam still works', async () => {
   const env = makeEnv();
   const first = (await checkout(env, 'a@example.com')).body;
-  const second = (await checkout(env, 'a@example.com', OTHER_APPLICANT)).body;
+  const second = { orderId: 'mf413_' + '2'.repeat(32) };
+  await env.DB.prepare(
+    `INSERT INTO orders (id, applicant_hash, email, token_hash, tier, product_id, amount_cents, currency,
+       mode, status, waffo_session_id, created_at_ms, expires_at_ms)
+     SELECT ?1, ?2, email, token_hash, tier, product_id, amount_cents, currency, mode, status,
+       'cs_legacy', created_at_ms, expires_at_ms FROM orders WHERE id = ?3`
+  ).bind(second.orderId, OTHER_APPLICANT, first.orderId).run();
   await handleWebhook(signedWebhook(completed('19.00')), env);
   assert.equal((await env.DB.prepare('SELECT processing_status FROM webhook_events').first()).processing_status, 'ambiguous');
   assert.equal((await status(env, first.orderId)).paid, false);
@@ -167,6 +175,51 @@ test('fallback refuses ambiguous applicants; the future trusted session-ID seam 
   await handleWebhook(signedWebhook(exact), env, await matchStub(env, second.orderId));
   assert.equal((await status(env, second.orderId, TOKEN, OTHER_APPLICANT)).paid, true);
   assert.equal((await status(env, first.orderId)).paid, false);
+});
+
+test('an atomic checkout hold stores the applicant before Waffo and blocks overlap until provider expiry', async () => {
+  const env = makeEnv();
+  const req = new Request('https://myform413.com/api/checkout', {
+    method: 'POST', body: JSON.stringify({ email: 'a@example.com', token: TOKEN, applicantHash: APPLICANT }),
+  });
+  const res = await handleCheckout(req, env, {
+    now: () => Date.parse(CREATED),
+    async fetch(url, init) {
+      const row = await env.DB.prepare('SELECT applicant_hash, status FROM orders').first();
+      assert.equal(row.applicant_hash, APPLICANT);
+      assert.equal(row.status, 'creating');
+      const parallel = await checkout(env, 'A@EXAMPLE.COM', OTHER_APPLICANT);
+      assert.equal(parallel.res.status, 409);
+      assert.equal(parallel.calls.length, 0);
+      return fakeWaffo([], EXPIRES)(url, init);
+    },
+  });
+  assert.equal(res.status, 200);
+  const first = await res.json();
+  assert.equal((await checkout(env, 'a@example.com', OTHER_APPLICANT)).res.status, 409);
+  const later = await checkout(env, 'a@example.com', OTHER_APPLICANT, '2026-01-01T16:00:00.000Z', '2026-01-01T14:00:00.000Z');
+  assert.equal(later.res.status, 200);
+  await handleWebhook(signedWebhook(completed('19.00')), env);
+  assert.equal((await status(env, first.orderId)).paid, true);
+  assert.equal((await status(env, later.body.orderId, TOKEN, OTHER_APPLICANT)).paid, false);
+});
+
+test('recovery requires the paid order’s email, applicant hash and private code', async () => {
+  const env = makeEnv();
+  const first = (await checkout(env, 'a@example.com')).body;
+  const recover = (overrides = {}) => handleRecovery(new Request('https://myform413.com/api/recover', {
+    method: 'POST', body: JSON.stringify({
+      email: ' A@Example.COM ', applicantHash: APPLICANT, recoveryCode: TOKEN, ...overrides,
+    }),
+  }), env);
+  assert.equal((await recover()).status, 404);
+  await handleWebhook(signedWebhook(completed('19.00')), env);
+  const restored = await recover();
+  assert.equal(restored.status, 200);
+  assert.deepEqual(await restored.json(), { orderId: first.orderId });
+  for (const bad of [{ email: 'other@example.com' }, { applicantHash: OTHER_APPLICANT }, { recoveryCode: 'b'.repeat(64) }, { recoveryCode: '' }]) {
+    assert.equal((await recover(bad)).status, 404);
+  }
 });
 
 test('webhook: bad, tampered, stale or missing signatures are rejected and unlock nothing', async () => {
