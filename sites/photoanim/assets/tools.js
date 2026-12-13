@@ -1,7 +1,7 @@
 /* PhotoAnim — Shared client logic for:
    - /image-prompt-generator/ (structured prompt builder)
    - /ai-prompt-optimizer/ (prompt optimizer)
-   - /pricing/ (Dodo Payments checkout & credit code restore)
+   - /pricing/ (Waffo checkout & credit code restore)
    - /payment-success/ (order status polling & credit code delivery) */
 (function () {
   'use strict';
@@ -301,7 +301,7 @@
   }
 
   /* -------------------------------------------------------
-     3. /pricing/ — Dodo Payments Checkout & Code Restore
+     3. /pricing/ — Waffo Checkout & Code Restore
      ------------------------------------------------------- */
   function initPricing() {
     var drawer = qs('pricing-checkout-drawer');
@@ -334,7 +334,7 @@
         return;
       }
       submitBtn.disabled = true;
-      msgEl.textContent = 'Opening Dodo Payments checkout…';
+      msgEl.textContent = 'Opening Waffo checkout…';
       msgEl.style.color = '';
 
       fetch('/api/checkout', {
@@ -349,7 +349,7 @@
         })
         .then(function (res) {
           if (!res.ok || !res.data || !res.data.checkoutUrl) {
-            throw new Error((res.data && res.data.error) || 'Could not start Dodo Payments checkout.');
+            throw new Error((res.data && res.data.error) || 'Could not start Waffo checkout.');
           }
           try {
             var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
@@ -434,7 +434,7 @@
       statusBadge.textContent = 'No order reference';
       statusBadge.className = 'pill pill-warn';
       heading.textContent = 'Already completed a payment?';
-      desc.textContent = 'Open the confirmation link from Dodo Payments or check your email receipt for your personal credit code, then restore it on the homepage.';
+      desc.textContent = 'Open the confirmation link from Waffo or check your email receipt for your personal credit code, then restore it on the homepage.';
       return;
     }
 
@@ -473,7 +473,7 @@
           } else {
             statusBadge.textContent = 'Still confirming';
             statusBadge.className = 'pill pill-warn';
-            heading.textContent = 'Waiting for Dodo Payments confirmation';
+            heading.textContent = 'Waiting for Waffo confirmation';
             desc.textContent = 'Your payment webhook has not finished yet. Refresh this page in a few seconds, or contact admin@photoanim.net with order ID: ' + orderId;
           }
         })
