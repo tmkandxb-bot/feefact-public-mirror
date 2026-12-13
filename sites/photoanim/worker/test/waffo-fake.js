@@ -28,8 +28,8 @@ export function waffoEnv() {
     WAFFO_PRIVATE_KEY: apiKeys.privateKey,
     WAFFO_STORE_ID: STORE_ID,
     WAFFO_WEBHOOK_PUBLIC_KEY: webhookKeys.publicKey,
-    WAFFO_PRODUCT_CREDITS_200: 'PROD_5VD5zOHIJafp56MQjjzjD3',
-    WAFFO_PRODUCT_PRO_MONTHLY: 'PROD_69F9bpRSDjxjPhIEMZJWwg',
+    WAFFO_PRODUCT_ID_CREDITS_200: 'PROD_5VD5zOHIJafp56MQjjzjD3',
+    WAFFO_PRODUCT_ID_PRO_MONTHLY: 'PROD_69F9bpRSDjxjPhIEMZJWwg',
   };
 }
 
@@ -39,8 +39,8 @@ export function waffoLiveEnv() {
     WAFFO_LIVE_PRIVATE_KEY: liveApiKeys.privateKey,
     WAFFO_LIVE_STORE_ID: LIVE_STORE_ID,
     WAFFO_LIVE_WEBHOOK_PUBLIC_KEY: liveWebhookKeys.publicKey,
-    WAFFO_LIVE_PRODUCT_CREDITS_200: 'PROD_live_credits_200',
-    WAFFO_LIVE_PRODUCT_PRO_MONTHLY: 'PROD_live_pro_monthly',
+    WAFFO_LIVE_PRODUCT_ID_CREDITS_200: 'PROD_live_credits_200',
+    WAFFO_LIVE_PRODUCT_ID_PRO_MONTHLY: 'PROD_live_pro_monthly',
   };
 }
 

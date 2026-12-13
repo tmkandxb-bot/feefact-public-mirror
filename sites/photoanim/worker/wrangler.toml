@@ -25,10 +25,10 @@ PAYMENT_PROVIDER = "waffo"
 WAFFO_MODE = "test"                   # Live requires explicit deployment configuration.
 # Waffo PhotoAnim store (slug photoanim) and its Test Mode products. Not secret.
 WAFFO_STORE_ID = "STO_6xYJ8IRsLWPjiqVGFqDqmJ"
-WAFFO_PRODUCT_CREDITS_200 = "PROD_5VD5zOHIJafp56MQjjzjD3" # $4.99 USD one-time (200 credits)
-WAFFO_PRODUCT_PRO_MONTHLY = "PROD_69F9bpRSDjxjPhIEMZJWwg" # $9.99 USD / month subscription
-# Live deploys must set WAFFO_LIVE_STORE_ID, WAFFO_LIVE_PRODUCT_CREDITS_200,
-# and WAFFO_LIVE_PRODUCT_PRO_MONTHLY to the approved Live store and products.
+WAFFO_PRODUCT_ID_CREDITS_200 = "PROD_5VD5zOHIJafp56MQjjzjD3" # $4.99 USD one-time (200 credits)
+WAFFO_PRODUCT_ID_PRO_MONTHLY = "PROD_69F9bpRSDjxjPhIEMZJWwg" # $9.99 USD / month subscription
+# Live deploys must set WAFFO_LIVE_STORE_ID, WAFFO_LIVE_PRODUCT_ID_CREDITS_200,
+# and WAFFO_LIVE_PRODUCT_ID_PRO_MONTHLY to the approved Live store and products.
 # Sender of free-pass verification emails; must be on a domain verified in Resend. Not secret.
 FREE_PASS_EMAIL_FROM = "verify@photoanim.net"
 

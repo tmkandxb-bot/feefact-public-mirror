@@ -78,13 +78,13 @@ The 5/day free pass is granted only after the user proves they receive mail at t
 | Setting | Test | Live |
 | --- | --- | --- |
 | Store ID | `WAFFO_STORE_ID` = `STO_6xYJ8IRsLWPjiqVGFqDqmJ` | `WAFFO_LIVE_STORE_ID` = approved Live store ID |
-| 200 Credits ($4.99 one-time) | `WAFFO_PRODUCT_CREDITS_200` = `PROD_5VD5zOHIJafp56MQjjzjD3` | `WAFFO_LIVE_PRODUCT_CREDITS_200` = approved Live Credits product ID |
-| Pro Monthly ($9.99/month) | `WAFFO_PRODUCT_PRO_MONTHLY` = `PROD_69F9bpRSDjxjPhIEMZJWwg` | `WAFFO_LIVE_PRODUCT_PRO_MONTHLY` = approved Live Pro product ID |
+| 200 Credits ($4.99 one-time) | `WAFFO_PRODUCT_ID_CREDITS_200` = `PROD_5VD5zOHIJafp56MQjjzjD3` | `WAFFO_LIVE_PRODUCT_ID_CREDITS_200` = approved Live Credits product ID |
+| Pro Monthly ($9.99/month) | `WAFFO_PRODUCT_ID_PRO_MONTHLY` = `PROD_69F9bpRSDjxjPhIEMZJWwg` | `WAFFO_LIVE_PRODUCT_ID_PRO_MONTHLY` = approved Live Pro product ID |
 | API merchant ID (Worker secret) | `WAFFO_MERCHANT_ID` | `WAFFO_LIVE_MERCHANT_ID` |
 | API private key (Worker secret) | `WAFFO_PRIVATE_KEY` | `WAFFO_LIVE_PRIVATE_KEY` |
 | Webhook verification public key (Worker secret binding) | `WAFFO_WEBHOOK_PUBLIC_KEY` | `WAFFO_LIVE_WEBHOOK_PUBLIC_KEY` |
 
-Use the Waffo dashboard's matching Test or Production API key, products, and webhook public key. Set the named secret bindings on the intended Worker deployment (via Cloudflare or `wrangler secret put <NAME>`); never paste keys into the repository or chat. If a deployment sets the old Test product var names (`WAFFO_PRODUCT_ID_*`) outside the checked-in config, rename them to the names above.
+Use the Waffo dashboard's matching Test or Production API key, products, and webhook public key. Set the named secret bindings on the intended Worker deployment (via Cloudflare or `wrangler secret put <NAME>`); never paste keys into the repository or chat.
 
 **Shared D1:** Orders, credit codes, order status, credit recovery, and paid entitlements use the active payment `mode`. Switching mode does not migrate orders or make Test credit codes usable in Live. The existing Test receipt IDs are preserved; Live event keys are `waffo:live:<eventType>:<eventId>`, and Live payment receipt keys and internal Waffo subscription IDs use `live:` prefixes. Order payment and Waffo order references retain the original provider IDs. No new migration is required for this toggle after `0001_waffo.sql`. Guest/free-pass and moderation data are shared when the database is shared; paid history follows its mode-specific credit code.
 

@@ -31,8 +31,8 @@ export function waffoConfig(env) {
   return {
     mode,
     storeId: value('STORE_ID'),
-    creditsProductId: value('PRODUCT_CREDITS_200'),
-    proProductId: value('PRODUCT_PRO_MONTHLY'),
+    creditsProductId: value('PRODUCT_ID_CREDITS_200'),
+    proProductId: value('PRODUCT_ID_PRO_MONTHLY'),
     merchantId: value('MERCHANT_ID'),
     privateKey: value('PRIVATE_KEY'),
     webhookPublicKey: value('WEBHOOK_PUBLIC_KEY'),

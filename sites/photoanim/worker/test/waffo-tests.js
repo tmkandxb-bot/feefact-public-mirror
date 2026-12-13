@@ -212,7 +212,7 @@ test('Waffo defaults to Test on unset or blank WAFFO_MODE, even when Live settin
     assert.equal((await health.json()).mode, 'test');
     const co = await checkout(settings, 'credits_200');
     assert.equal(co.res.status, 200);
-    assert.equal(co.seen[0].body.productId, settings.WAFFO_PRODUCT_CREDITS_200);
+    assert.equal(co.seen[0].body.productId, settings.WAFFO_PRODUCT_ID_CREDITS_200);
     assert.equal(new URL(co.body.checkoutUrl).searchParams.get('test'), 'true');
   }
 });
@@ -258,8 +258,8 @@ test('Waffo Live uses Live products and keys, and isolates shared-D1 orders, rec
   const livePro = await checkout(liveEnv, 'pro_monthly', T0, 'live');
   assert.equal(liveOrder.res.status, 200);
   assert.equal(livePro.res.status, 200);
-  assert.equal(liveOrder.seen[0].body.productId, liveEnv.WAFFO_LIVE_PRODUCT_CREDITS_200);
-  assert.equal(livePro.seen[0].body.productId, liveEnv.WAFFO_LIVE_PRODUCT_PRO_MONTHLY);
+  assert.equal(liveOrder.seen[0].body.productId, liveEnv.WAFFO_LIVE_PRODUCT_ID_CREDITS_200);
+  assert.equal(livePro.seen[0].body.productId, liveEnv.WAFFO_LIVE_PRODUCT_ID_PRO_MONTHLY);
   assert.equal(new URL(liveOrder.body.checkoutUrl).searchParams.has('test'), false);
   const db = liveEnv.DB._db;
   assert.equal(db.prepare('SELECT mode FROM orders WHERE id = ?').get(liveOrder.body.orderId).mode, 'live');
