@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { d1 } from './d1-shim.js';
+import { waffoEnv } from './waffo-fake.js';
 import { signDodoWebhook } from '../src/dodo.js';
 import worker, {
   handleConvert,
@@ -25,6 +26,9 @@ const BROWSER_TOKEN = 'tok_0123456789abcdef0123456789abcdef';
 function makeEnv(overrides = {}) {
   return {
     DB: d1(),
+    ...waffoEnv(),
+    // These suites cover the Dodo flows; Waffo checkout is covered in waffo-tests.js.
+    PAYMENT_PROVIDER: 'dodo',
     DODO_ENVIRONMENT: 'test',
     SITE_ORIGIN: 'https://photoanim.net',
     GEMINI_MODEL: 'gemini-3.5-flash-lite',
@@ -3745,7 +3749,9 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
   {
     const waited = [];
     const realFetch = globalThis.fetch;
-    globalThis.fetch = fakeGeminiFetch(['general']);
+    const gemini = fakeGeminiFetch(['general']);
+    // Gemini is faked here; the Prompt Sift scan still goes to the default fake behind realFetch.
+    globalThis.fetch = (url, init) => (String(url).startsWith('https://api.waffo.ai/') ? realFetch(url, init) : gemini(url, init));
     try {
       const res = await worker.fetch(
         new Request('https://photoanim.net/api/convert', {

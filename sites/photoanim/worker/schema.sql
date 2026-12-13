@@ -49,8 +49,13 @@ CREATE TABLE IF NOT EXISTS orders (
   refunded_currency TEXT,
   created_at TEXT NOT NULL,
   paid_at TEXT,
-  refunded_at TEXT
+  refunded_at TEXT,
+  provider TEXT NOT NULL DEFAULT 'dodo', -- 'dodo' | 'waffo': which checkout created the order
+  waffo_session_id TEXT,               -- Waffo checkout session id (cs_...)
+  waffo_order_id TEXT,                 -- Waffo order id (ORD_...), from the webhooks
+  waffo_payment_id TEXT                -- Waffo payment id (PAY_...) of the first charge
 );
+CREATE INDEX IF NOT EXISTS orders_waffo_order ON orders (waffo_order_id);
 CREATE INDEX IF NOT EXISTS orders_email_mode ON orders (email, mode);
 CREATE INDEX IF NOT EXISTS orders_dodo_session ON orders (dodo_session_id);
 CREATE INDEX IF NOT EXISTS orders_dodo_payment ON orders (dodo_payment_id);
@@ -121,7 +126,8 @@ CREATE TABLE IF NOT EXISTS prompt_history (
   formats_json TEXT NOT NULL,          -- JSON array of formats generated
   prompts_json TEXT NOT NULL,          -- JSON array of generated prompt objects (text only, NO images)
   image_count INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  conversion_id TEXT                   -- moderation_checks.conversion_id of the conversion that produced it
 );
 CREATE INDEX IF NOT EXISTS prompt_history_code_created ON prompt_history (credit_code_id, created_at DESC);
 
@@ -159,3 +165,33 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
   refunded_at TEXT
 );
 CREATE INDEX IF NOT EXISTS sub_payments_sub_idx ON subscription_payments (dodo_subscription_id);
+
+-- Waffo Prompt Sift verdicts, one row per scan of generated prompts, kept for audit sampling.
+-- Holds the Waffo requestId and verdict only: no prompt text and no image data.
+CREATE TABLE IF NOT EXISTS moderation_checks (
+  id TEXT PRIMARY KEY,                 -- pa_mod_...
+  conversion_id TEXT NOT NULL,         -- pa_conv_...: one /api/convert request
+  stage TEXT NOT NULL,                 -- 'output' (generated prompts, scanned before delivery)
+  image_index INTEGER NOT NULL,        -- 0-based image position in the request
+  action TEXT NOT NULL,                -- 'allow' | 'review' | 'block'
+  reason_code TEXT,                    -- Waffo reasonCode
+  request_id TEXT,                     -- Waffo requestId
+  tier TEXT NOT NULL,                  -- caller tier at the time ('guest' | 'free' | 'credits' | 'pro_monthly')
+  credit_code_id TEXT,                 -- paid callers only
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS moderation_checks_conversion ON moderation_checks (conversion_id);
+CREATE INDEX IF NOT EXISTS moderation_checks_created ON moderation_checks (created_at);
+
+-- Waffo payment receipts (order.completed and subscription.payment_succeeded).
+CREATE TABLE IF NOT EXISTS waffo_payments (
+  payment_id TEXT PRIMARY KEY,         -- Waffo PAY_... id
+  event_type TEXT NOT NULL,
+  waffo_order_id TEXT,                 -- Waffo ORD_... id
+  order_id TEXT,                       -- our pa_ord_... id when matched
+  period_number INTEGER,               -- subscription billing period the charge paid for
+  amount_cents INTEGER,
+  currency TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS waffo_payments_order ON waffo_payments (waffo_order_id);

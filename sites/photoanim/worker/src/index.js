@@ -1,10 +1,14 @@
 // PhotoAnim API Worker: /api/convert, /api/quota, /api/send-code, /api/verify-code, /api/free-pass,
-// /api/checkout, /api/dodo-webhook, /api/order-status,
+// /api/checkout, /api/waffo-webhook, /api/dodo-webhook, /api/order-status,
 // /api/credits/status, /api/credits/recover, /api/history.
 //
 // Images are processed strictly in memory via Gemini Vision and NEVER persisted.
-import { CURRENCY, PLANS, QUOTAS, DISCLAIMER, getPlan, productIdForPlan, planForProductId } from './pricing.js';
+import { CURRENCY, PLANS, QUOTAS, DISCLAIMER, getPlan, productIdForPlan, waffoProductIdForPlan, planForProductId } from './pricing.js';
 import { isDodoTestMode, dodoMode, createCheckoutSession, cancelSubscription, verifyDodoWebhook } from './dodo.js';
+import {
+  isWaffoTestMode, isWaffoApiConfigured, scanPrompt, createWaffoCheckoutSession, verifyWaffoWebhook,
+  SCAN_PROMPT_MAX_CHARS,
+} from './waffo.js';
 import { convertImageToPrompts } from './gemini.js';
 import { isEmailConfigured, sendVerificationEmail } from './email.js';
 import { canonicalEmail, emailDomainRefusal } from './email-domains.js';
@@ -861,6 +865,44 @@ async function freePassFlow(request, env, deps, verifying) {
   }, 200, request, env);
 }
 
+// Waffo Prompt Sift on the generated prompts of each image, before any of them reaches the user.
+// The prompts of one image are scanned together (joined, in format order) and split only when
+// they would exceed the 10,000-character limit of one scan. Returns one verdict per scan.
+async function scanGeneratedPrompts(env, results, formats, fetchFn) {
+  const jobs = [];
+  for (const r of results) {
+    let chunk = '';
+    for (const f of formats) {
+      const text = String((r.prompts && r.prompts[f]) || '');
+      if (!text) continue;
+      if (text.length > SCAN_PROMPT_MAX_CHARS) {
+        const err = new Error('Generated prompt exceeds the moderation limit');
+        err.code = 'WAFFO_SCAN_PROMPT_TOO_LONG';
+        throw err;
+      }
+      const joined = chunk ? `${chunk}\n\n${text}` : text;
+      if (joined.length > SCAN_PROMPT_MAX_CHARS) {
+        jobs.push({ imageIndex: r.index, prompt: chunk });
+        chunk = text;
+      } else {
+        chunk = joined;
+      }
+    }
+    if (chunk) jobs.push({ imageIndex: r.index, prompt: chunk });
+  }
+  const verdicts = new Array(jobs.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      const v = await scanPrompt(env, jobs[i].prompt, fetchFn);
+      verdicts[i] = { imageIndex: jobs[i].imageIndex, ...v };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, () => worker()));
+  return verdicts;
+}
+
 function clientAbortError() {
   const err = new Error('Client disconnected');
   err.code = 'CLIENT_DISCONNECTED';
@@ -868,7 +910,7 @@ function clientAbortError() {
 }
 
 export async function handleConvert(request, env, deps = {}) {
-  if (!env.DB || !env.GEMINI_API_KEY) {
+  if (!env.DB || !env.GEMINI_API_KEY || !isWaffoApiConfigured(env)) {
     return json({ error: 'Conversion service is not configured.' }, 503, request, env);
   }
 
@@ -1036,6 +1078,53 @@ export async function handleConvert(request, env, deps = {}) {
       return { ok: false, aborted, returned };
     }
 
+    // Content safety (Waffo Prompt Sift): every generated prompt is scanned before delivery and
+    // only an `allow` verdict lets it through. PhotoAnim takes no text input from the user (an
+    // image only), so the output scan is the scan. Each verdict's requestId is recorded against
+    // this conversion for audit sampling; without that record nothing is delivered. Anything
+    // other than allow on any image (review, block, a failed or unreadable scan) withholds the
+    // whole request and gives the reservation back.
+    const conversionId = 'pa_conv_' + randomHex(12);
+    let verdicts;
+    try {
+      verdicts = await scanGeneratedPrompts(env, results, requestedFormats, deps.waffoFetch);
+    } catch (err) {
+      const returned = await giveBack();
+      console.error('Prompt Sift scan failed:', {
+        code: (err && err.code) || 'WAFFO_SCAN_ERROR',
+        status: (err && err.status) || null,
+      });
+      return { ok: false, moderationUnavailable: true, returned };
+    }
+    try {
+      await env.DB.batch(verdicts.map(v => env.DB.prepare(
+        `INSERT INTO moderation_checks (
+           id, conversion_id, stage, image_index, action, reason_code, request_id,
+           tier, credit_code_id, created_at
+         ) VALUES (?1, ?2, 'output', ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+      ).bind(
+        'pa_mod_' + randomHex(12), conversionId, v.imageIndex, v.action, v.reasonCode, v.requestId,
+        caller.tier, caller.creditCodeRow ? caller.creditCodeRow.id : null, nowIso
+      )));
+    } catch (logErr) {
+      const returned = await giveBack();
+      console.error('Moderation record save failed:', { code: 'MODERATION_LOG_FAILED' });
+      return { ok: false, moderationUnavailable: true, returned };
+    }
+    const requestIds = verdicts.map(v => v.requestId).filter(Boolean);
+    const withheld = verdicts.filter(v => v.action !== 'allow');
+    if (withheld.length > 0) {
+      const returned = await giveBack();
+      return {
+        ok: false,
+        moderated: withheld.some(v => v.action === 'block') ? 'block' : 'review',
+        images: [...new Set(withheld.map(v => v.imageIndex + 1))].sort((a, b) => a - b),
+        conversionId,
+        requestIds,
+        returned,
+      };
+    }
+
     // Persist text-only prompt history for paid users (NEVER image data).
     // Best-effort: a D1 history write error must never discard prompts the user already paid for.
     let historyId = null;
@@ -1044,15 +1133,16 @@ export async function handleConvert(request, env, deps = {}) {
       const candidateId = 'pa_hist_' + randomHex(12);
       try {
         await env.DB.prepare(
-          `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+          `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at, conversion_id)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
         ).bind(
           candidateId,
           caller.creditCodeRow.id,
           JSON.stringify(requestedFormats),
           JSON.stringify(results),
           images.length,
-          nowIso
+          nowIso,
+          conversionId
         ).run();
         historyId = candidateId;
         historySaved = true;
@@ -1067,7 +1157,7 @@ export async function handleConvert(request, env, deps = {}) {
       console.error('Convert abandoned by client:', { code: 'CLIENT_DISCONNECTED', status: null });
       return { ok: false, aborted: true, returned };
     }
-    return { ok: true, results, modelUsed, historyId, historySaved };
+    return { ok: true, results, modelUsed, historyId, historySaved, conversionId, requestIds };
   });
   if (deps.ctx && typeof deps.ctx.waitUntil === 'function') deps.ctx.waitUntil(settle);
 
@@ -1090,6 +1180,33 @@ export async function handleConvert(request, env, deps = {}) {
       remaining: isPro ? proRemainingAfter : (caller.remaining ?? 0),
     }, outcome.rejected === 'PRO_SUBSCRIPTION_CHANGED' ? 409 : 402, request, env);
   }
+  if (outcome.moderated) {
+    const charge = outcome.returned
+      ? 'Your quota/credits were not charged.'
+      : 'Your quota/credits could not be returned automatically; please contact support.';
+    const which = images.length > 1 ? ` (image${outcome.images.length > 1 ? 's' : ''} #${outcome.images.join(', #')})` : '';
+    const blocked = outcome.moderated === 'block';
+    return json({
+      error: blocked
+        ? `Sorry, the description of this image${which} doesn't meet our usage guidelines, so no prompts were returned. ${charge}`
+        : `The prompts for this image${which} are held for a closer safety review and were not returned. Please try again later. ${charge}`,
+      code: blocked ? 'CONTENT_BLOCKED' : 'CONTENT_REVIEW',
+      images: outcome.images,
+      conversionId: outcome.conversionId,
+      moderationRequestIds: outcome.requestIds,
+      quotaReturned: outcome.returned,
+    }, 422, request, env);
+  }
+  if (outcome.moderationUnavailable) {
+    const charge = outcome.returned
+      ? 'Your quota/credits were not charged.'
+      : 'Your quota/credits could not be returned automatically; please contact support.';
+    return json({
+      error: 'Our content safety check is unavailable right now, so no prompts were returned. Please try again in a few minutes. ' + charge,
+      code: 'MODERATION_UNAVAILABLE',
+      quotaReturned: outcome.returned,
+    }, 503, request, env);
+  }
   if (!outcome.ok) {
     // `quotaReturned: false` means the write that gives the reservation back failed (logged as
     // QUOTA_ROLLBACK_FAILED); the text then makes no claim that nothing was charged.
@@ -1110,7 +1227,7 @@ export async function handleConvert(request, env, deps = {}) {
       quotaReturned: outcome.returned,
     }, 502, request, env);
   }
-  const { results, modelUsed, historyId, historySaved } = outcome;
+  const { results, modelUsed, historyId, historySaved, conversionId, requestIds } = outcome;
 
   const remaining = isPro
     ? proRemainingAfter
@@ -1127,16 +1244,26 @@ export async function handleConvert(request, env, deps = {}) {
     remaining,
     historyId,
     historySaved,
+    conversionId,
+    moderationRequestIds: requestIds,
     model: modelUsed,
     disclaimer: DISCLAIMER,
   }, 200, request, env);
 }
 
+// Checkout runs on Waffo. PAYMENT_PROVIDER = "dodo" keeps the previous Dodo Test Mode checkout
+// available as an explicit fallback; any other value (or none) means Waffo.
+function paymentProvider(env) {
+  return String((env && env.PAYMENT_PROVIDER) || '').trim().toLowerCase() === 'dodo' ? 'dodo' : 'waffo';
+}
+
 export async function handleCheckout(request, env, deps = {}) {
-  if (!isDodoTestMode(env)) {
+  const provider = paymentProvider(env);
+  if (provider === 'waffo' ? !isWaffoTestMode(env) : !isDodoTestMode(env)) {
     return json({ error: 'Payments are locked to Test Mode only.' }, 503, request, env);
   }
-  if (!env.DB || !env.DODO_PAYMENTS_API_KEY || !env.SITE_ORIGIN) {
+  const providerConfigured = provider === 'waffo' ? isWaffoApiConfigured(env) : Boolean(env.DODO_PAYMENTS_API_KEY);
+  if (!env.DB || !providerConfigured || !env.SITE_ORIGIN) {
     return json({ error: 'Checkout is not configured.' }, 503, request, env);
   }
   let input;
@@ -1155,14 +1282,52 @@ export async function handleCheckout(request, env, deps = {}) {
     return json({ error: 'Invalid checkout token.' }, 400, request, env);
   }
 
-  const productId = productIdForPlan(env, plan.id);
+  const productId = provider === 'waffo' ? waffoProductIdForPlan(env, plan.id) : productIdForPlan(env, plan.id);
   if (!productId) {
     return json({ error: 'Selected plan is not configured yet.' }, 503, request, env);
   }
 
   const orderId = 'pa_ord_' + randomHex(12);
-  const nowIso = new Date(deps.now ? deps.now() : Date.now()).toISOString();
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
   const returnUrl = `${env.SITE_ORIGIN.replace(/\/$/, '')}/payment-success/?order=${orderId}`;
+
+  if (provider === 'waffo') {
+    let session;
+    try {
+      session = await createWaffoCheckoutSession(env, {
+        productId,
+        currency: CURRENCY,
+        buyerEmail: email,
+        successUrl: returnUrl,
+        orderMerchantExternalId: orderId,
+        metadata: { site: 'photoanim', order_id: orderId, plan: plan.id },
+      }, deps.fetch, nowMs);
+    } catch (err) {
+      console.error('Waffo checkout error:', {
+        code: (err && err.code) || 'WAFFO_CHECKOUT_ERROR',
+        status: (err && err.status) || null,
+      });
+      return json({ error: 'Could not start checkout. Please try again.' }, 502, request, env);
+    }
+    await env.DB.prepare(
+      `INSERT INTO orders (
+         id, email, token_hash, plan, product_id, amount_cents, currency,
+         mode, status, provider, waffo_session_id, created_at
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'test', 'pending', 'waffo', ?8, ?9)`
+    ).bind(
+      orderId, email, await sha256Hex(token), plan.id, productId,
+      plan.amountCents, CURRENCY, session.sessionId, nowIso
+    ).run();
+    return json({
+      orderId,
+      plan: plan.id,
+      amount: plan.amount,
+      currency: plan.currency,
+      credits: plan.credits,
+      checkoutUrl: session.checkoutUrl,
+    }, 200, request, env);
+  }
 
   let session;
   try {
@@ -1228,6 +1393,257 @@ async function createCreditCode(env, email, mode, nowIso) {
     subscription_status: null,
     subscription_expires_at: null,
   };
+}
+
+// "29.00" (Waffo display format) -> 2900. Anything else -> null.
+function displayAmountToCents(value) {
+  const m = String(value ?? '').trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  if (!m) return null;
+  return Number(m[1]) * 100 + Number((m[2] || '').padEnd(2, '0'));
+}
+
+// Waffo reports subscription periods as calendar dates ("2026-04-10"). A period start is the
+// start of that day (UTC); a period end keeps access through the end of that day (UTC), since
+// the date does not say at which hour of it the next charge lands. Full ISO times pass through.
+function waffoPeriodStart(value) {
+  const v = String(value || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? canonicalIso(v + 'T00:00:00Z') : canonicalIso(v);
+}
+function waffoPeriodEnd(value) {
+  const v = String(value || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return canonicalIso(v);
+  const start = Date.parse(v + 'T00:00:00Z');
+  return Number.isFinite(start) ? new Date(start + 24 * 60 * 60 * 1000).toISOString() : null;
+}
+
+// Waffo webhooks (Test Mode): verified over the raw body before anything is parsed, scoped to
+// this store and environment, deduplicated on (eventType, eventId). Orders are matched by the
+// orderMerchantExternalId set at checkout (our pa_ord_ id), then by the Waffo order id once
+// known. An event that matches no local order grants nothing; its payload stays in
+// webhook_events for manual reconciliation.
+export async function handleWaffoWebhook(request, env, deps = {}) {
+  if (!isWaffoTestMode(env)) {
+    return json({ error: 'Payments are locked to Test Mode only.' }, 503);
+  }
+  if (!env.DB || !env.WAFFO_WEBHOOK_PUBLIC_KEY || !env.WAFFO_STORE_ID) {
+    return json({ error: 'Webhook is not configured.' }, 503);
+  }
+  const raw = await request.text();
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const verified = await verifyWaffoWebhook(
+    raw, request.headers.get('X-Waffo-Signature'), env.WAFFO_WEBHOOK_PUBLIC_KEY, nowMs
+  );
+  if (!verified) return json({ error: 'Invalid webhook signature.' }, 401);
+
+  let event;
+  try { event = JSON.parse(raw); } catch { return json({ error: 'Invalid JSON.' }, 400); }
+  if (!event || event.storeId !== env.WAFFO_STORE_ID || event.mode !== 'test') {
+    return json({ error: 'Event is not for this store and environment.' }, 403);
+  }
+  const eventType = String(event.eventType || '');
+  const eventId = String(event.eventId || '');
+  if (!eventType || !eventId) return json({ error: 'Missing eventType or eventId.' }, 400);
+
+  const data = event.data || {};
+  const mode = 'test';
+  const waffoOrderId = typeof data.orderId === 'string' && data.orderId ? data.orderId : null;
+  const externalId = typeof data.orderMerchantExternalId === 'string' ? data.orderMerchantExternalId : '';
+  const orderRef = ORDER_RE.test(externalId) ? externalId : null;
+
+  const ins = await env.DB.prepare(
+    `INSERT OR IGNORE INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+  ).bind(`waffo:${eventType}:${eventId}`, eventType, mode, orderRef || waffoOrderId, raw, nowIso).run();
+  const duplicate = !ins.meta || ins.meta.changes === 0;
+
+  const findOrder = async () => {
+    let order = null;
+    if (orderRef) {
+      order = await env.DB.prepare(
+        "SELECT * FROM orders WHERE id = ?1 AND mode = ?2 AND provider = 'waffo'"
+      ).bind(orderRef, mode).first();
+    }
+    if (!order && waffoOrderId) {
+      order = await env.DB.prepare(
+        "SELECT * FROM orders WHERE waffo_order_id = ?1 AND mode = ?2 AND provider = 'waffo'"
+      ).bind(waffoOrderId, mode).first();
+    }
+    return order;
+  };
+  const buyerEmailFor = order => String(data.buyerEmail || order.email).trim().toLowerCase();
+  const currency = String(data.currency || '').toUpperCase();
+
+  if (eventType === 'order.completed') {
+    const order = await findOrder();
+    if (!order) return json({ received: true, duplicate, ignored: 'unknown_order' });
+    if (order.status !== 'pending') return json({ received: true, duplicate });
+    const plan = getPlan(order.plan);
+    if (!plan || plan.type !== 'one_time') {
+      return json({ received: true, duplicate, ignored: 'non_one_time_order' });
+    }
+    const paymentId = String(data.paymentId || eventId);
+    const paidCents = displayAmountToCents(data.amount ?? data.chargedAmount);
+    const amountOk = currency === order.currency && paidCents !== null && paidCents >= order.amount_cents;
+    const buyerEmail = buyerEmailFor(order);
+    if (!amountOk) {
+      await env.DB.prepare(
+        `UPDATE orders
+         SET waffo_order_id = ?2, waffo_payment_id = ?3, buyer_email = ?4, paid_amount_cents = ?5,
+             paid_currency = ?6, amount_check = ?7
+         WHERE id = ?1`
+      ).bind(order.id, waffoOrderId, paymentId, buyerEmail, paidCents, currency || null,
+        paidCents === null ? 'unknown' : 'mismatch').run();
+      console.error(`order ${order.id}: Waffo amount/currency check failed, not fulfilled`);
+      return json({ received: true, duplicate, fulfilled: false });
+    }
+    const cc = await createCreditCode(env, buyerEmail, mode, nowIso);
+    const res = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE orders
+         SET status = 'paid', waffo_order_id = ?2, waffo_payment_id = ?3, buyer_email = ?4,
+             paid_amount_cents = ?5, paid_currency = ?6, amount_check = 'ok', credit_code_id = ?7,
+             credits_granted = ?8, paid_at = ?9
+         WHERE id = ?1 AND status = 'pending'`
+      ).bind(order.id, waffoOrderId, paymentId, buyerEmail, paidCents, currency, cc.id, plan.credits, nowIso),
+      env.DB.prepare(
+        `UPDATE credit_codes
+         SET credits_balance = credits_balance + ?1,
+             credits_total_granted = credits_total_granted + ?1,
+             updated_at = ?2
+         WHERE id = ?3 AND EXISTS (
+           SELECT 1 FROM orders WHERE id = ?4 AND status = 'paid' AND credit_code_id = ?3
+         )`
+      ).bind(plan.credits, nowIso, cc.id, order.id),
+      env.DB.prepare(
+        `INSERT INTO waffo_payments (payment_id, event_type, waffo_order_id, order_id, period_number, amount_cents, currency, created_at)
+         VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7)
+         ON CONFLICT(payment_id) DO NOTHING`
+      ).bind(paymentId, eventType, waffoOrderId, order.id, paidCents, currency, nowIso),
+    ]);
+    const fulfilled = Boolean(res && res[0] && res[0].meta && res[0].meta.changes > 0);
+    if (!fulfilled) {
+      await env.DB.prepare(
+        'DELETE FROM credit_codes WHERE id = ?1 AND credits_total_granted = 0 AND subscription_id IS NULL'
+      ).bind(cc.id).run();
+    }
+    return json({ received: true, duplicate, fulfilled });
+  }
+
+  if (eventType === 'subscription.activated') {
+    if (!waffoOrderId) return json({ received: true, duplicate, ignored: 'missing_order_id' });
+    const order = await findOrder();
+    if (!order) return json({ received: true, duplicate, ignored: 'unknown_order' });
+    const plan = getPlan(order.plan);
+    if (!plan || plan.id !== 'pro_monthly') {
+      return json({ received: true, duplicate, ignored: 'non_subscription_order' });
+    }
+    if (order.status !== 'pending') return json({ received: true, duplicate });
+    const priceCents = displayAmountToCents(data.amount);
+    const buyerEmail = buyerEmailFor(order);
+    if (currency !== order.currency || priceCents === null || priceCents < order.amount_cents) {
+      await env.DB.prepare(
+        `UPDATE orders SET waffo_order_id = ?2, buyer_email = ?3, paid_amount_cents = ?4, paid_currency = ?5, amount_check = ?6
+         WHERE id = ?1`
+      ).bind(order.id, waffoOrderId, buyerEmail, priceCents, currency || null,
+        priceCents === null ? 'unknown' : 'mismatch').run();
+      console.error(`order ${order.id}: Waffo subscription price/currency check failed, not activated`);
+      return json({ received: true, duplicate, fulfilled: false });
+    }
+    const periodEnd = waffoPeriodEnd(data.currentPeriodEnd);
+    if (!periodEnd) return json({ error: 'Missing currentPeriodEnd.' }, 422);
+
+    let cc = await env.DB.prepare('SELECT * FROM credit_codes WHERE subscription_id = ?1 AND mode = ?2')
+      .bind(waffoOrderId, mode).first();
+    const createdFresh = !cc;
+    if (!cc) cc = await createCreditCode(env, buyerEmail, mode, nowIso);
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE credit_codes
+           SET subscription_id = ?1, subscription_status = 'active',
+               ${proPeriodSetSql({ end: '?2' })},
+               updated_at = ?3
+           WHERE id = ?4`
+        ).bind(waffoOrderId, periodEnd, nowIso, cc.id),
+        env.DB.prepare(
+          `UPDATE orders
+           SET status = 'paid', waffo_order_id = ?2, buyer_email = ?3, paid_amount_cents = ?4,
+               paid_currency = ?5, amount_check = 'ok', credit_code_id = ?6, paid_at = ?7
+           WHERE id = ?1 AND status = 'pending'`
+        ).bind(order.id, waffoOrderId, buyerEmail, priceCents, currency, cc.id, nowIso),
+      ]);
+    } catch (err) {
+      // Lost a race with a concurrent delivery of the same activation (unique subscription_id):
+      // drop the unused code and let Waffo retry, which then finds the winner's code.
+      if (createdFresh) {
+        await env.DB.prepare(
+          'DELETE FROM credit_codes WHERE id = ?1 AND subscription_id IS NULL AND credits_total_granted = 0'
+        ).bind(cc.id).run();
+      }
+      console.error('Waffo subscription activation failed:', { code: 'WAFFO_ACTIVATION_FAILED' });
+      return json({ error: 'Could not record activation; retry.' }, 503);
+    }
+    return json({ received: true, duplicate, fulfilled: true });
+  }
+
+  if (eventType === 'subscription.payment_succeeded') {
+    // A receipt only: access comes from subscription.activated / subscription.renewed.
+    const order = await findOrder();
+    const paymentId = String(data.paymentId || eventId);
+    const periodNumber = Number.isInteger(data.periodNumber) ? data.periodNumber : null;
+    const stmts = [
+      env.DB.prepare(
+        `INSERT INTO waffo_payments (payment_id, event_type, waffo_order_id, order_id, period_number, amount_cents, currency, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(payment_id) DO NOTHING`
+      ).bind(paymentId, eventType, waffoOrderId, order ? order.id : null, periodNumber,
+        displayAmountToCents(data.amount ?? data.chargedAmount), currency || null, nowIso),
+    ];
+    if (order) {
+      stmts.push(env.DB.prepare(
+        `UPDATE orders SET waffo_payment_id = COALESCE(waffo_payment_id, ?2), waffo_order_id = COALESCE(waffo_order_id, ?3)
+         WHERE id = ?1`
+      ).bind(order.id, paymentId, waffoOrderId));
+    }
+    await env.DB.batch(stmts);
+    return json({ received: true, duplicate, recorded: true, matchedOrder: Boolean(order) });
+  }
+
+  if (eventType === 'subscription.renewed') {
+    // The billing period rolled forward: access runs to the new period end and the 1,000
+    // conversions start counting again from the new period start.
+    if (!waffoOrderId) return json({ received: true, duplicate, ignored: 'missing_order_id' });
+    const periodEnd = waffoPeriodEnd(data.currentPeriodEnd);
+    const periodStart = waffoPeriodStart(data.currentPeriodStart);
+    if (!periodEnd || !periodStart) return json({ error: 'Missing current period.' }, 422);
+    const r = await env.DB.prepare(
+      `UPDATE credit_codes
+       SET subscription_status = 'active',
+           ${proPeriodSetSql({ end: '?2', start: '?5' })},
+           updated_at = ?3
+       WHERE subscription_id = ?1 AND mode = ?4`
+    ).bind(waffoOrderId, periodEnd, nowIso, mode, periodStart).run();
+    if (!r.meta || r.meta.changes === 0) {
+      // Not activated here yet: ask Waffo to retry rather than drop the new period.
+      return json({ error: 'Subscription not known yet; retry.' }, 409);
+    }
+    return json({ received: true, duplicate, renewed: true });
+  }
+
+  if (eventType === 'subscription.canceled') {
+    // Terminated around the period end: no further renewals; access already ends at the
+    // recorded period end, after which the code falls back to any credits it holds.
+    if (waffoOrderId) {
+      await env.DB.prepare(
+        `UPDATE credit_codes SET subscription_status = 'cancelled', updated_at = ?2
+         WHERE subscription_id = ?1 AND mode = ?3 AND subscription_status = 'active'`
+      ).bind(waffoOrderId, nowIso, mode).run();
+    }
+    return json({ received: true, duplicate, cancelled: Boolean(waffoOrderId) });
+  }
+
+  return json({ received: true, duplicate, ignored: 'unhandled_event_type' });
 }
 
 export async function handleDodoWebhook(request, env, deps = {}) {
@@ -2332,7 +2748,7 @@ export async function handleCreditsRecover(request, env) {
     return json({
       recovered: false,
       requiresVerification: true,
-      error: 'Provide your order ID, Dodo payment ID, or checkout session ID along with your email to recover your credit code.',
+      error: 'Provide your order ID, payment ID, or checkout session ID along with your email to recover your credit code.',
     }, 400, request, env);
   }
 
@@ -2346,12 +2762,14 @@ export async function handleCreditsRecover(request, env) {
   } else if (paymentId) {
     order = await env.DB.prepare(
       `SELECT * FROM orders
-       WHERE dodo_payment_id = ?1 AND mode = ?2 AND status IN ('paid', 'partially_refunded') AND (email = ?3 OR buyer_email = ?3)`
+       WHERE (dodo_payment_id = ?1 OR waffo_payment_id = ?1 OR waffo_order_id = ?1) AND mode = ?2
+         AND status IN ('paid', 'partially_refunded') AND (email = ?3 OR buyer_email = ?3)`
     ).bind(paymentId, mode, email).first();
   } else if (sessionId) {
     order = await env.DB.prepare(
       `SELECT * FROM orders
-       WHERE dodo_session_id = ?1 AND mode = ?2 AND status IN ('paid', 'partially_refunded') AND (email = ?3 OR buyer_email = ?3)`
+       WHERE (dodo_session_id = ?1 OR waffo_session_id = ?1) AND mode = ?2
+         AND status IN ('paid', 'partially_refunded') AND (email = ?3 OR buyer_email = ?3)`
     ).bind(sessionId, mode, email).first();
   } else if (token && TOKEN_RE.test(token)) {
     order = await env.DB.prepare(
@@ -2460,6 +2878,9 @@ export default {
       }
       if (pathname === '/api/checkout') {
         return request.method === 'POST' ? handleCheckout(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/waffo-webhook') {
+        return request.method === 'POST' ? handleWaffoWebhook(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/dodo-webhook') {
         return request.method === 'POST' ? handleDodoWebhook(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
