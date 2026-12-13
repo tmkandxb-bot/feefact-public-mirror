@@ -1,3 +1,5 @@
+import { verifiedOn } from "./feeChanges";
+
 export type ProcessingFee = {
   slug: string;
   name: string;
@@ -33,7 +35,7 @@ export const tiktokShopRefund = {
   currency: "USD",
   adminShareOfReferral: 0.2,
   capPerSku: 5,
-  verified: "November 21, 2026",
+  verified: verifiedOn,
   source: "https://seller-us.tiktok.com/university/essay?knowledge_id=5982454398175018&lang=en",
   // Refunds on which the policy charges no administration fee (Refunds and Returns section).
   exemptions: [

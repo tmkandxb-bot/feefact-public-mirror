@@ -1,7 +1,7 @@
 // Gemini Vision REST client for memory-only image-to-prompt conversion.
 // Images are passed inline to Gemini and never persisted to disk, D1, KV, or logs.
 
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const FORMAT_INSTRUCTIONS = Object.freeze({
   midjourney:
@@ -34,7 +34,7 @@ function extractJsonObject(text) {
   return JSON.parse(candidate);
 }
 
-export async function convertImageToPrompts(env, { mimeType, base64Data, formats }, fetchFn = fetch) {
+export async function convertImageToPrompts(env, { mimeType, base64Data, formats, signal }, fetchFn = fetch) {
   const model = String(env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
@@ -65,6 +65,7 @@ export async function convertImageToPrompts(env, { mimeType, base64Data, formats
       'x-goog-api-key': env.GEMINI_API_KEY,
     },
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
 
   if (!res.ok) {

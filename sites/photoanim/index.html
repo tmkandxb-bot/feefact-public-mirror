@@ -38,7 +38,7 @@
       "name": "Is this image to prompt generator free? Is it unlimited?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "You can test the image to prompt generator with 1 free guest try and 5 free General conversions per day—no signup or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro via Dodo Payments."
+        "text": "You can test the image to prompt generator with 1 free guest try and 5 free General conversions per day—no signup or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro (1,000 conversions/month) via Dodo Payments."
       }
     },
     {
@@ -126,9 +126,28 @@
           <span id="quota-text">1 free guest try · Free tier: 5/day (General format)</span>
         </div>
         <div class="quota-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="toggle-free-pass-btn" aria-expanded="false" aria-controls="free-pass-panel">Unlock 5/day free</button>
           <button type="button" class="btn btn-secondary btn-sm" id="toggle-restore-btn" aria-expanded="false" aria-controls="restore-panel">Restore credit code</button>
           <a class="btn btn-sm" href="#upgrade-panel" id="open-upgrade-link">Unlock all formats · $4.99</a>
         </div>
+      </div>
+
+      <!-- Free Daily Pass Panel (5 free conversions/day, email verification required) -->
+      <div class="restore-panel" id="free-pass-panel" hidden>
+        <div class="panel-head" style="margin-bottom:4px">
+          <strong style="font-size:14px">Unlock 5 Free Conversions / Day</strong>
+          <span class="small">Verify a mainstream email address (e.g. Gmail, Outlook, iCloud, Yahoo, Proton, QQ, 163; no disposable emails; one free pass per mailbox) with a 6-digit code to activate 5 free conversions/day (General format). See our <a href="/privacy/">Privacy Policy</a>.</span>
+        </div>
+        <div class="restore-row" id="free-pass-email-row">
+          <input type="email" id="free-pass-email" placeholder="you@gmail.com" autocomplete="email" aria-label="Email for 5 free conversions per day">
+          <button type="button" class="btn btn-sm" id="send-free-code-btn">Send verification code</button>
+        </div>
+        <div class="restore-row" id="free-pass-code-row" style="margin-top:8px" hidden>
+          <input type="text" id="free-pass-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="Enter 6-digit code" aria-label="6-digit email verification code">
+          <button type="button" class="btn btn-sm" id="claim-free-pass-btn">Verify &amp; Activate 5/day</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="resend-free-code-btn">Resend code</button>
+        </div>
+        <div id="free-pass-msg" class="small" role="status" style="margin-top:8px"></div>
       </div>
 
       <!-- Credit Code Restore Panel -->
@@ -217,7 +236,7 @@
               <div class="paywall-plan">
                 <div class="pill" style="margin-bottom:6px">Subscription</div>
                 <div class="paywall-price">$9.99 <span>/ month</span></div>
-                <p class="small" style="margin:6px 0 10px">Monthly Pro subscription, all 4 formats, batch 10, prompt history, cancel anytime.</p>
+                <p class="small" style="margin:6px 0 10px">1,000 conversions/month, all 4 formats, batch 10, prompt history, cancel anytime.</p>
                 <button type="button" class="btn btn-secondary btn-sm btn-full" data-checkout-plan="pro_monthly">Start Pro — $9.99/mo</button>
               </div>
             </div>
@@ -399,7 +418,7 @@
               <td>1 free try</td>
               <td>5 conversions / day</td>
               <td>200 credits (never expire)</td>
-              <td>Monthly Pro subscription (all paid features)</td>
+              <td>1,000 conversions / month</td>
             </tr>
             <tr>
               <td>Prompt formats</td>
@@ -443,7 +462,7 @@
       <div class="faq">
         <details>
           <summary>Is this image to prompt generator free? Is it unlimited?</summary>
-          <p>You can test the image to prompt generator with 1 free guest try and 5 free General conversions per day—no signup or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro via Dodo Payments.</p>
+          <p>You can test the image to prompt generator with 1 free guest try and 5 free General conversions per day—no signup or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro (1,000 conversions/month) via Dodo Payments.</p>
         </details>
         <details>
           <summary>Can I generate images, videos, or audio with PhotoAnim?</summary>

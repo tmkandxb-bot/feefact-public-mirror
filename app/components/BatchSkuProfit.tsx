@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { calcRow, COLUMNS, DEFAULT_RATES, parseCells, SAMPLE_TEXT, serializeCells, summarize } from "../../lib/batch";
 import { formatMoney } from "../../lib/fees";
+import WaitlistGate from "./WaitlistGate";
 
 const formatPercent = (value: number) => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
 const placeholders = ["SKU", "0.00", "0.00", "0.00", String(DEFAULT_RATES.referral), String(DEFAULT_RATES.creator), String(DEFAULT_RATES.ads)];
@@ -32,53 +33,68 @@ export default function BatchSkuProfit() {
     </div>
 
     <div className="relative mt-8 overflow-x-auto">
-      <table className="w-full min-w-[60rem] text-left text-sm">
-        <caption className="mb-3 text-left font-semibold">Profit per SKU{isSample ? " (sample rows)" : ""}</caption>
+      <table className="w-full min-w-[42rem] text-left text-sm">
+        <caption className="mb-3 text-left font-semibold">SKU inputs{isSample ? " (sample rows)" : ""}</caption>
         <thead><tr className="border-b text-slate-500">
           {COLUMNS.map(column => <th key={column} scope="col" className="px-2 py-3 capitalize">{column}</th>)}
-          {["Referral fee", "Creator commission", "Ads", "Total fees", "Net profit", "Margin"].map(column => <th key={column} scope="col" className="px-2 py-3 text-right">{column}</th>)}
+          <th scope="col" className="px-2 py-3">Input status</th>
           <th scope="col"><span className="sr-only">Remove</span></th>
         </tr></thead>
         <tbody aria-live="polite">{rows.map((cells, rowIndex) => {
-          const { result, error } = results[rowIndex];
-          const losing = result !== undefined && result.net < 0;
-          return <tr key={rowIndex} className={`border-b ${losing ? "bg-red-50" : ""}`}>
+          const { error } = results[rowIndex];
+          return <tr key={rowIndex} className="border-b">
             {cells.slice(0, COLUMNS.length).map((value, columnIndex) => <td key={columnIndex} className="px-1 py-1">
               <input aria-label={`${COLUMNS[columnIndex]}, row ${rowIndex + 1}`} value={value} placeholder={placeholders[columnIndex]} inputMode={columnIndex === 0 ? "text" : "decimal"}
                 onChange={event => setRows(rows.map((row, index) => index === rowIndex ? row.map((old, column) => column === columnIndex ? event.target.value : old) : row))}
                 className={`w-full rounded border border-slate-200 bg-white px-2 py-1 ${columnIndex === 0 ? "min-w-[7rem]" : "min-w-[4.5rem] text-right"}`} />
             </td>)}
-            {result ? <>
-              <td className={cell}>{formatMoney(result.referral)}</td>
-              <td className={cell}>{formatMoney(result.creator)}</td>
-              <td className={cell}>{formatMoney(result.ads)}</td>
-              <td className={cell}>{formatMoney(result.totalFees)}</td>
-              <td className={`${cell} font-semibold ${losing ? "text-red-700" : ""}`}>{formatMoney(result.net)}{losing && <span className="ml-2 rounded bg-red-700 px-1.5 py-0.5 text-xs font-semibold text-white">Losing money</span>}</td>
-              <td className={`${cell} ${losing ? "text-red-700" : ""}`}>{formatPercent(result.margin)}</td>
-            </> : <td colSpan={6} className="px-2 py-2 text-right text-amber-800">{error}</td>}
+            <td className="px-2 py-2 text-amber-800">{error}</td>
             <td className="px-1"><button type="button" aria-label={`Remove row ${rowIndex + 1}`} onClick={() => setRows(rows.filter((_, index) => index !== rowIndex))} className="rounded px-2 py-1 text-slate-500 hover:bg-slate-100">✕</button></td>
           </tr>;
         })}</tbody>
-        <tfoot><tr className="border-t-2 font-bold">
-          <th scope="row" className="px-2 py-3">Total ({summary.count} SKU{summary.count === 1 ? "" : "s"})</th>
-          <td className={cell}>{formatMoney(summary.sale)}</td>
-          <td className={cell}>{formatMoney(summary.cogs)}</td>
-          <td className={cell}>{formatMoney(summary.shipping)}</td>
-          <td colSpan={3} />
-          <td className={cell}>{formatMoney(summary.referral)}</td>
-          <td className={cell}>{formatMoney(summary.creator)}</td>
-          <td className={cell}>{formatMoney(summary.ads)}</td>
-          <td className={cell}>{formatMoney(summary.totalFees)}</td>
-          <td className={`${cell} ${summary.net < 0 ? "text-red-700" : "text-indigo-700"}`}>{formatMoney(summary.net)}</td>
-          <td className={cell}>{formatPercent(summary.averageMargin)}<span className="block text-xs font-normal text-slate-500">average margin</span></td>
-          <td />
-        </tr></tfoot>
       </table>
     </div>
+    <section className="mt-6" aria-label="Batch summary" aria-live="polite">
+      <h2 className="font-semibold">Total ({summary.count} SKU{summary.count === 1 ? "" : "s"})</h2>
+      <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+        {([
+          ["Sale", summary.sale], ["Product cost", summary.cogs], ["Shipping", summary.shipping],
+          ["Referral fee", summary.referral], ["Creator commission", summary.creator], ["Ads", summary.ads],
+          ["Total fees", summary.totalFees],
+        ] as const).map(([label, amount]) => <div key={label}><dt>{label}</dt><dd className="font-semibold tabular-nums">{formatMoney(amount)}</dd></div>)}
+        <div><dt>Net profit</dt><dd className={`font-semibold tabular-nums ${summary.net < 0 ? "text-red-700" : "text-indigo-700"}`}>{formatMoney(summary.net)}</dd></div>
+        <div><dt>Average margin</dt><dd className="font-semibold tabular-nums">{formatPercent(summary.averageMargin)}</dd></div>
+      </dl>
+    </section>
     <p className="mt-3 text-sm text-slate-500">
       {summary.losing > 0 && <span className="font-semibold text-red-700">{summary.losing} SKU{summary.losing === 1 ? " is" : "s are"} losing money. </span>}
       {summary.skipped > 0 && <span className="text-amber-800">{summary.skipped} row{summary.skipped === 1 ? "" : "s"} skipped because of missing or invalid numbers. </span>}
       Each row is one unit sold. Average margin is the simple average of the per-SKU margins. Everything is calculated in your browser.
     </p>
+    <WaitlistGate source="batch-sku-profit">
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[42rem] text-left text-sm">
+          <caption className="mb-3 text-left font-semibold">Profit per SKU{isSample ? " (sample rows)" : ""}</caption>
+          <thead><tr className="border-b text-slate-500">
+            <th scope="col" className="px-2 py-3">SKU</th>
+            {["Referral fee", "Creator commission", "Ads", "Total fees", "Net profit", "Margin"].map(column => <th key={column} scope="col" className="px-2 py-3 text-right">{column}</th>)}
+          </tr></thead>
+          <tbody aria-live="polite">{results.map(({ result, error }, rowIndex) => {
+            const losing = result !== undefined && result.net < 0;
+            return <tr key={rowIndex} className={`border-b ${losing ? "bg-red-50" : ""}`}>
+              <th scope="row" className="px-2 py-2 font-normal">{rows[rowIndex][0] || `Row ${rowIndex + 1}`}</th>
+              {result ? <>
+                <td className={cell}>{formatMoney(result.referral)}</td>
+                <td className={cell}>{formatMoney(result.creator)}</td>
+                <td className={cell}>{formatMoney(result.ads)}</td>
+                <td className={cell}>{formatMoney(result.totalFees)}</td>
+                <td className={`${cell} font-semibold ${losing ? "text-red-700" : ""}`}>{formatMoney(result.net)}{losing && <span className="ml-2 rounded bg-red-700 px-1.5 py-0.5 text-xs font-semibold text-white">Losing money</span>}</td>
+                <td className={`${cell} ${losing ? "text-red-700" : ""}`}>{formatPercent(result.margin)}</td>
+              </> : <td colSpan={6} className="px-2 py-2 text-right text-amber-800">{error}</td>}
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
+    </WaitlistGate>
   </div>;
 }

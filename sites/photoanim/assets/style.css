@@ -231,6 +231,9 @@ p { margin: 0 0 14px; color: var(--fg-2); }
   align-items: center;
   margin-top: 8px;
 }
+.restore-row[hidden] {
+  display: none;
+}
 .restore-row input[type="text"],
 .restore-row input[type="email"] {
   flex: 1 1 200px;

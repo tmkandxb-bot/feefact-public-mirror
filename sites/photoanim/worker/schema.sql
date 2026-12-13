@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS credit_codes (
   credits_debt INTEGER NOT NULL DEFAULT 0, -- unapplied refund revocations owed from in-flight reservations
   subscription_id TEXT,                -- latest Dodo subscription_id if subscribed
   subscription_status TEXT,            -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded' | NULL
-  subscription_expires_at TEXT,        -- ISO timestamp (next_billing_date / period end)
+  subscription_expires_at TEXT,        -- ISO timestamp: access confirmed until (latest period end Dodo confirmed; only moves forward)
+  usage_period_start TEXT,             -- start of the Pro usage period the 1,000 are counted in (service period start of the latest confirmed renewal); NULL = first period
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -74,18 +75,45 @@ CREATE INDEX IF NOT EXISTS subscriptions_email_mode ON subscriptions (email, mod
 
 CREATE TABLE IF NOT EXISTS free_passes (
   token_hash TEXT PRIMARY KEY,         -- sha256(free client token)
-  email TEXT NOT NULL,                 -- lowercased email registered for 5/day free quota
-  created_at TEXT NOT NULL
+  email TEXT NOT NULL,                 -- canonical mailbox (lowercased, +tag dropped, Gmail dots ignored) holding the 5/day free pass
+  created_at TEXT NOT NULL,
+  verified_at TEXT                     -- when the emailed code was confirmed for this token; NULL rows grant nothing
 );
 CREATE INDEX IF NOT EXISTS free_passes_email ON free_passes (email);
+-- One mailbox holds one free pass: at most one verified token per (canonical) email.
+CREATE UNIQUE INDEX IF NOT EXISTS free_passes_one_verified_per_email ON free_passes (email) WHERE verified_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS email_verifications (
+  id TEXT PRIMARY KEY,                 -- pa_ver_...
+  email TEXT NOT NULL,                 -- canonical mailbox the code was issued for
+  code_hash TEXT NOT NULL,             -- sha256(id:email:code); the 6-digit code itself is never stored
+  ip_hash TEXT NOT NULL,               -- sha256 of the requesting IP, for the per-IP send cap
+  attempts INTEGER NOT NULL DEFAULT 0, -- wrong + right guesses made against this code (max 5)
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,            -- created_at + 10 minutes
+  consumed_at TEXT                     -- set once when the code is accepted; a code works once
+);
+CREATE INDEX IF NOT EXISTS email_verifications_email_created ON email_verifications (email, created_at);
+CREATE INDEX IF NOT EXISTS email_verifications_ip_created ON email_verifications (ip_hash, created_at);
 
 CREATE TABLE IF NOT EXISTS quota_usage (
-  subject_key TEXT NOT NULL,           -- 'guest:<hash>' or 'free:<email_hash>'
-  bucket TEXT NOT NULL,                -- 'lifetime' for guest, 'YYYY-MM-DD' (UTC) for free daily
+  subject_key TEXT NOT NULL,           -- 'guest:<hash>', 'free:<email_hash>' or 'free_ip:<ip_hash>'
+  bucket TEXT NOT NULL,                -- 'lifetime' for guest, 'YYYY-MM-DD' (UTC) for free daily,
   used_count INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (subject_key, bucket)
 );
+
+-- Pro Monthly conversions, one row per successful /api/convert request, kept with their time so
+-- usage is attributed to the billing period it happened in. A failed request deletes its row.
+-- Holds no image or prompt data.
+CREATE TABLE IF NOT EXISTS pro_usage (
+  id TEXT PRIMARY KEY,
+  credit_code_id TEXT NOT NULL,
+  used_at TEXT NOT NULL,               -- ISO time of the request
+  count INTEGER NOT NULL               -- images converted by the request
+);
+CREATE INDEX IF NOT EXISTS pro_usage_code_time ON pro_usage (credit_code_id, used_at);
 
 CREATE TABLE IF NOT EXISTS prompt_history (
   id TEXT PRIMARY KEY,

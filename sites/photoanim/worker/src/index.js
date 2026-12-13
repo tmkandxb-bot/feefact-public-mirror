@@ -1,4 +1,4 @@
-// PhotoAnim API Worker: /api/convert, /api/quota, /api/free-pass,
+// PhotoAnim API Worker: /api/convert, /api/quota, /api/send-code, /api/verify-code, /api/free-pass,
 // /api/checkout, /api/dodo-webhook, /api/order-status,
 // /api/credits/status, /api/credits/recover, /api/history.
 //
@@ -6,12 +6,26 @@
 import { CURRENCY, PLANS, QUOTAS, DISCLAIMER, getPlan, productIdForPlan, planForProductId } from './pricing.js';
 import { isDodoTestMode, dodoMode, createCheckoutSession, cancelSubscription, verifyDodoWebhook } from './dodo.js';
 import { convertImageToPrompts } from './gemini.js';
+import { isEmailConfigured, sendVerificationEmail } from './email.js';
+import { canonicalEmail, emailDomainRefusal } from './email-domains.js';
 
 const enc = new TextEncoder();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+// Free-pass mailboxes: dot-separated atoms on both sides (no leading, trailing or doubled dots),
+// local part at most 64 characters, hostname labels without leading or trailing hyphens.
+const FREE_PASS_EMAIL_RE = /^(?=[^@]{1,64}@)[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const ORDER_RE = /^pa_ord_[a-f0-9]{24}$/;
 const CREDIT_CODE_RE = /^PA-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const VERIFY_CODE_RE = /^\d{6}$/;
+const VERIFY = Object.freeze({
+  CODE_TTL_MS: 10 * 60 * 1000,
+  RESEND_COOLDOWN_MS: 60 * 1000,
+  WINDOW_MS: 24 * 60 * 60 * 1000,
+  MAX_SENDS_PER_EMAIL: 5,     // per rolling 24 h
+  MAX_SENDS_PER_IP: 10,       // per rolling 24 h
+  MAX_ATTEMPTS: 5,            // wrong guesses per code
+});
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function allowedOrigin(request, env) {
@@ -71,6 +85,81 @@ function normalizeCreditCode(val) {
 
 function utcDay(nowMs = Date.now()) {
   return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+function canonicalIso(value) {
+  const ms = value ? Date.parse(String(value)) : NaN;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+// A Pro credit code holds two separate facts about its subscription period:
+//   subscription_expires_at  until when access is confirmed (the paid-through time), and
+//   usage_period_start       when the usage period the 1,000 conversions are counted in began
+//                            (NULL: the first period, which counts everything).
+// They move independently, and each only ever moves forward. The access end follows the latest
+// end Dodo has confirmed through any signal. The usage period start follows the latest service
+// period start of a confirmed renewal. Conversions are stored with their time (pro_usage), and
+// the count of a period is the conversions made since its start. So a renewal is attributed by
+// the time Dodo says its period began, not by when its webhook arrived: conversions made after
+// that time and before the confirmation count against the new 1,000; an extension of the
+// current period, of any length, changes nothing about the count.
+//
+// Renewals are told apart by their period start alone. The two signals of one renewal
+// (subscription.renewed and its payment.succeeded) report the same start, so the second one
+// changes nothing; a later renewal has a later start, however short the period and whether or
+// not Dodo names its payment; an old renewal delivered late has an earlier start and is ignored.
+//
+// All of it is decided inside the UPDATE, against the row's current values, never against values
+// read earlier: signals handled at the same time, late or out of order cannot undo each other.
+// `end` and `start` are SQL parameters holding canonical ISO times (or NULL). `start` is given
+// only for a confirmed renewal; a statement without it must not bind it.
+function proPeriodSetSql({ end, start = null }) {
+  const expires = `subscription_expires_at = CASE
+      WHEN ${end} IS NULL THEN subscription_expires_at
+      WHEN julianday(subscription_expires_at) IS NULL
+        OR julianday(${end}) > julianday(subscription_expires_at) THEN ${end}
+      ELSE subscription_expires_at
+    END`;
+  if (!start) return expires;
+  return `usage_period_start = CASE
+      WHEN ${start} IS NOT NULL
+        AND (usage_period_start IS NULL OR julianday(${start}) > julianday(usage_period_start)) THEN ${start}
+      ELSE usage_period_start
+    END,
+    ${expires}`;
+}
+
+// Conversions a Pro credit code has used in its current usage period, read against the row's
+// current period start.
+const PRO_USED_SQL = `SELECT COALESCE(SUM(p.count), 0) AS used
+  FROM pro_usage p
+  WHERE p.credit_code_id = ?1
+    AND julianday(p.used_at) >= COALESCE(
+      (SELECT julianday(c.usage_period_start) FROM credit_codes c WHERE c.id = ?1), 0)`;
+
+async function proUsed(env, creditCodeId) {
+  const row = await env.DB.prepare(PRO_USED_SQL).bind(creditCodeId).first();
+  return row ? Number(row.used) : 0;
+}
+
+// Keeps subscriptions.next_billing_date equal to the access end the credit code now holds, so
+// the two tables never disagree. Runs in the same batch, right after the credit code update.
+function syncNextBillingDateSql() {
+  return `UPDATE subscriptions
+          SET next_billing_date = (
+            SELECT c.subscription_expires_at FROM credit_codes c WHERE c.id = subscriptions.credit_code_id
+          )
+          WHERE dodo_subscription_id = ?1 AND mode = ?2
+            AND credit_code_id IS NOT NULL AND status != 'refunded'`;
+}
+
+// Pro Monthly usage is counted per confirmed billing period. There is no calendar-month
+// fallback: without an access end that is still in the future, the period is unconfirmed and
+// nothing can be converted against it.
+function proPeriod(cc, nowMs = Date.now()) {
+  const end = canonicalIso(cc.subscription_expires_at);
+  if (!end || Date.parse(end) <= nowMs) return null;
+  return { end, start: canonicalIso(cc.usage_period_start) };
 }
 
 function isSubActive(cc, nowMs = Date.now()) {
@@ -136,11 +225,35 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
       return { error: 'Credit code not found.', status: 401 };
     }
     if (isSubActive(cc, nowMs)) {
+      const subjectKey = 'pro:' + cc.id;
+      const period = proPeriod(cc, nowMs);
+      if (!period) {
+        // Subscription is active but its current billing period is not confirmed (no period end
+        // on record, or the recorded one has passed and no renewal has been seen yet).
+        return {
+          tier: 'pro_monthly',
+          isPaid: true,
+          creditCodeRow: cc,
+          subjectKey,
+          periodConfirmed: false,
+          limit: QUOTAS.PRO_MONTHLY_LIMIT,
+          used: null,
+          remaining: null,
+          creditsBalance: cc.credits_balance,
+          subscriptionStatus: cc.subscription_status,
+          subscriptionExpiresAt: cc.subscription_expires_at,
+        };
+      }
+      const used = await proUsed(env, cc.id);
       return {
         tier: 'pro_monthly',
         isPaid: true,
         creditCodeRow: cc,
-        remaining: null,
+        subjectKey,
+        periodConfirmed: true,
+        limit: QUOTAS.PRO_MONTHLY_LIMIT,
+        used,
+        remaining: Math.max(0, QUOTAS.PRO_MONTHLY_LIMIT - used),
         creditsBalance: cc.credits_balance,
         subscriptionStatus: cc.subscription_status,
         subscriptionExpiresAt: cc.subscription_expires_at,
@@ -173,7 +286,7 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
   ).trim();
   if (clientToken && TOKEN_RE.test(clientToken)) {
     const fp = await env.DB.prepare(
-      'SELECT email FROM free_passes WHERE token_hash = ?1'
+      'SELECT email FROM free_passes WHERE token_hash = ?1 AND verified_at IS NOT NULL'
     ).bind(await sha256Hex(clientToken)).first();
     if (fp) {
       const subjectKey = 'free:' + await sha256Hex(fp.email);
@@ -224,7 +337,6 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
 }
 
 async function reserveQuota(env, caller, count, nowIso) {
-  if (caller.tier === 'pro_monthly') return { ok: true };
   if (caller.tier === 'credits') {
     const r = await env.DB.prepare(
       `UPDATE credit_codes
@@ -240,8 +352,53 @@ async function reserveQuota(env, caller, count, nowIso) {
     return { ok: false, code: 'INSUFFICIENT_CREDITS' };
   }
 
+  if (caller.tier === 'pro_monthly') {
+    if (!caller.periodConfirmed) return { ok: false, code: 'PRO_PERIOD_UNCONFIRMED' };
+    // Pro Monthly (1,000 per billing period): one statement records the conversions with their
+    // time only if the credit code is still subscribed with access that has not ended and the
+    // current usage period has room for them, all read from the row as it is now. A refund
+    // landing in between cannot be spent against; a renewal landing in between is simply the
+    // period the conversions count in. They are recorded no earlier than the start of that
+    // period, so a request that began just before a renewal was confirmed is counted in the
+    // period whose allowance it was checked against.
+    const cc = caller.creditCodeRow;
+    const reservationId = crypto.randomUUID();
+    const ins = await env.DB.prepare(
+      `INSERT INTO pro_usage (id, credit_code_id, used_at, count)
+       SELECT ?1, ?2,
+         COALESCE((
+           SELECT c.usage_period_start FROM credit_codes c
+           WHERE c.id = ?2 AND julianday(c.usage_period_start) > julianday(?3)
+         ), ?3),
+         ?4
+       WHERE EXISTS (
+           SELECT 1 FROM credit_codes c
+           WHERE c.id = ?2 AND c.subscription_status IN ('active', 'cancelled')
+             AND julianday(c.subscription_expires_at) > julianday(?3)
+         )
+         AND (
+           SELECT COALESCE(SUM(p.count), 0) FROM pro_usage p
+           WHERE p.credit_code_id = ?2
+             AND julianday(p.used_at) >= COALESCE(
+               (SELECT julianday(c.usage_period_start) FROM credit_codes c WHERE c.id = ?2), 0)
+         ) + ?4 <= ?5`
+    ).bind(reservationId, cc.id, nowIso, count, caller.limit).run();
+    if (ins.meta && ins.meta.changes > 0) {
+      caller.proReservationId = reservationId;
+      return { ok: true };
+    }
+    const current = await env.DB.prepare(
+      'SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1'
+    ).bind(cc.id).first();
+    const currentEnd = current ? canonicalIso(current.subscription_expires_at) : null;
+    const stillEntitled = current &&
+      (current.subscription_status === 'active' || current.subscription_status === 'cancelled') &&
+      currentEnd !== null && Date.parse(currentEnd) > Date.parse(nowIso);
+    return { ok: false, code: stillEntitled ? 'PRO_MONTHLY_LIMIT_REACHED' : 'PRO_SUBSCRIPTION_CHANGED' };
+  }
+
   // Guest (lifetime limit 1) or Free (daily limit 5): atomic conditional increment.
-  // For free tier, also enforce a per-IP daily cap so rotating unverified emails cannot bypass 5/day.
+  // For free tier, also enforce a per-IP daily cap so rotating emails cannot bypass 5/day.
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
   const reserved = [];
   for (const key of keys) {
@@ -276,7 +433,6 @@ async function reserveQuota(env, caller, count, nowIso) {
 }
 
 async function rollbackQuota(env, caller, count, nowIso) {
-  if (caller.tier === 'pro_monthly') return;
   if (caller.tier === 'credits') {
     // Pay down any unapplied refund revocation debt before restoring credits_balance,
     // so in-flight failures during a partial refund never exceed granted - used - revoked.
@@ -289,6 +445,13 @@ async function rollbackQuota(env, caller, count, nowIso) {
          SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded'
        )`
     ).bind(count, nowIso, caller.creditCodeRow.id).run();
+    return;
+  }
+  if (caller.tier === 'pro_monthly') {
+    // Removing the reservation's own row gives exactly its conversions back, once.
+    if (caller.proReservationId) {
+      await env.DB.prepare('DELETE FROM pro_usage WHERE id = ?1').bind(caller.proReservationId).run();
+    }
     return;
   }
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
@@ -459,31 +622,219 @@ export async function handleQuota(request, env, deps = {}) {
   }, 200, request, env);
 }
 
-export async function handleFreePass(request, env, deps = {}) {
-  if (!env.DB) return json({ error: 'Service not configured.' }, 503, request, env);
+function verificationCode() {
+  // Uniform 6 digits: reject the top of the uint32 range that would bias the modulo.
+  const buf = new Uint32Array(1);
+  const limit = 4294000000;
+  do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+  return String(buf[0] % 1000000).padStart(6, '0');
+}
+
+function verificationCodeHash(id, email, code) {
+  return sha256Hex(`${id}:${email}:${code}`);
+}
+
+function fail(request, env, status, code, error, extra = {}) {
+  return json({ error, code, ...extra }, status, request, env);
+}
+
+// Validates the address against the format, the disposable blacklist and the provider allowlist.
+// `email` is the canonical mailbox (the identity of the free pass); `address` is where mail is sent.
+function parseFreePassEmail(request, env, input) {
+  const address = String((input && input.email) || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(address) || address.length > 254 || !FREE_PASS_EMAIL_RE.test(address)) {
+    return { response: fail(request, env, 400, 'INVALID_EMAIL', 'Enter a valid email address.') };
+  }
+  const refusal = emailDomainRefusal(address);
+  if (refusal === 'DISPOSABLE_EMAIL') {
+    return { response: fail(request, env, 403, refusal, 'Temporary or disposable email addresses cannot claim the free pass.') };
+  }
+  if (refusal) {
+    return { response: fail(request, env, 403, refusal, 'Use an address from a major email provider (Gmail, Outlook, Yahoo, iCloud, QQ, 163 and similar).') };
+  }
+  return { address, email: canonicalEmail(address) };
+}
+
+// Verification records (email, code hash, IP hash) live 24 h: long enough for the send caps, no longer.
+export async function purgeOldVerifications(env, nowMs = Date.now()) {
+  await env.DB.prepare('DELETE FROM email_verifications WHERE created_at <= ?1')
+    .bind(new Date(nowMs - VERIFY.WINDOW_MS).toISOString()).run();
+}
+
+export async function handleFreePassSendCode(request, env, deps = {}) {
+  if (!env.DB) return fail(request, env, 503, 'SERVICE_NOT_CONFIGURED', 'Service not configured.');
   let input;
-  try { input = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400, request, env); }
-  const email = String((input && input.email) || '').trim().toLowerCase();
-  if (!EMAIL_RE.test(email) || email.length > 254) {
-    return json({ error: 'Enter a valid email address.' }, 400, request, env);
+  try { input = await request.json(); } catch { return fail(request, env, 400, 'INVALID_JSON', 'Invalid JSON.'); }
+  const { response, address, email } = parseFreePassEmail(request, env, input);
+  if (response) return response;
+  if (!isEmailConfigured(env)) {
+    return fail(request, env, 503, 'EMAIL_NOT_CONFIGURED', 'Email verification is not available yet.');
   }
-  const clientToken = String((input && input.token) || '').trim() || `pa_free_${randomHex(20)}`;
-  if (!TOKEN_RE.test(clientToken)) {
-    return json({ error: 'Invalid client token.' }, 400, request, env);
-  }
+
   const nowMs = deps.now ? deps.now() : Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const tokenHash = await sha256Hex(clientToken);
-  const existing = await env.DB.prepare(
-    'SELECT email FROM free_passes WHERE token_hash = ?1'
-  ).bind(tokenHash).first();
-  if (existing && existing.email !== email) {
-    return json({ error: 'Token is already bound to another email.' }, 409, request, env);
+  const cooldownStart = new Date(nowMs - VERIFY.RESEND_COOLDOWN_MS).toISOString();
+  const windowStart = new Date(nowMs - VERIFY.WINDOW_MS).toISOString();
+  const expiresAt = new Date(nowMs + VERIFY.CODE_TTL_MS).toISOString();
+  const ipHash = await sha256Hex('verify_ip:' + (clientIp(request) || 'unknown'));
+
+  await purgeOldVerifications(env, nowMs);
+
+  const id = `pa_ver_${randomHex(12)}`;
+  const code = verificationCode();
+  // One statement checks the cooldown and both 24 h caps and records the send, so parallel requests cannot exceed them.
+  const ins = await env.DB.prepare(
+    `INSERT INTO email_verifications (id, email, code_hash, ip_hash, attempts, created_at, expires_at)
+     SELECT ?1, ?2, ?3, ?4, 0, ?5, ?6
+     WHERE NOT EXISTS (SELECT 1 FROM email_verifications WHERE email = ?2 AND created_at > ?7)
+       AND (SELECT COUNT(*) FROM email_verifications WHERE email = ?2 AND created_at > ?8) < ?9
+       AND (SELECT COUNT(*) FROM email_verifications WHERE ip_hash = ?4 AND created_at > ?8) < ?10`
+  ).bind(
+    id, email, await verificationCodeHash(id, email, code), ipHash, nowIso, expiresAt,
+    cooldownStart, windowStart, VERIFY.MAX_SENDS_PER_EMAIL, VERIFY.MAX_SENDS_PER_IP
+  ).run();
+
+  if (!ins.meta || ins.meta.changes === 0) {
+    // Several limits can block at once: report the longest wait, so a client that waits it out is not refused again.
+    const [recent, emailCount, ipCount] = await Promise.all([
+      env.DB.prepare(
+        'SELECT created_at FROM email_verifications WHERE email = ?1 AND created_at > ?2 ORDER BY created_at DESC LIMIT 1'
+      ).bind(email, cooldownStart).first(),
+      env.DB.prepare(
+        'SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM email_verifications WHERE email = ?1 AND created_at > ?2'
+      ).bind(email, windowStart).first(),
+      env.DB.prepare(
+        'SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM email_verifications WHERE ip_hash = ?1 AND created_at > ?2'
+      ).bind(ipHash, windowStart).first(),
+    ]);
+    const waits = [];
+    if (recent) waits.push(Date.parse(recent.created_at) + VERIFY.RESEND_COOLDOWN_MS - nowMs);
+    // A 24 h cap: the next send opens when the oldest counted send leaves the window.
+    if (emailCount && emailCount.n >= VERIFY.MAX_SENDS_PER_EMAIL) waits.push(Date.parse(emailCount.oldest) + VERIFY.WINDOW_MS - nowMs);
+    if (ipCount && ipCount.n >= VERIFY.MAX_SENDS_PER_IP) waits.push(Date.parse(ipCount.oldest) + VERIFY.WINDOW_MS - nowMs);
+    let retryAfterSeconds = Math.ceil((waits.length ? Math.max(...waits) : VERIFY.RESEND_COOLDOWN_MS) / 1000);
+    retryAfterSeconds = Math.max(1, retryAfterSeconds);
+    return fail(request, env, 429, 'SEND_RATE_LIMITED', 'Too many verification emails. Try again later.', { retryAfterSeconds });
   }
-  if (!existing) {
-    await env.DB.prepare(
-      'INSERT INTO free_passes (token_hash, email, created_at) VALUES (?1, ?2, ?3)'
-    ).bind(tokenHash, email, nowIso).run();
+
+  const sent = await sendVerificationEmail(
+    env,
+    { to: address, code, ttlMinutes: VERIFY.CODE_TTL_MS / 60000, idempotencyKey: id },
+    deps.fetch || fetch
+  );
+  if (!sent.ok) {
+    // Nothing was delivered: drop the record so the user can retry at once and the code can never be used.
+    await env.DB.prepare('DELETE FROM email_verifications WHERE id = ?1').bind(id).run();
+    return fail(request, env, 502, 'EMAIL_SEND_FAILED', 'Could not send the verification email. Try again.');
+  }
+
+  return json({
+    sent: true,
+    expiresInSeconds: VERIFY.CODE_TTL_MS / 1000,
+    resendAfterSeconds: VERIFY.RESEND_COOLDOWN_MS / 1000,
+  }, 200, request, env);
+}
+
+// POST /api/verify-code: checks the emailed code and issues the verified free-pass token.
+export function handleVerifyCode(request, env, deps = {}) {
+  return freePassFlow(request, env, deps, true);
+}
+
+// POST /api/free-pass: re-reads the quota of a token whose mailbox is already verified. It never
+// accepts a code and never issues or verifies anything.
+export function handleFreePass(request, env, deps = {}) {
+  return freePassFlow(request, env, deps, false);
+}
+
+async function freePassFlow(request, env, deps, verifying) {
+  if (!env.DB) return fail(request, env, 503, 'SERVICE_NOT_CONFIGURED', 'Service not configured.');
+  let input;
+  try { input = await request.json(); } catch { return fail(request, env, 400, 'INVALID_JSON', 'Invalid JSON.'); }
+  const { response, email } = parseFreePassEmail(request, env, input);
+  if (response) return response;
+  const suppliedToken = String((input && input.token) || '').trim();
+  if (suppliedToken && !TOKEN_RE.test(suppliedToken)) {
+    return fail(request, env, 400, 'INVALID_TOKEN', 'Invalid client token.');
+  }
+  const code = String((input && input.code) || '').trim();
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const existing = suppliedToken
+    ? await env.DB.prepare(
+      'SELECT email FROM free_passes WHERE token_hash = ?1 AND verified_at IS NOT NULL'
+    ).bind(await sha256Hex(suppliedToken)).first()
+    : null;
+  if (existing && existing.email !== email) {
+    return fail(request, env, 409, 'TOKEN_EMAIL_MISMATCH', 'Token is already bound to another email.');
+  }
+
+  let clientToken = suppliedToken;
+  let alreadyVerified = Boolean(existing);
+  if (!verifying) {
+    if (!existing) {
+      return fail(request, env, 403, 'VERIFICATION_REQUIRED', 'Verify your email with the code we sent before claiming the free pass.');
+    }
+  } else {
+    if (!code) {
+      return fail(request, env, 403, 'VERIFICATION_REQUIRED', 'Verify your email with the code we sent before claiming the free pass.');
+    }
+    if (!VERIFY_CODE_RE.test(code)) {
+      return fail(request, env, 400, 'INVALID_CODE', 'The verification code is 6 digits.');
+    }
+    // Only the newest code for an email counts; sending a new one retires the older ones.
+    const ver = await env.DB.prepare(
+      `SELECT id, code_hash, attempts, expires_at, consumed_at FROM email_verifications
+       WHERE email = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1`
+    ).bind(email).first();
+    if (!ver) {
+      return fail(request, env, 403, 'VERIFICATION_REQUIRED', 'Request a verification code first.');
+    }
+    if (ver.consumed_at || ver.expires_at <= nowIso) {
+      return fail(request, env, 410, 'CODE_EXPIRED', 'This code has expired or was already used. Request a new one.');
+    }
+    const tooMany = () => fail(request, env, 429, 'TOO_MANY_ATTEMPTS', 'Too many wrong codes. Request a new one.');
+    if (ver.attempts >= VERIFY.MAX_ATTEMPTS) return tooMany();
+    if ((await verificationCodeHash(ver.id, email, code)) !== ver.code_hash) {
+      // Only wrong guesses are counted, each in one conditional write, so parallel guesses cannot exceed
+      // the limit. A correct code is not counted: if its pass write fails it can be retried.
+      const attempt = await env.DB.prepare(
+        `UPDATE email_verifications SET attempts = attempts + 1
+         WHERE id = ?1 AND consumed_at IS NULL AND attempts < ?2 AND expires_at > ?3`
+      ).bind(ver.id, VERIFY.MAX_ATTEMPTS, nowIso).run();
+      if (!attempt.meta || attempt.meta.changes === 0) return tooMany();
+      return fail(request, env, 400, 'INVALID_CODE', 'That code is not correct.', {
+        attemptsRemaining: Math.max(0, VERIFY.MAX_ATTEMPTS - (ver.attempts + 1)),
+      });
+    }
+    // One mailbox holds one free pass: verifying again moves that same pass (and its usage so far today)
+    // to this browser and retires every token issued for the mailbox before. Nothing is refreshed or added.
+    clientToken = suppliedToken || `pa_free_${randomHex(20)}`;
+    const tokenHash = await sha256Hex(clientToken);
+    // The pass writes and the consumption of the code are one transaction: a failed pass write leaves
+    // the code usable instead of burning it. Every statement re-checks that the code is still unused,
+    // unexpired, under the wrong-guess limit and the newest for the mailbox: a code sent while this
+    // request was running retires this one, and of two claims racing on one code only the first writes anything.
+    const usable = `EXISTS (SELECT 1 FROM email_verifications WHERE id = ?1 AND consumed_at IS NULL AND expires_at > ?2
+           AND attempts < ${VERIFY.MAX_ATTEMPTS}
+           AND id = (SELECT id FROM email_verifications WHERE email = ?3 ORDER BY created_at DESC, rowid DESC LIMIT 1))`;
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        `DELETE FROM free_passes WHERE email = ?3 AND token_hash != ?4 AND verified_at IS NOT NULL AND ${usable}`
+      ).bind(ver.id, nowIso, email, tokenHash),
+      env.DB.prepare(
+        `INSERT INTO free_passes (token_hash, email, created_at, verified_at)
+         SELECT ?4, ?3, ?2, ?2 WHERE ${usable}
+         ON CONFLICT(token_hash) DO UPDATE SET email = excluded.email, verified_at = excluded.verified_at`
+      ).bind(ver.id, nowIso, email, tokenHash),
+      env.DB.prepare(
+        `UPDATE email_verifications SET consumed_at = ?2 WHERE id = ?1 AND ${usable}`
+      ).bind(ver.id, nowIso, email),
+    ]);
+    if (!results[2] || !results[2].meta || results[2].meta.changes === 0) {
+      return fail(request, env, 410, 'CODE_EXPIRED', 'This code has expired or was already used. Request a new one.');
+    }
+    alreadyVerified = alreadyVerified || Boolean(results[0] && results[0].meta && results[0].meta.changes > 0);
   }
 
   const subjectKey = 'free:' + await sha256Hex(email);
@@ -503,10 +854,17 @@ export async function handleFreePass(request, env, deps = {}) {
   return json({
     tier: 'free',
     token: clientToken,
+    alreadyClaimed: alreadyVerified,
     dailyLimit: QUOTAS.FREE_DAILY_LIMIT,
     remaining: Math.max(0, QUOTAS.FREE_DAILY_LIMIT - used),
     features: featuresForTier('free'),
   }, 200, request, env);
+}
+
+function clientAbortError() {
+  const err = new Error('Client disconnected');
+  err.code = 'CLIENT_DISCONNECTED';
+  return err;
 }
 
 export async function handleConvert(request, env, deps = {}) {
@@ -600,85 +958,162 @@ export async function handleConvert(request, env, deps = {}) {
   }
 
   // Reserve quota/credits atomically BEFORE calling Gemini.
-  const reservation = await reserveQuota(env, caller, images.length, nowIso);
-  if (!reservation.ok) {
+  // The reservation and everything that settles it (the usage re-read, the Gemini calls, the
+  // rollback on failure, the history write) run as one promise that is handed to ctx.waitUntil
+  // before the reservation is taken. The runtime therefore keeps running it if the client
+  // disconnects at any point, instead of dropping the request with the count still charged.
+  // A disconnect aborts the Gemini calls and the reservation is given back.
+  const isPro = caller.tier === 'pro_monthly';
+  const signal = request.signal || null;
+  let proRemainingAfter = null;
+  // Gives the reservation back. A failed write must not turn into an unhandled rejection of the
+  // request and of the waitUntil promise: it is logged with a fixed code and enough to reconcile
+  // by hand (tier, count, credit code id; no email, no exception text), and the caller answers
+  // with normal JSON. It is not retried here.
+  const giveBack = async () => {
+    try {
+      await rollbackQuota(env, caller, images.length, new Date().toISOString());
+      return true;
+    } catch {
+      console.error('Quota rollback failed:', {
+        code: 'QUOTA_ROLLBACK_FAILED',
+        tier: caller.tier,
+        count: images.length,
+        creditCodeId: caller.creditCodeRow ? caller.creditCodeRow.id : null,
+      });
+      return false;
+    }
+  };
+  // Deferred by one microtask so that waitUntil below is registered before any of it runs.
+  const settle = Promise.resolve().then(async () => {
+    if (signal && signal.aborted) return { ok: false, aborted: true, returned: true };
+    const reservation = await reserveQuota(env, caller, images.length, nowIso);
+    // Pro: report the count as it stands after the reservation attempt, never the value read
+    // before it. If that read fails the count is unknown: `remaining` is null and no number
+    // is quoted, while the reservation, the conversion and its rollback carry on unchanged.
+    if (isPro && (reservation.ok || reservation.code === 'PRO_MONTHLY_LIMIT_REACHED')) {
+      try {
+        proRemainingAfter = Math.max(0, caller.limit - await proUsed(env, caller.creditCodeRow.id));
+      } catch {
+        console.error('Pro usage re-read failed:', { code: 'PRO_USAGE_REREAD_FAILED' });
+      }
+    }
+    if (!reservation.ok) return { ok: false, rejected: reservation.code };
+
+    // Process images strictly in memory via Gemini Vision with bounded concurrency
+    // to limit peak Worker memory usage, releasing each base64 buffer once converted.
+    let results;
+    let modelUsed = '';
+    try {
+      const out = new Array(images.length);
+      const maxConcurrency = Math.min(2, images.length);
+      let nextIdx = 0;
+      const worker = async () => {
+        while (nextIdx < images.length) {
+          if (signal && signal.aborted) throw clientAbortError();
+          const index = nextIdx++;
+          const img = images[index];
+          const res = await convertImageToPrompts(
+            env,
+            { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats, signal },
+            deps.fetch
+          );
+          img.base64Data = '';
+          modelUsed = res.model;
+          out[index] = { index, prompts: res.prompts };
+        }
+      };
+      await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
+      if (signal && signal.aborted) throw clientAbortError();
+      results = out;
+    } catch (err) {
+      const returned = await giveBack();
+      const aborted = !!(signal && signal.aborted);
+      console.error(aborted ? 'Convert abandoned by client:' : 'Gemini convert error:', {
+        code: aborted ? 'CLIENT_DISCONNECTED' : ((err && err.code) || 'GEMINI_UNKNOWN_ERROR'),
+        status: (err && err.status) || null,
+      });
+      return { ok: false, aborted, returned };
+    }
+
+    // Persist text-only prompt history for paid users (NEVER image data).
+    // Best-effort: a D1 history write error must never discard prompts the user already paid for.
+    let historyId = null;
+    let historySaved = false;
+    if (caller.isPaid && caller.creditCodeRow) {
+      const candidateId = 'pa_hist_' + randomHex(12);
+      try {
+        await env.DB.prepare(
+          `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+        ).bind(
+          candidateId,
+          caller.creditCodeRow.id,
+          JSON.stringify(requestedFormats),
+          JSON.stringify(results),
+          images.length,
+          nowIso
+        ).run();
+        historyId = candidateId;
+        historySaved = true;
+      } catch (histErr) {
+        console.error('Prompt history save failed:', histErr && histErr.message);
+      }
+    }
+    // A request stays charged only if its result can still reach the user: the client is still
+    // connected, or the prompts are in their history. Gone and nothing saved: give it back.
+    if (signal && signal.aborted && !historySaved) {
+      const returned = await giveBack();
+      console.error('Convert abandoned by client:', { code: 'CLIENT_DISCONNECTED', status: null });
+      return { ok: false, aborted: true, returned };
+    }
+    return { ok: true, results, modelUsed, historyId, historySaved };
+  });
+  if (deps.ctx && typeof deps.ctx.waitUntil === 'function') deps.ctx.waitUntil(settle);
+
+  const outcome = await settle;
+  if (outcome.rejected) {
     const messages = {
       GUEST_QUOTA_EXCEEDED: 'Guest trial used (1/1). Register your email for 5 free conversions/day or upgrade.',
       FREE_QUOTA_EXCEEDED: 'Daily free limit reached (5/5). Upgrade for 200 credits ($4.99) or Pro ($9.99/mo).',
       INSUFFICIENT_CREDITS: `Insufficient credits: need ${images.length}, remaining ${caller.creditsBalance ?? 0}.`,
+      PRO_MONTHLY_LIMIT_REACHED: `Pro monthly limit reached: ${QUOTAS.PRO_MONTHLY_LIMIT} conversions per billing period, need ${images.length}${proRemainingAfter === null ? '' : `, remaining ${proRemainingAfter}`}. Your allowance starts again at your next renewal.`,
+      PRO_PERIOD_UNCONFIRMED: 'Your current billing period is not confirmed yet (waiting for the renewal confirmation from the payment provider). Nothing was counted; please try again in a few minutes.',
+      PRO_SUBSCRIPTION_CHANGED: 'Your subscription changed while this request was being processed. Nothing was counted; please try again.',
     };
     return json({
-      error: messages[reservation.code] || 'Quota exceeded.',
-      code: reservation.code,
-      upgradeRequired: true,
+      error: messages[outcome.rejected] || 'Quota exceeded.',
+      code: outcome.rejected,
+      upgradeRequired: !isPro,
+      limit: caller.limit ?? null,
       required: images.length,
-      remaining: caller.remaining ?? 0,
-    }, 402, request, env);
+      remaining: isPro ? proRemainingAfter : (caller.remaining ?? 0),
+    }, outcome.rejected === 'PRO_SUBSCRIPTION_CHANGED' ? 409 : 402, request, env);
   }
-
-  // Process images strictly in memory via Gemini Vision with bounded concurrency
-  // to limit peak Worker memory usage, releasing each base64 buffer once converted.
-  let results;
-  let modelUsed = '';
-  try {
-    const out = new Array(images.length);
-    const maxConcurrency = Math.min(2, images.length);
-    let nextIdx = 0;
-    const worker = async () => {
-      while (nextIdx < images.length) {
-        const index = nextIdx++;
-        const img = images[index];
-        const res = await convertImageToPrompts(
-          env,
-          { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats },
-          deps.fetch
-        );
-        img.base64Data = '';
-        modelUsed = res.model;
-        out[index] = { index, prompts: res.prompts };
-      }
-    };
-    await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
-    results = out;
-  } catch (err) {
-    await rollbackQuota(env, caller, images.length, new Date().toISOString());
-    console.error('Gemini convert error:', {
-      code: (err && err.code) || 'GEMINI_UNKNOWN_ERROR',
-      status: (err && err.status) || null,
-    });
+  if (!outcome.ok) {
+    // `quotaReturned: false` means the write that gives the reservation back failed (logged as
+    // QUOTA_ROLLBACK_FAILED); the text then makes no claim that nothing was charged.
+    const charge = outcome.returned
+      ? 'Your quota/credits were not charged.'
+      : 'Your quota/credits could not be returned automatically; please contact support.';
+    if (outcome.aborted) {
+      // Nobody is listening any more; 499 is the conventional "client closed request" status.
+      return json({
+        error: 'Request cancelled. ' + charge,
+        code: 'CLIENT_DISCONNECTED',
+        quotaReturned: outcome.returned,
+      }, 499, request, env);
+    }
     return json({
-      error: 'Could not analyze image right now. Your quota/credits were not charged.',
+      error: 'Could not analyze image right now. ' + charge,
       code: 'UPSTREAM_ERROR',
+      quotaReturned: outcome.returned,
     }, 502, request, env);
   }
+  const { results, modelUsed, historyId, historySaved } = outcome;
 
-  // Persist text-only prompt history for paid users (NEVER image data).
-  // Best-effort: a D1 history write error must never discard prompts the user already paid for.
-  let historyId = null;
-  let historySaved = false;
-  if (caller.isPaid && caller.creditCodeRow) {
-    const candidateId = 'pa_hist_' + randomHex(12);
-    try {
-      await env.DB.prepare(
-        `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
-      ).bind(
-        candidateId,
-        caller.creditCodeRow.id,
-        JSON.stringify(requestedFormats),
-        JSON.stringify(results),
-        images.length,
-        nowIso
-      ).run();
-      historyId = candidateId;
-      historySaved = true;
-    } catch (histErr) {
-      console.error('Prompt history save failed:', histErr && histErr.message);
-    }
-  }
-
-  const remaining = caller.tier === 'pro_monthly'
-    ? null
+  const remaining = isPro
+    ? proRemainingAfter
     : Math.max(0, (caller.remaining ?? 0) - images.length);
   const lockedFormats = caller.isPaid
     ? []
@@ -882,6 +1317,33 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         }
         await env.DB.batch(subPayStmts);
       }
+      // A subscription payment names the service period it pays for. Any such payment confirms
+      // access through that period's end. Only a renewal charge also starts a new usage period,
+      // at the start of the service period it pays for, so a subscriber is not held at the old
+      // count until subscription.renewed arrives; a first charge or a (prorated) plan change
+      // keeps the current count. Only for a subscription that is already known and active.
+      const paidPeriod = (Array.isArray(data.service_periods) ? data.service_periods : [])
+        .filter(sp => sp && String(sp.subscription_id || '').trim() === subId)
+        .map(sp => ({ start: canonicalIso(sp.starts_at), end: canonicalIso(sp.ends_at) }))
+        .filter(sp => sp.end)
+        .sort((a, b) => (a.end < b.end ? -1 : a.end > b.end ? 1 : 0))
+        .pop() || null;
+      if (paidPeriod) {
+        const renewalStart = String(data.charge_type || '') === 'renewal' ? paidPeriod.start : null;
+        await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE credit_codes
+             SET ${proPeriodSetSql({ end: '?3', start: renewalStart ? '?5' : null })},
+                 updated_at = ?4
+             WHERE id = (
+                 SELECT credit_code_id FROM subscriptions
+                 WHERE dodo_subscription_id = ?1 AND mode = ?2 AND status = 'active'
+               )
+               AND subscription_status = 'active'`
+          ).bind(...[subId, mode, paidPeriod.end, nowIso], ...(renewalStart ? [renewalStart] : [])),
+          env.DB.prepare(syncNextBillingDateSql()).bind(subId, mode),
+        ]);
+      }
       return json({ received: true, duplicate, handled: 'deferred_to_subscription_event' });
     }
 
@@ -1019,6 +1481,18 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       cc = await createCreditCode(env, buyerEmail, mode, nowIso);
       createdFreshCode = true;
     }
+    // Canonical ISO time of the period end this event reports, or null when it reports none.
+    const periodEnd = canonicalIso(nextBilling);
+    // subscription.renewed fires when a renewal charge is taken: with a period end it starts a
+    // new usage period at the start of the billing period it reports (previous_billing_date,
+    // "the start of current billing period" in Dodo's subscription object). Without a usable
+    // start there is no confirmed moment to attribute usage from: the event then only confirms
+    // access, and the usage period waits for a signal that carries the start (the renewal
+    // payment). The time of the event is not used, since it would drop conversions already
+    // made in the new period.
+    const renewalStart = eventType === 'subscription.renewed' && periodEnd !== null
+      ? canonicalIso(data.previous_billing_date)
+      : null;
 
     // If a termination event (e.g. subscription.cancelled) arrived before subscription.active
     // and created a tombstone with credit_code_id IS NULL, preserve its newer status and
@@ -1044,11 +1518,12 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           `UPDATE credit_codes
            SET subscription_id = ?1,
                subscription_status = (SELECT status FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4),
-               subscription_expires_at = ?2,
+               ${proPeriodSetSql({ end: '?2' })},
                updated_at = ?3
            WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
              AND changes() > 0`
-        ).bind(subId, nextBilling, nowIso, mode),
+        ).bind(subId, periodEnd, nowIso, mode),
+        env.DB.prepare(syncNextBillingDateSql()).bind(subId, mode),
       ];
       if (order && order.status === 'pending') {
         tombStmts.push(
@@ -1092,7 +1567,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
            status = 'active',
            amount_cents = excluded.amount_cents,
            currency = excluded.currency,
-           next_billing_date = excluded.next_billing_date,
+           next_billing_date = COALESCE(excluded.next_billing_date, subscriptions.next_billing_date),
            cancelled_at = NULL,
            last_event_at = excluded.last_event_at,
            updated_at = excluded.updated_at
@@ -1105,10 +1580,12 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       env.DB.prepare(
         `UPDATE credit_codes
          SET subscription_id = ?1, subscription_status = 'active',
-             subscription_expires_at = ?2, updated_at = ?3
+             ${proPeriodSetSql({ end: '?2', start: renewalStart ? '?5' : null })},
+             updated_at = ?3
          WHERE id = (SELECT credit_code_id FROM subscriptions WHERE dodo_subscription_id = ?1 AND mode = ?4)
            AND changes() > 0`
-      ).bind(subId, nextBilling, nowIso, mode),
+      ).bind(...[subId, periodEnd, nowIso, mode], ...(renewalStart ? [renewalStart] : [])),
+      env.DB.prepare(syncNextBillingDateSql()).bind(subId, mode),
     ];
     if (order && order.status === 'pending') {
       subStmts.push(
@@ -1827,6 +2304,8 @@ export async function handleCreditsStatus(request, env, deps = {}) {
     valid: true,
     tier: caller.tier,
     isPaid: caller.isPaid,
+    remaining: caller.remaining,
+    limit: caller.limit ?? null,
     creditsBalance: caller.creditsBalance,
     subscriptionStatus: caller.subscriptionStatus,
     subscriptionExpiresAt: caller.subscriptionExpiresAt,
@@ -1955,7 +2434,7 @@ export async function handleHistoryDelete(request, env, historyId, deps = {}) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders(request, env) });
     }
@@ -1967,11 +2446,17 @@ export default {
       if (pathname === '/api/quota') {
         return request.method === 'GET' ? handleQuota(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
+      if (pathname === '/api/send-code') {
+        return request.method === 'POST' ? handleFreePassSendCode(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/verify-code') {
+        return request.method === 'POST' ? handleVerifyCode(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
       if (pathname === '/api/free-pass') {
         return request.method === 'POST' ? handleFreePass(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/convert') {
-        return request.method === 'POST' ? handleConvert(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+        return request.method === 'POST' ? handleConvert(request, env, { ctx }) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/checkout') {
         return request.method === 'POST' ? handleCheckout(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
@@ -2002,5 +2487,9 @@ export default {
       console.error(err && err.stack || err);
       return json({ error: 'Server error.' }, 500, request, env);
     }
+  },
+  // Hourly cron: removes verification records even when nobody requests a new code.
+  async scheduled(event, env, ctx) {
+    if (env.DB) ctx.waitUntil(purgeOldVerifications(env));
   },
 };
