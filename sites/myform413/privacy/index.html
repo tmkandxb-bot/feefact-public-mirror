@@ -18,15 +18,18 @@
   <p>MyForm413 fills your PDF in your browser. It does not submit your statement to the SBA or a lender. MyForm413 is not affiliated with, endorsed by, or approved by the U.S. Small Business Administration (SBA).</p>
 
   <h2>Checkout data</h2>
-  <p>When paid checkout is enabled, we store your payment email, a SHA-256 hash of the applicant name, a hash of your private recovery code, and order and payment records. The browser sends the applicant-name hash instead of the name itself. We use these records to check first-order eligibility, confirm payment, and restore downloads for the same applicant. We verify your recovery code against its stored hash.</p>
+  <p>When paid checkout is enabled, we store your payment email, a SHA-256 hash of the applicant name, a hash of your private recovery code, and order and payment records. The browser sends the applicant-name hash instead of the name itself. We use these records to check first-order eligibility, confirm payment, and restore downloads for the same applicant.</p>
+  <p>Your browser sends the original recovery code to our server when you create a checkout, check your order status, or restore a download. Our order database (Cloudflare D1) stores only the SHA-256 hash of the code, which we use to verify it.</p>
 
   <h2>Local storage</h2>
-  <p>During checkout, your tab can save a draft of your answers and keep the payment email, recovery code, checkout link, and expiry in session storage so you can continue after a refresh. Your browser's local storage keeps order IDs and recovery codes by applicant-name hash so it can recognize previous orders for the same applicant.</p>
+  <p>When paid checkout is enabled, your tab can save a draft of your answers in session storage as you edit the form, even before you start checkout. After you prepare a checkout, the tab also keeps the payment email, recovery code, checkout link, and expiry in session storage so you can continue after a refresh. Your browser's local storage keeps order IDs and recovery codes by applicant-name hash so it can recognize previous orders for the same applicant.</p>
   <p>You can clear MyForm413's site data in your browser settings. This removes locally saved information and may require you to use your separately saved recovery code to restore a paid download.</p>
 
   <h2>Third-party sharing</h2>
   <ul>
-    <li><strong>Waffo:</strong> When paid checkout is enabled, we send your payment email and the details needed to start checkout to Waffo, our payment processor. You enter your payment details on Waffo's checkout page. We do not send Waffo your form answers or applicant-name hash.</li>
+    <li><strong>Waffo:</strong> When paid checkout is enabled, we send your payment email and the details needed to start checkout to Waffo, our payment processor. You enter your payment details on Waffo's checkout page. We do not send Waffo your form answers or applicant-name hash.
+      <p>When Waffo includes a buyer email in its payment notification (webhook), we use it to match the payment to an order and store its SHA-256 hash in the webhook record in Cloudflare D1. We also use that hash to check whether the email entered at checkout qualifies for the first-statement price.</p>
+    </li>
     <li><strong>Cloudflare:</strong> Our checkout service uses Cloudflare Workers to handle checkout and Cloudflare D1 to store order and payment records.</li>
   </ul>
 
