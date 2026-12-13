@@ -35,4 +35,23 @@ it("keeps the launch download offer on the homepage", () => {
   const home = readFileSync(join(site, "index.html"), "utf8");
   expect(home).toContain("Launch offer: downloads are free while we launch.");
   expect(home).toContain("During our launch period, downloads are free.");
+  expect(home).toContain('data-download-mode="free-launch"');
+});
+
+it("states the refund rules and how to request a refund", () => {
+  const refund = readFileSync(join(site, "refund", "index.html"), "utf8");
+  expect(refund).toContain("We do not refund a PDF that was delivered and opens normally because you changed your mind, no longer need it, or made an error entering your information.");
+  expect(refund).toContain("re-download the PDF for free under the same applicant name. A different applicant name requires a new payment.");
+  expect(refund).toContain("We refund the duplicate payment.");
+  expect(refund).toContain("If a technical problem on our side prevents you from receiving or downloading your PDF after payment, we first try to deliver it again. If we cannot, we issue a full refund.");
+  expect(refund).toContain("Unauthorized or mistaken transaction, or a defect we cannot fix:</strong> We issue a refund after verifying the issue.");
+  expect(refund).toContain("We issue a refund where the law requires one.");
+  expect(refund).toContain('Email <a href="mailto:hello@myform413.com">hello@myform413.com</a> with the email address you used to pay and the payment date.');
+  expect(refund).toContain("Refunds are sent through Waffo to your original payment method. When the refund appears depends on Waffo and your bank.");
+  expect(refund).not.toMatch(/\b\d+\s+(?:(?:business|calendar)\s+)?days?\b/i);
+});
+
+it("links from the terms refund section to the full refund policy", () => {
+  const terms = readFileSync(join(site, "terms", "index.html"), "utf8");
+  expect(terms).toMatch(/<h2>Refunds<\/h2>\s*<p>We do not refund delivered PDFs that open normally[^<]+<a href="\/refund\/">Refund Policy<\/a>/);
 });
