@@ -34,6 +34,18 @@ it('states Pro auto-renewal and end-of-period cancellation on the pricing card',
   expect(pricing).toContain('Cancel anytime; Pro stays active until the end of the paid month');
 });
 
+it('discloses server-side paid prompt history in D1 and how to delete it', () => {
+  const privacy = pages['../privacy/index.html'];
+  expect(privacy).toContain('Cloudflare D1 (<code>prompt_history</code>)');
+  expect(privacy).toContain('There is no automatic expiration for saved prompt history');
+  expect(privacy).toContain('with your credit code and we will delete the prompt history linked to it');
+});
+
+it('states Waffo\'s 1-hour cancellation cutoff before the billing period ends', () => {
+  expect(pages['../refund/index.html']).toContain('cancel at least 1 hour before the end of the current billing period');
+  expect(pages['../terms/index.html']).toContain('cancel at least 1 hour before the end of the current billing month');
+});
+
 it('identifies both paid plans as digital products and names the Merchant of Record', () => {
   const refund = pages['../refund/index.html'];
   expect(refund).toContain('The 200 Credits Pack and Pro Monthly are digital products.');
