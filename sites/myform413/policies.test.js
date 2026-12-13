@@ -1,0 +1,65 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, it } from "vitest";
+
+const site = fileURLToPath(new URL(".", import.meta.url));
+
+it("links to both policies and support in every MyForm413 footer", () => {
+  const pages = readdirSync(site, { recursive: true }).filter((path) => path.endsWith(".html"));
+  expect(pages.length).toBeGreaterThan(0);
+
+  for (const path of pages) {
+    const html = readFileSync(join(site, path), "utf8");
+    const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? "";
+    expect(footer, path).toContain('href="/terms/"');
+    expect(footer, path).toContain('href="/refund/"');
+    expect(footer, path).toContain('Questions or support: <a');
+    expect(footer, path).toContain('href="mailto:hello@myform413.com">hello@myform413.com</a>');
+  }
+});
+
+it.each(["terms", "refund"])("publishes /%s/ as a standalone indexed policy", (slug) => {
+  const html = readFileSync(join(site, slug, "index.html"), "utf8");
+  const url = `https://myform413.com/${slug}/`;
+  const title = html.match(/<title>([^<]+)<\/title>/)?.[1] ?? "";
+  expect(title.length).toBeGreaterThan(0);
+  expect(title.length).toBeLessThan(60);
+  expect(html.match(/<h1\b/g)).toHaveLength(1);
+  expect(html).toContain(`rel="canonical" href="${url}"`);
+  expect(html).toContain('href="/">SBA Form 413 Personal Financial Statement Generator</a>');
+  expect(readFileSync(join(site, "sitemap.xml"), "utf8")).toContain(`<loc>${url}</loc>`);
+});
+
+it("keeps the launch download offer on the homepage", () => {
+  const home = readFileSync(join(site, "index.html"), "utf8");
+  expect(home).toContain("Launch offer: downloads are free while we launch.");
+  expect(home).toContain("During our launch period, downloads are free.");
+  expect(home).toContain('data-download-mode="free-launch"');
+});
+
+it("discloses checkout data use in the wizard and comparison table", () => {
+  const home = readFileSync(join(site, "index.html"), "utf8");
+  const wizardPrivacy = home.match(/<div class="privacy">([^\n]+)/)?.[1];
+  expect(wizardPrivacy).toContain("When checkout is enabled, we use your email and a hash of the applicant name to manage downloads. See the privacy FAQ below for what is stored.");
+  const comparisonPrivacy = home.match(/<tr><td>Where your data goes<\/td><td class="us">(.+?)<\/td>/)?.[1];
+  expect(comparisonPrivacy).toContain("paid downloads use limited checkout data");
+});
+
+it("states the refund rules and how to request a refund", () => {
+  const refund = readFileSync(join(site, "refund", "index.html"), "utf8");
+  expect(refund).toContain("We do not refund a PDF that was delivered and opens normally because you changed your mind, no longer need it, or made an error entering your information.");
+  expect(refund).toContain("re-download the PDF for free under the same applicant name. A different applicant name requires a new payment.");
+  expect(refund).toContain("We refund the duplicate payment.");
+  expect(refund).toContain("If a technical problem on our side prevents you from receiving or downloading your PDF after payment, we first try to deliver it again. If we cannot, we issue a full refund.");
+  expect(refund).toContain("Unauthorized or mistaken transaction, or a defect we cannot fix:</strong> We issue a refund after verifying the issue.");
+  expect(refund).toContain("We issue a refund where the law requires one.");
+  expect(refund).toContain('Email <a href="mailto:hello@myform413.com">hello@myform413.com</a> with the email address you used to pay and the payment date.');
+  expect(refund).toContain("Refunds are sent through Waffo to your original payment method. When the refund appears depends on Waffo and your bank.");
+  expect(refund).not.toMatch(/\b\d+\s+(?:(?:business|calendar)\s+)?days?\b/i);
+});
+
+it("links from the terms refund section to the full refund policy", () => {
+  const terms = readFileSync(join(site, "terms", "index.html"), "utf8");
+  expect(terms).toMatch(/<h2>Refunds<\/h2>\s*<p>We do not refund delivered PDFs that open normally[^<]+<a href="\/refund\/">Refund Policy<\/a>/);
+});

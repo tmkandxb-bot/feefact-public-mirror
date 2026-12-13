@@ -219,3 +219,4 @@ footer.site.hp-foot{padding:30px 16px 26px}
 .hp-foot-nav a{color:#dcebfb;font-size:14.5px;font-weight:600;text-decoration:none;padding:4px 0;border-bottom:1px solid transparent}
 .hp-foot-nav a:hover,.hp-foot-nav a:focus-visible{color:#fff;border-bottom-color:var(--hp-teal)}
 .hp-foot-line{margin:0 auto;max-width:760px}
+.hp-foot-email{color:#dcebfb}
