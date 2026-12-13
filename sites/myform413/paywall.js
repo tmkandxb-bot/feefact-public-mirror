@@ -4,6 +4,7 @@
   'use strict';
   var DRAFT_KEY = 'mf413.applicantDraft';
   var ORDER_PREFIX = 'mf413.applicantOrders.';
+  var PREPARED_PREFIX = 'mf413.preparedCheckout.';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
   var btn, panel, unlockedApplicant = '', preparedApplicant = '';
 
@@ -68,6 +69,52 @@
     var m = panel.querySelector('.pw-msg'); m.textContent = text || ''; m.style.color = isError ? '#b3261e' : '';
   }
 
+  function hidePrepared() {
+    panel.querySelector('.pw-next').hidden = true;
+    panel.querySelector('.pw-issued-code').value = '';
+    panel.querySelector('.pw-continue').onclick = null;
+    panel.querySelector('.pw-pay').disabled = false;
+    preparedApplicant = '';
+  }
+
+  function showPrepared(name, hash, checkout) {
+    panel.querySelector('.pw-email').value = checkout.email;
+    panel.querySelector('.pw-issued-code').value = checkout.token;
+    panel.querySelector('.pw-continue').onclick = function () {
+      if (name !== applicantName() || !saveDraft()) {
+        setMsg('Return to the original applicant name and allow browser storage to continue.', true);
+        return;
+      }
+      if (checkout.expiresAt <= Date.now()) {
+        sessionStorage.removeItem(PREPARED_PREFIX + hash);
+        hidePrepared();
+        setMsg('This checkout has expired. Prepare a new checkout to continue.', true);
+        return;
+      }
+      sessionStorage.setItem(WAIT_KEY, '1');
+      window.location.href = checkout.checkoutUrl;
+    };
+    panel.querySelector('.pw-next').hidden = false;
+    panel.querySelector('.pw-pay').disabled = true;
+    preparedApplicant = name;
+    setMsg('');
+  }
+
+  function resumePrepared(name, hash) {
+    try {
+      var key = PREPARED_PREFIX + hash;
+      var checkout = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (!checkout) return false;
+      if (!(checkout.expiresAt > Date.now())) {
+        sessionStorage.removeItem(key);
+        if (preparedApplicant === name) hidePrepared();
+        return false;
+      }
+      showPrepared(name, hash, checkout);
+      return true;
+    } catch (e) { return false; }
+  }
+
   function buildPanel() {
     panel = document.createElement('div');
     panel.id = 'paywall'; panel.hidden = true;
@@ -103,28 +150,22 @@
         return;
       }
       if (name !== applicantName()) return;
+      if (resumePrepared(name, hash)) { ready = true; return; }
       if (!saveDraft()) throw new Error('Allow browser storage before starting checkout.');
       var r = await fetch('/api/checkout', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({email: email, token: token, applicantHash: hash})
       });
       var result = await r.json();
-      if (!r.ok || !result.checkoutUrl) throw new Error(result.error || 'Could not start checkout.');
-      if (name !== applicantName()) return;
+      if (!r.ok || !result.checkoutUrl || !(result.expiresAt > Date.now())) {
+        throw new Error(result.error || 'Could not start checkout.');
+      }
+      var checkout = {email: email, token: token, checkoutUrl: result.checkoutUrl, expiresAt: result.expiresAt};
+      sessionStorage.setItem(PREPARED_PREFIX + hash, JSON.stringify(checkout));
       saveOrder(hash, {orderId: result.orderId, token: token});
-      panel.querySelector('.pw-issued-code').value = token;
-      panel.querySelector('.pw-continue').onclick = function () {
-        if (name !== applicantName() || !saveDraft()) {
-          setMsg('Return to the original applicant name and allow browser storage to continue.', true);
-          return;
-        }
-        sessionStorage.setItem(WAIT_KEY, '1');
-        window.location.href = result.checkoutUrl;
-      };
-      panel.querySelector('.pw-next').hidden = false;
-      preparedApplicant = name;
+      if (name !== applicantName()) return;
+      showPrepared(name, hash, checkout);
       ready = true;
-      setMsg('');
     } catch (e) {
       setMsg(e.message || 'Could not start checkout. Please try again.', true);
     } finally {
@@ -187,11 +228,14 @@
       if (name && unlockedApplicant === name) return;
       e.stopImmediatePropagation(); e.preventDefault();
       // A payment may have been confirmed since the page loaded: ask again before offering checkout.
-      return paidSinceLoad(name).then(function (paid) {
-        if (paid) { btn.click(); return; }
+      return (async function () {
+        var hash = name ? await applicantHash(name) : '';
+        if (await paidSinceLoad(name, hash)) { btn.click(); return; }
+        if (name !== applicantName()) return;
         panel.hidden = false; panel.querySelector('.pw-email').focus();
+        if (name && resumePrepared(name, hash)) return;
         setMsg(name ? '' : 'Enter the applicant’s full name before checkout.', !name);
-      });
+      })();
     }, true);
 
     var hadDraft = restoreDraft();
@@ -200,10 +244,7 @@
     document.addEventListener('input', function (e) {
       if (e.target.matches('[data-g][data-k], [data-arr][data-k]')) saveDraft();
       if (e.target === nameField && preparedApplicant && preparedApplicant !== applicantName()) {
-        panel.querySelector('.pw-next').hidden = true;
-        panel.querySelector('.pw-issued-code').value = '';
-        panel.querySelector('.pw-pay').disabled = false;
-        preparedApplicant = '';
+        hidePrepared();
       }
       if (e.target === nameField && unlockedApplicant && unlockedApplicant !== applicantName()) {
         btn.textContent = downloadLabel;

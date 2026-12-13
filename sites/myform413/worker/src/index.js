@@ -102,7 +102,7 @@ export async function handleCheckout(request, env, deps = {}) {
   ).bind(orderId, session.sessionId, expiresAt, clock()).run();
   if (!finalized.meta.changes) return json({ error: 'Checkout took too long. Please try again.' }, 502);
 
-  return json({ orderId, tier, amount: price.amount, currency: CURRENCY, checkoutUrl: session.checkoutUrl });
+  return json({ orderId, tier, amount: price.amount, currency: CURRENCY, checkoutUrl: session.checkoutUrl, expiresAt });
 }
 
 function documentedSessionId() {

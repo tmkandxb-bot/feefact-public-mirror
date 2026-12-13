@@ -84,6 +84,7 @@ test('checkout: first order is $19 and uses only Test Store Slug auth', async ()
   assert.equal(body.tier, 'first');
   assert.equal(body.amount, '19.00');
   assert.equal(body.checkoutUrl, 'https://checkout.waffo.ai/cs_1');
+  assert.equal(body.expiresAt, Date.parse(EXPIRES));
   const c = calls[0];
   assert.equal(c.url, 'https://api.waffo.ai/v1/actions/checkout/create-session');
   assert.equal(c.body.productId, 'PROD_first');
@@ -197,6 +198,10 @@ test('an atomic checkout hold stores the applicant before Waffo and blocks overl
   assert.equal(res.status, 200);
   const first = await res.json();
   assert.equal((await checkout(env, 'a@example.com', OTHER_APPLICANT)).res.status, 409);
+  const duplicate = await checkout(env, 'a@example.com');
+  assert.equal(duplicate.res.status, 409);
+  assert.equal(duplicate.calls.length, 0);
+  assert.equal(duplicate.body.checkoutUrl, undefined);
   const later = await checkout(env, 'a@example.com', OTHER_APPLICANT, '2026-01-01T16:00:00.000Z', '2026-01-01T14:00:00.000Z');
   assert.equal(later.res.status, 200);
   await handleWebhook(signedWebhook(completed('19.00')), env);

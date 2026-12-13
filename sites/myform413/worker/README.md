@@ -6,7 +6,7 @@ for a customer's first order. See `src/pricing.js`.
 
 | Route | What it does |
 | - | - |
-| `POST /api/checkout` | Takes `{email, token, applicantHash}`, reserves the email and saves the applicant hash before creating a Store Slug Test session, then saves the session ID and expiry before returning the URL. An active checkout for that email returns HTTP 409. |
+| `POST /api/checkout` | Takes `{email, token, applicantHash}`, reserves the email and saves the applicant hash before creating a Store Slug Test session, then saves the session ID and expiry before returning the URL and expiry. An active checkout for that email returns HTTP 409. |
 | `POST /api/waffo-webhook` | Verifies `X-Waffo-Signature` against the raw body (RSA-SHA256 over `${t}.${rawBody}`, 45-minute tolerance). Accepts successful `order.completed` events only for the configured Test store; stores selected fields, deduplicates by event and Waffo order IDs, and never stores the raw body. |
 | `GET /api/order-status` | `{paid}` only when the order, applicant-name hash, and bearer token match. |
 | `POST /api/recover` | Returns the paid order ID only for the original checkout email, applicant-name hash, and private recovery code. Never creates a checkout. |
@@ -17,6 +17,10 @@ The browser keeps tokens by applicant hash for re-downloads. Before payment, the
 is shown as a private recovery code. Save it for use with the original email and
 applicant name on a new browser. The server stores only its hash; order-status
 checks send it in an Authorization header rather than the URL.
+After Prepare, the tab also keeps the checkout email, link, recovery code and
+expiry in `sessionStorage`. After refreshing, use Download to continue the same
+applicant's unexpired checkout. The Worker does not disclose that link on a
+duplicate request; losing the tab storage may require waiting for expiry.
 
 Store Slug ignores merchant order references and metadata, and the current webhook
 has neither the session ID nor the applicant name. As a **Test Mode fallback**, a
