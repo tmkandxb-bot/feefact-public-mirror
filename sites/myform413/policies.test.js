@@ -38,6 +38,14 @@ it("keeps the launch download offer on the homepage", () => {
   expect(home).toContain('data-download-mode="free-launch"');
 });
 
+it("discloses checkout data use in the wizard and comparison table", () => {
+  const home = readFileSync(join(site, "index.html"), "utf8");
+  const wizardPrivacy = home.match(/<div class="privacy">([^\n]+)/)?.[1];
+  expect(wizardPrivacy).toContain("When checkout is enabled, we use your email and a hash of the applicant name to manage downloads. See the privacy FAQ below for what is stored.");
+  const comparisonPrivacy = home.match(/<tr><td>Where your data goes<\/td><td class="us">(.+?)<\/td>/)?.[1];
+  expect(comparisonPrivacy).toContain("paid downloads use limited checkout data");
+});
+
 it("states the refund rules and how to request a refund", () => {
   const refund = readFileSync(join(site, "refund", "index.html"), "utf8");
   expect(refund).toContain("We do not refund a PDF that was delivered and opens normally because you changed your mind, no longer need it, or made an error entering your information.");
