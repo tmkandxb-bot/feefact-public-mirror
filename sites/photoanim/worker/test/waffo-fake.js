@@ -2,45 +2,62 @@ import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 
 // Test-only key pairs: the API Key (PKCS#1, as Waffo hands it out) and the webhook signing key.
-export const apiKeys = crypto.generateKeyPairSync('rsa', {
+const makeApiKeys = () => crypto.generateKeyPairSync('rsa', {
   modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' },
   privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
 });
-export const webhookKeys = crypto.generateKeyPairSync('rsa', {
+const makeWebhookKeys = () => crypto.generateKeyPairSync('rsa', {
   modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' },
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 });
+export const apiKeys = makeApiKeys();
+export const webhookKeys = makeWebhookKeys();
+const liveApiKeys = makeApiKeys();
+const liveWebhookKeys = makeWebhookKeys();
 export const MERCHANT_ID = 'MER_test_photoanim';
 export const STORE_ID = 'STO_6xYJ8IRsLWPjiqVGFqDqmJ';
+export const LIVE_STORE_ID = 'STO_live_photoanim';
+const LIVE_MERCHANT_ID = 'MER_live_photoanim';
 
 export function waffoEnv() {
   return {
-    WAFFO_ENVIRONMENT: 'test',
+    WAFFO_MODE: 'test',
     WAFFO_MERCHANT_ID: MERCHANT_ID,
     WAFFO_PRIVATE_KEY: apiKeys.privateKey,
     WAFFO_STORE_ID: STORE_ID,
     WAFFO_WEBHOOK_PUBLIC_KEY: webhookKeys.publicKey,
-    WAFFO_PRODUCT_ID_CREDITS_200: 'PROD_5VD5zOHIJafp56MQjjzjD3',
-    WAFFO_PRODUCT_ID_PRO_MONTHLY: 'PROD_69F9bpRSDjxjPhIEMZJWwg',
+    WAFFO_PRODUCT_CREDITS_200: 'PROD_5VD5zOHIJafp56MQjjzjD3',
+    WAFFO_PRODUCT_PRO_MONTHLY: 'PROD_69F9bpRSDjxjPhIEMZJWwg',
+  };
+}
+
+export function waffoLiveEnv() {
+  return {
+    WAFFO_LIVE_MERCHANT_ID: LIVE_MERCHANT_ID,
+    WAFFO_LIVE_PRIVATE_KEY: liveApiKeys.privateKey,
+    WAFFO_LIVE_STORE_ID: LIVE_STORE_ID,
+    WAFFO_LIVE_WEBHOOK_PUBLIC_KEY: liveWebhookKeys.publicKey,
+    WAFFO_LIVE_PRODUCT_CREDITS_200: 'PROD_live_credits_200',
+    WAFFO_LIVE_PRODUCT_PRO_MONTHLY: 'PROD_live_pro_monthly',
   };
 }
 
 // Checks a request the way Waffo does: merchant id, fresh timestamp, RSA-SHA256 over
 // METHOD\nPATH\nTIMESTAMP\nSHA256_BASE64(BODY) with the API Key's public key.
-export function assertSignedWaffoRequest(url, init) {
+export function assertSignedWaffoRequest(url, init, mode = 'test') {
   const u = new URL(String(url));
   assert.equal(u.origin, 'https://api.waffo.ai');
   assert.equal(init.method, 'POST');
-  assert.equal(init.headers['X-Merchant-Id'], MERCHANT_ID);
+  assert.equal(init.headers['X-Merchant-Id'], mode === 'live' ? LIVE_MERCHANT_ID : MERCHANT_ID);
   assert.equal(init.headers['X-Store-Slug'], undefined);
   const ts = init.headers['X-Timestamp'];
   assert.match(ts, /^\d+$/);
   const bodyHash = crypto.createHash('sha256').update(init.body).digest('base64');
   const canonical = `POST\n${u.pathname}\n${ts}\n${bodyHash}`;
   assert.equal(
-    crypto.verify('sha256', Buffer.from(canonical), apiKeys.publicKey, Buffer.from(init.headers['X-Signature'], 'base64')),
+    crypto.verify('sha256', Buffer.from(canonical), mode === 'live' ? liveApiKeys.publicKey : apiKeys.publicKey, Buffer.from(init.headers['X-Signature'], 'base64')),
     true,
     'X-Signature must verify'
   );
@@ -48,10 +65,10 @@ export function assertSignedWaffoRequest(url, init) {
 }
 
 // Fake Prompt Sift: `decide(prompt)` returns the action; every call is recorded.
-export function fakeSift(decide = () => 'allow') {
+export function fakeSift(decide = () => 'allow', mode = 'test') {
   const calls = [];
   const fetchFn = async (url, init) => {
-    const { path, body } = assertSignedWaffoRequest(url, init);
+    const { path, body } = assertSignedWaffoRequest(url, init, mode);
     assert.equal(path, '/v1/actions/verification/scan-prompt');
     const action = decide(body.prompt, calls.length);
     if (action instanceof Response) { calls.push({ body, action: null }); return action; }
@@ -65,8 +82,9 @@ export function fakeSift(decide = () => 'allow') {
   return { calls, fetch: fetchFn };
 }
 
-export function signWaffoWebhook(raw, tMs) {
-  const sig = crypto.sign('sha256', Buffer.from(`${tMs}.${raw}`), webhookKeys.privateKey).toString('base64');
+export function signWaffoWebhook(raw, tMs, mode = 'test') {
+  const key = mode === 'live' ? liveWebhookKeys.privateKey : webhookKeys.privateKey;
+  const sig = crypto.sign('sha256', Buffer.from(`${tMs}.${raw}`), key).toString('base64');
   return `t=${tMs},v1=${sig}`;
 }
 

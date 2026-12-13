@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { d1 } from './d1-shim.js';
 import {
-  waffoEnv, fakeSift, assertSignedWaffoRequest, signWaffoWebhook, STORE_ID,
+  waffoEnv, waffoLiveEnv, fakeSift, assertSignedWaffoRequest, signWaffoWebhook, STORE_ID, LIVE_STORE_ID,
 } from './waffo-fake.js';
 import worker, {
   handleConvert, handleCheckout, handleWaffoWebhook, handleOrderStatus, handleCreditsStatus, handleCreditsRecover,
@@ -53,7 +53,7 @@ function convert(env, { code, images = 1, sift, now = T0, ip = '198.51.100.7' } 
   }), env, { fetch: gemini(), waffoFetch: sift.fetch, now: () => now });
 }
 
-async function checkout(env, plan, now = T0) {
+async function checkout(env, plan, now = T0, mode = 'test') {
   const seen = [];
   const res = await handleCheckout(new Request('https://photoanim.net/api/checkout', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -61,7 +61,7 @@ async function checkout(env, plan, now = T0) {
   }), env, {
     now: () => now,
     fetch: async (url, init) => {
-      const { path, body } = assertSignedWaffoRequest(url, init);
+      const { path, body } = assertSignedWaffoRequest(url, init, mode);
       seen.push({ path, body });
       return new Response(JSON.stringify({ data: {
         sessionId: 'cs_' + seen.length, checkoutUrl: `https://checkout.waffo.ai/photoanim/checkout/cs_${seen.length}`,
@@ -198,9 +198,139 @@ test('Waffo checkout: API Key session with the PhotoAnim test products and our o
   const row = env.DB._db.prepare('SELECT provider, waffo_session_id, status, mode FROM orders WHERE id = ?').get(credits.body.orderId);
   assert.deepEqual({ ...row }, { provider: 'waffo', waffo_session_id: 'cs_1', status: 'pending', mode: 'test' });
 
-  const prod = await checkout(makeEnv({ WAFFO_ENVIRONMENT: 'prod' }), 'credits_200');
+  const prod = await checkout(makeEnv({ WAFFO_MODE: 'prod' }), 'credits_200');
   assert.equal(prod.res.status, 503);
   assert.equal(prod.seen.length, 0);
+});
+
+test('Waffo defaults to Test on unset or blank WAFFO_MODE, even when Live settings exist', async () => {
+  const env = makeEnv(waffoLiveEnv());
+  delete env.WAFFO_MODE;
+  for (const settings of [env, { ...env, WAFFO_MODE: '' }, { ...env, WAFFO_MODE: '  ' }, { ...env, WAFFO_MODE: ' TeSt ' }]) {
+    const health = await worker.fetch(new Request('https://photoanim.net/api/health'), settings);
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).mode, 'test');
+    const co = await checkout(settings, 'credits_200');
+    assert.equal(co.res.status, 200);
+    assert.equal(co.seen[0].body.productId, settings.WAFFO_PRODUCT_CREDITS_200);
+    assert.equal(new URL(co.body.checkoutUrl).searchParams.get('test'), 'true');
+  }
+});
+
+test('Waffo rejects invalid modes and incomplete Live configuration without using Test settings', async () => {
+  const live = makeEnv({ ...waffoLiveEnv(), WAFFO_MODE: 'live' });
+  const event = evt('order.completed', 'PAY_closed', {});
+  for (const WAFFO_MODE of ['prod', 'production', 'true', '1']) {
+    const env = { ...live, WAFFO_MODE };
+    const health = await worker.fetch(new Request('https://photoanim.net/api/health'), env);
+    assert.equal(health.status, 503);
+    assert.equal((await health.json()).mode, 'misconfigured');
+    const co = await checkout(env, 'credits_200');
+    assert.equal(co.res.status, 503);
+    assert.equal(co.seen.length, 0);
+    assert.equal((await webhook(env, event)).status, 503);
+  }
+  for (const key of Object.keys(waffoLiveEnv())) {
+    const env = { ...live, [key]: '' };
+    const co = await checkout(env, 'credits_200');
+    assert.equal(co.res.status, 503, key);
+    assert.equal(co.seen.length, 0, key);
+    assert.equal((await webhook(env, event)).status, 503, key);
+  }
+  const testOnlySettings = makeEnv({ WAFFO_MODE: 'live', DB: live.DB });
+  const co = await checkout(testOnlySettings, 'credits_200');
+  assert.equal(co.res.status, 503);
+  assert.equal(co.seen.length, 0);
+  assert.equal((await webhook(testOnlySettings, event)).status, 503);
+  assert.equal(live.DB._db.prepare('SELECT COUNT(*) AS n FROM orders').get().n, 0);
+  assert.equal(live.DB._db.prepare('SELECT COUNT(*) AS n FROM webhook_events').get().n, 0);
+});
+
+test('Waffo Live uses Live products and keys, and isolates shared-D1 orders, receipts and entitlements', async () => {
+  const testEnv = makeEnv();
+  const liveEnv = { ...testEnv, ...waffoLiveEnv(), WAFFO_MODE: ' LiVe ' };
+  const health = await (await worker.fetch(new Request('https://photoanim.net/api/health'), liveEnv)).json();
+  assert.equal(health.provider, 'waffo');
+  assert.equal(health.mode, 'live');
+
+  const testOrder = await checkout(testEnv, 'credits_200');
+  const liveOrder = await checkout(liveEnv, 'credits_200', T0, 'live');
+  const livePro = await checkout(liveEnv, 'pro_monthly', T0, 'live');
+  assert.equal(liveOrder.res.status, 200);
+  assert.equal(livePro.res.status, 200);
+  assert.equal(liveOrder.seen[0].body.productId, liveEnv.WAFFO_LIVE_PRODUCT_CREDITS_200);
+  assert.equal(livePro.seen[0].body.productId, liveEnv.WAFFO_LIVE_PRODUCT_PRO_MONTHLY);
+  assert.equal(new URL(liveOrder.body.checkoutUrl).searchParams.has('test'), false);
+  const db = liveEnv.DB._db;
+  assert.equal(db.prepare('SELECT mode FROM orders WHERE id = ?').get(liveOrder.body.orderId).mode, 'live');
+  assert.equal(db.prepare('SELECT mode FROM orders WHERE id = ?').get(testOrder.body.orderId).mode, 'test');
+
+  const paymentId = 'PAY_same_in_both_modes';
+  const data = { orderId: 'ORD_same_in_both_modes', currency: 'USD', amount: '4.99', paymentId };
+  const testEvent = evt('order.completed', paymentId, { ...data, orderMerchantExternalId: testOrder.body.orderId });
+  const liveEvent = evt('order.completed', paymentId, { ...data, orderMerchantExternalId: liveOrder.body.orderId }, { mode: 'prod', storeId: LIVE_STORE_ID });
+  const liveWebhook = (event) => webhook(liveEnv, event, { sig: signWaffoWebhook(JSON.stringify(event), T0, 'live') });
+
+  assert.equal((await webhook(liveEnv, liveEvent)).status, 401);
+  assert.equal((await liveWebhook({ ...liveEvent, storeId: STORE_ID })).status, 403);
+  assert.equal((await liveWebhook({ ...liveEvent, mode: 'test' })).status, 403);
+  assert.equal((await liveWebhook({ ...liveEvent, mode: 'live' })).status, 403);
+  assert.equal((await webhook(testEnv, liveEvent, { sig: signWaffoWebhook(JSON.stringify(liveEvent), T0, 'live') })).status, 401);
+
+  assert.equal((await (await webhook(testEnv, testEvent)).json()).fulfilled, true);
+  const fulfilled = await (await liveWebhook(liveEvent)).json();
+  assert.equal(fulfilled.fulfilled, true);
+  assert.equal(fulfilled.duplicate, false);
+  assert.equal((await (await liveWebhook(liveEvent)).json()).duplicate, true);
+  assert.deepEqual(db.prepare('SELECT mode FROM webhook_events ORDER BY mode').all().map(row => row.mode), ['live', 'test']);
+  assert.deepEqual(db.prepare('SELECT payment_id FROM waffo_payments ORDER BY payment_id').all().map(row => row.payment_id), [paymentId, `live:${paymentId}`]);
+
+  const orderRequest = id => new Request(`https://photoanim.net/api/order-status?order=${id}&token=${TOKEN}`);
+  const recover = (env, ids) => handleCreditsRecover(new Request('https://photoanim.net/api/credits/recover', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'buyer@example.com', ...ids }),
+  }), env);
+  const credits = (env, code) => handleCreditsStatus(new Request('https://photoanim.net/api/credits/status', {
+    headers: { 'X-Credit-Code': code },
+  }), env);
+  const testCode = (await orderStatus(testEnv, testOrder.body.orderId)).creditCode;
+  const liveCode = (await orderStatus(liveEnv, liveOrder.body.orderId)).creditCode;
+  assert.notEqual(testCode, liveCode);
+  for (const [env, ownOrder, ownCode, otherOrder, otherCode, mode] of [
+    [testEnv, testOrder, testCode, liveOrder, liveCode, 'test'],
+    [liveEnv, liveOrder, liveCode, testOrder, testCode, 'live'],
+  ]) {
+    assert.equal(db.prepare('SELECT mode FROM credit_codes WHERE code = ?').get(ownCode).mode, mode);
+    assert.equal((await handleOrderStatus(orderRequest(otherOrder.body.orderId), env)).status, 404);
+    assert.equal((await credits(env, ownCode)).status, 200);
+    assert.equal((await credits(env, otherCode)).status, 401);
+    assert.equal((await recover(env, { orderId: otherOrder.body.orderId })).status, 404);
+    assert.equal((await (await recover(env, { orderId: ownOrder.body.orderId })).json()).creditCode, ownCode);
+    assert.equal((await (await recover(env, { paymentId })).json()).creditCode, ownCode);
+  }
+  const sift = fakeSift(undefined, 'live');
+  assert.equal((await convert(liveEnv, { code: liveCode, sift })).status, 200);
+  assert.equal(sift.calls.length, 1);
+
+  const subscriptionId = 'ORD_same_subscription';
+  const sameTestPro = await buyPro(testEnv, { orderId: subscriptionId });
+  const liveActivation = evt('subscription.activated', subscriptionId, {
+    orderId: subscriptionId, orderMerchantExternalId: livePro.body.orderId, amount: '9.99', currency: 'USD',
+    currentPeriodStart: '2026-12-12', currentPeriodEnd: '2027-01-12',
+  }, { mode: 'prod', storeId: LIVE_STORE_ID });
+  assert.equal((await (await liveWebhook(liveActivation)).json()).fulfilled, true);
+  const liveProStatus = await orderStatus(liveEnv, livePro.body.orderId);
+  assert.equal(liveProStatus.subscriptionStatus, 'active');
+  assert.equal((await (await liveWebhook({ ...liveActivation, eventType: 'subscription.renewed', data: {
+    ...liveActivation.data, currentPeriodStart: '2027-01-13', currentPeriodEnd: '2027-02-12',
+  } })).json()).renewed, true);
+  assert.equal((await (await liveWebhook({ ...liveActivation, eventType: 'subscription.canceled' })).json()).cancelled, true);
+  const liveProAfter = await orderStatus(liveEnv, livePro.body.orderId);
+  assert.equal(liveProAfter.subscriptionStatus, 'cancelled');
+  assert.equal(liveProAfter.subscriptionExpiresAt, '2027-02-13T00:00:00.000Z');
+  const testProAfter = await orderStatus(testEnv, sameTestPro.co.body.orderId);
+  assert.equal(testProAfter.subscriptionStatus, 'active');
+  assert.equal(testProAfter.subscriptionExpiresAt, '2027-01-13T00:00:00.000Z');
 });
 
 test('Waffo webhook: signature over the raw body, store and mode scoped', async () => {

@@ -22,11 +22,13 @@ DODO_PRODUCT_ID_CREDITS_200 = "pdt_0Nt20e6HPDcJFTse36MlP8ED" # $4.99 USD one-tim
 DODO_PRODUCT_ID_PRO_MONTHLY = "pdt_0Nt21ZKvuNWYRJGbV4yne"    # $9.99 USD / month subscription
 # Checkout provider: Waffo unless set to "dodo" (Dodo stays available as an explicit fallback).
 PAYMENT_PROVIDER = "waffo"
-WAFFO_ENVIRONMENT = "test"            # Locked to Test Mode in this build.
+WAFFO_MODE = "test"                   # Live requires explicit deployment configuration.
 # Waffo PhotoAnim store (slug photoanim) and its Test Mode products. Not secret.
 WAFFO_STORE_ID = "STO_6xYJ8IRsLWPjiqVGFqDqmJ"
-WAFFO_PRODUCT_ID_CREDITS_200 = "PROD_5VD5zOHIJafp56MQjjzjD3" # $4.99 USD one-time (200 credits)
-WAFFO_PRODUCT_ID_PRO_MONTHLY = "PROD_69F9bpRSDjxjPhIEMZJWwg" # $9.99 USD / month subscription
+WAFFO_PRODUCT_CREDITS_200 = "PROD_5VD5zOHIJafp56MQjjzjD3" # $4.99 USD one-time (200 credits)
+WAFFO_PRODUCT_PRO_MONTHLY = "PROD_69F9bpRSDjxjPhIEMZJWwg" # $9.99 USD / month subscription
+# Live deploys must set WAFFO_LIVE_STORE_ID, WAFFO_LIVE_PRODUCT_CREDITS_200,
+# and WAFFO_LIVE_PRODUCT_PRO_MONTHLY to the approved Live store and products.
 # Sender of free-pass verification emails; must be on a domain verified in Resend. Not secret.
 FREE_PASS_EMAIL_FROM = "verify@photoanim.net"
 
@@ -43,3 +45,6 @@ database_id = "3ae95119-561a-427a-9c09-75a1aa84d9d4"                      # crea
 #   WAFFO_MERCHANT_ID            Waffo merchant id (MER_...) of the Test Mode API Key
 #   WAFFO_PRIVATE_KEY            Waffo Test Mode API Key private key (PEM); signs checkout + Prompt Sift calls
 #   WAFFO_WEBHOOK_PUBLIC_KEY     Waffo Test Mode webhook public key (PEM), Dashboard -> API & Development
+#   WAFFO_LIVE_MERCHANT_ID       Waffo merchant id (MER_...) of the Live Mode API Key
+#   WAFFO_LIVE_PRIVATE_KEY       Waffo Live Mode API Key private key (PEM)
+#   WAFFO_LIVE_WEBHOOK_PUBLIC_KEY Waffo Live Mode webhook public key (PEM)

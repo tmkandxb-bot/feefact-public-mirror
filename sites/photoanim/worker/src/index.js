@@ -6,7 +6,7 @@
 import { CURRENCY, PLANS, QUOTAS, DISCLAIMER, getPlan, productIdForPlan, waffoProductIdForPlan, planForProductId } from './pricing.js';
 import { isDodoTestMode, dodoMode, createCheckoutSession, cancelSubscription, verifyDodoWebhook } from './dodo.js';
 import {
-  isWaffoTestMode, isWaffoApiConfigured, scanPrompt, createWaffoCheckoutSession, verifyWaffoWebhook,
+  resolveWaffoMode, waffoConfig, isWaffoApiConfigured, scanPrompt, createWaffoCheckoutSession, verifyWaffoWebhook,
   SCAN_PROMPT_MAX_CHARS,
 } from './waffo.js';
 import { convertImageToPrompts } from './gemini.js';
@@ -211,7 +211,8 @@ function clientIp(request) {
 }
 
 async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
-  const mode = dodoMode(env);
+  const mode = activePaymentMode(env);
+  if (!mode) return { error: 'Payment mode is not configured.', status: 503 };
   const rawCode = overrides.creditCode ||
     request.headers.get('X-Credit-Code') ||
     new URL(request.url).searchParams.get('code') || '';
@@ -600,12 +601,15 @@ async function parseConvertRequest(request) {
 }
 
 export async function handleHealth(request, env) {
+  const provider = paymentProvider(env);
+  const mode = activePaymentMode(env);
   return json({
-    ok: true,
+    ok: Boolean(mode),
     service: 'photoanim-api',
-    mode: isDodoTestMode(env) ? 'test' : 'misconfigured',
+    provider,
+    mode: mode || 'misconfigured',
     disclaimer: DISCLAIMER,
-  }, 200, request, env);
+  }, mode ? 200 : 503, request, env);
 }
 
 export async function handleQuota(request, env, deps = {}) {
@@ -1257,10 +1261,16 @@ function paymentProvider(env) {
   return String((env && env.PAYMENT_PROVIDER) || '').trim().toLowerCase() === 'dodo' ? 'dodo' : 'waffo';
 }
 
+function activePaymentMode(env) {
+  if (paymentProvider(env) === 'waffo') return resolveWaffoMode(env);
+  return isDodoTestMode(env) ? dodoMode(env) : null;
+}
+
 export async function handleCheckout(request, env, deps = {}) {
   const provider = paymentProvider(env);
-  if (provider === 'waffo' ? !isWaffoTestMode(env) : !isDodoTestMode(env)) {
-    return json({ error: 'Payments are locked to Test Mode only.' }, 503, request, env);
+  const mode = activePaymentMode(env);
+  if (!mode) {
+    return json({ error: provider === 'dodo' ? 'Payments are locked to Test Mode only.' : 'Payment mode is not configured.' }, 503, request, env);
   }
   const providerConfigured = provider === 'waffo' ? isWaffoApiConfigured(env) : Boolean(env.DODO_PAYMENTS_API_KEY);
   if (!env.DB || !providerConfigured || !env.SITE_ORIGIN) {
@@ -1314,10 +1324,10 @@ export async function handleCheckout(request, env, deps = {}) {
       `INSERT INTO orders (
          id, email, token_hash, plan, product_id, amount_cents, currency,
          mode, status, provider, waffo_session_id, created_at
-       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'test', 'pending', 'waffo', ?8, ?9)`
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', 'waffo', ?9, ?10)`
     ).bind(
       orderId, email, await sha256Hex(token), plan.id, productId,
-      plan.amountCents, CURRENCY, session.sessionId, nowIso
+      plan.amountCents, CURRENCY, mode, session.sessionId, nowIso
     ).run();
     return json({
       orderId,
@@ -1357,7 +1367,7 @@ export async function handleCheckout(request, env, deps = {}) {
      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?10)`
   ).bind(
     orderId, email, await sha256Hex(token), plan.id, productId,
-    plan.amountCents, CURRENCY, dodoMode(env), session.sessionId, nowIso
+    plan.amountCents, CURRENCY, mode, session.sessionId, nowIso
   ).run();
 
   return json({
@@ -1416,29 +1426,34 @@ function waffoPeriodEnd(value) {
   return Number.isFinite(start) ? new Date(start + 24 * 60 * 60 * 1000).toISOString() : null;
 }
 
-// Waffo webhooks (Test Mode): verified over the raw body before anything is parsed, scoped to
+function waffoScopedId(mode, id) {
+  return mode === 'live' ? `live:${id}` : id;
+}
+
+// Waffo webhooks: verified over the raw body before anything is parsed, scoped to
 // this store and environment, deduplicated on (eventType, eventId). Orders are matched by the
 // orderMerchantExternalId set at checkout (our pa_ord_ id), then by the Waffo order id once
 // known. An event that matches no local order grants nothing; its payload stays in
 // webhook_events for manual reconciliation.
 export async function handleWaffoWebhook(request, env, deps = {}) {
-  if (!isWaffoTestMode(env)) {
-    return json({ error: 'Payments are locked to Test Mode only.' }, 503);
-  }
-  if (!env.DB || !env.WAFFO_WEBHOOK_PUBLIC_KEY || !env.WAFFO_STORE_ID) {
+  const mode = activePaymentMode(env);
+  const config = waffoConfig(env);
+  if (!env.DB || !mode || mode !== config?.mode || !config.webhookPublicKey || !config.storeId ||
+      (mode === 'live' && !isWaffoApiConfigured(env))) {
     return json({ error: 'Webhook is not configured.' }, 503);
   }
   const raw = await request.text();
   const nowMs = deps.now ? deps.now() : Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const verified = await verifyWaffoWebhook(
-    raw, request.headers.get('X-Waffo-Signature'), env.WAFFO_WEBHOOK_PUBLIC_KEY, nowMs
+    raw, request.headers.get('X-Waffo-Signature'), config.webhookPublicKey, nowMs
   );
   if (!verified) return json({ error: 'Invalid webhook signature.' }, 401);
 
   let event;
   try { event = JSON.parse(raw); } catch { return json({ error: 'Invalid JSON.' }, 400); }
-  if (!event || event.storeId !== env.WAFFO_STORE_ID || event.mode !== 'test') {
+  const eventMode = mode === 'live' ? 'prod' : 'test';
+  if (!event || event.storeId !== config.storeId || event.mode !== eventMode) {
     return json({ error: 'Event is not for this store and environment.' }, 403);
   }
   const eventType = String(event.eventType || '');
@@ -1446,15 +1461,15 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
   if (!eventType || !eventId) return json({ error: 'Missing eventType or eventId.' }, 400);
 
   const data = event.data || {};
-  const mode = 'test';
   const waffoOrderId = typeof data.orderId === 'string' && data.orderId ? data.orderId : null;
+  const subscriptionId = waffoOrderId && waffoScopedId(mode, waffoOrderId);
   const externalId = typeof data.orderMerchantExternalId === 'string' ? data.orderMerchantExternalId : '';
   const orderRef = ORDER_RE.test(externalId) ? externalId : null;
 
   const ins = await env.DB.prepare(
     `INSERT OR IGNORE INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
-  ).bind(`waffo:${eventType}:${eventId}`, eventType, mode, orderRef || waffoOrderId, raw, nowIso).run();
+  ).bind(`waffo:${waffoScopedId(mode, eventType)}:${eventId}`, eventType, mode, orderRef || waffoOrderId, raw, nowIso).run();
   const duplicate = !ins.meta || ins.meta.changes === 0;
 
   const findOrder = async () => {
@@ -1519,7 +1534,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         `INSERT INTO waffo_payments (payment_id, event_type, waffo_order_id, order_id, period_number, amount_cents, currency, created_at)
          VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7)
          ON CONFLICT(payment_id) DO NOTHING`
-      ).bind(paymentId, eventType, waffoOrderId, order.id, paidCents, currency, nowIso),
+      ).bind(waffoScopedId(mode, paymentId), eventType, waffoOrderId, order.id, paidCents, currency, nowIso),
     ]);
     const fulfilled = Boolean(res && res[0] && res[0].meta && res[0].meta.changes > 0);
     if (!fulfilled) {
@@ -1554,7 +1569,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
     if (!periodEnd) return json({ error: 'Missing currentPeriodEnd.' }, 422);
 
     let cc = await env.DB.prepare('SELECT * FROM credit_codes WHERE subscription_id = ?1 AND mode = ?2')
-      .bind(waffoOrderId, mode).first();
+      .bind(subscriptionId, mode).first();
     const createdFresh = !cc;
     if (!cc) cc = await createCreditCode(env, buyerEmail, mode, nowIso);
     try {
@@ -1565,7 +1580,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                ${proPeriodSetSql({ end: '?2' })},
                updated_at = ?3
            WHERE id = ?4`
-        ).bind(waffoOrderId, periodEnd, nowIso, cc.id),
+        ).bind(subscriptionId, periodEnd, nowIso, cc.id),
         env.DB.prepare(
           `UPDATE orders
            SET status = 'paid', waffo_order_id = ?2, buyer_email = ?3, paid_amount_cents = ?4,
@@ -1597,7 +1612,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         `INSERT INTO waffo_payments (payment_id, event_type, waffo_order_id, order_id, period_number, amount_cents, currency, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(payment_id) DO NOTHING`
-      ).bind(paymentId, eventType, waffoOrderId, order ? order.id : null, periodNumber,
+      ).bind(waffoScopedId(mode, paymentId), eventType, waffoOrderId, order ? order.id : null, periodNumber,
         displayAmountToCents(data.amount ?? data.chargedAmount), currency || null, nowIso),
     ];
     if (order) {
@@ -1624,7 +1639,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
            ${proPeriodSetSql({ end: '?2', start: '?5' })},
            updated_at = ?3
        WHERE subscription_id = ?1 AND mode = ?4`
-    ).bind(waffoOrderId, periodEnd, nowIso, mode, periodStart).run();
+    ).bind(subscriptionId, periodEnd, nowIso, mode, periodStart).run();
     if (!r.meta || r.meta.changes === 0) {
       // Not activated here yet: ask Waffo to retry rather than drop the new period.
       return json({ error: 'Subscription not known yet; retry.' }, 409);
@@ -1639,7 +1654,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       await env.DB.prepare(
         `UPDATE credit_codes SET subscription_status = 'cancelled', updated_at = ?2
          WHERE subscription_id = ?1 AND mode = ?3 AND subscription_status = 'active'`
-      ).bind(waffoOrderId, nowIso, mode).run();
+      ).bind(subscriptionId, nowIso, mode).run();
     }
     return json({ received: true, duplicate, cancelled: Boolean(waffoOrderId) });
   }
@@ -2674,7 +2689,8 @@ export async function handleDodoWebhook(request, env, deps = {}) {
 }
 
 export async function handleOrderStatus(request, env) {
-  if (!env.DB) return json({ error: 'Not configured.' }, 503, request, env);
+  const mode = activePaymentMode(env);
+  if (!env.DB || !mode) return json({ error: 'Not configured.' }, 503, request, env);
   const url = new URL(request.url);
   const id = url.searchParams.get('order') || '';
   const token = url.searchParams.get('token') || '';
@@ -2683,7 +2699,7 @@ export async function handleOrderStatus(request, env) {
   }
   const order = await env.DB.prepare(
     'SELECT * FROM orders WHERE id = ?1 AND mode = ?2'
-  ).bind(id, dodoMode(env)).first();
+  ).bind(id, mode).first();
   if (!order || order.token_hash !== await sha256Hex(token)) {
     return json({ paid: false }, 404, request, env);
   }
@@ -2691,8 +2707,8 @@ export async function handleOrderStatus(request, env) {
     return json({ paid: false, status: order.status, plan: order.plan }, 200, request, env);
   }
   const cc = await env.DB.prepare(
-    'SELECT code, credits_balance, subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1'
-  ).bind(order.credit_code_id).first();
+    'SELECT code, credits_balance, subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1 AND mode = ?2'
+  ).bind(order.credit_code_id, mode).first();
 
   return json({
     paid: true,
@@ -2731,7 +2747,8 @@ export async function handleCreditsStatus(request, env, deps = {}) {
 }
 
 export async function handleCreditsRecover(request, env) {
-  if (!env.DB) return json({ error: 'Not configured.' }, 503, request, env);
+  const mode = activePaymentMode(env);
+  if (!env.DB || !mode) return json({ error: 'Not configured.' }, 503, request, env);
   let input;
   try { input = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400, request, env); }
 
@@ -2753,7 +2770,6 @@ export async function handleCreditsRecover(request, env) {
     }, 400, request, env);
   }
 
-  const mode = dodoMode(env);
   let order = null;
   if (orderId) {
     order = await env.DB.prepare(
@@ -2785,8 +2801,8 @@ export async function handleCreditsRecover(request, env) {
   }
 
   const cc = await env.DB.prepare(
-    'SELECT code, credits_balance, subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1'
-  ).bind(order.credit_code_id).first();
+    'SELECT code, credits_balance, subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1 AND mode = ?2'
+  ).bind(order.credit_code_id, mode).first();
   if (!cc) {
     return json({ recovered: false, error: 'Credit code record not found.' }, 404, request, env);
   }

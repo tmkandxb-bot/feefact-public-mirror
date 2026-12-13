@@ -1,5 +1,7 @@
 // Fixed pricing and quota rules for photoanim.net (owner-approved 2026-11-28).
 // Never invent or alter prices without explicit owner approval.
+import { waffoConfig } from './waffo.js';
+
 export const CURRENCY = 'USD';
 
 export const PLANS = Object.freeze({
@@ -50,8 +52,9 @@ export function productIdForPlan(env, planId) {
 }
 
 export function waffoProductIdForPlan(env, planId) {
-  if (planId === 'credits_200') return String(env.WAFFO_PRODUCT_ID_CREDITS_200 || '').trim();
-  if (planId === 'pro_monthly') return String(env.WAFFO_PRODUCT_ID_PRO_MONTHLY || '').trim();
+  const config = waffoConfig(env);
+  if (planId === 'credits_200') return config?.creditsProductId || '';
+  if (planId === 'pro_monthly') return config?.proProductId || '';
   return '';
 }
 
