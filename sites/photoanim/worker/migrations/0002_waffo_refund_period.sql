@@ -4,11 +4,12 @@
 -- (A fresh database gets the same column from schema.sql.) Re-running fails on the ALTER.
 ALTER TABLE credit_codes ADD COLUMN subscription_period_number INTEGER;
 
--- Backfill existing Waffo Pro credit_codes rows:
--- 1. Use MAX(periodNumber) from recorded subscription.renewed / subscription.recovered webhooks when available.
+-- Backfill existing Waffo Pro credit_codes rows from confirmed active entitlement records:
+-- 1. Match recorded subscription.renewed / subscription.recovered webhooks whose currentPeriodStart
+--    matches credit_codes.usage_period_start (so a received-but-unapplied renewal never mislabels the row).
 -- 2. Otherwise, if usage_period_start IS NULL (still on initial period 1), backfill 1.
 -- Rows renewed prior to this migration whose renewal webhooks omitted periodNumber remain NULL and
--- return retryable 409 on ambiguous refunds rather than guessing.
+-- correlate refunds by order ID + payment/event timestamp against usage_period_start.
 UPDATE credit_codes
 SET subscription_period_number = COALESCE(
   (

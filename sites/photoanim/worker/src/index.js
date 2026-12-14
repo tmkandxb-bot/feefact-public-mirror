@@ -1900,8 +1900,17 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             }
           }
         }
+        // For legacy subscriptions/refunds lacking periodNumber, correlate by order ID + payment/event
+        // timestamp against credit_codes.usage_period_start (per Waffo guidance) instead of returning
+        // an endless 409 that Waffo would abandon after retries.
+        const refundEventTime = (paymentRow && paymentRow.created_at)
+          || (typeof event.timestamp === 'string' && !Number.isNaN(Date.parse(event.timestamp))
+            ? new Date(event.timestamp).toISOString()
+            : nowIso);
         const isHistoricalPeriod = Boolean(
-          Number.isInteger(refundPeriod) && Number.isInteger(activePeriod) && refundPeriod < activePeriod
+          (Number.isInteger(refundPeriod) && Number.isInteger(activePeriod) && refundPeriod < activePeriod) ||
+          (refundPeriod === 1 && subCreditCode && subCreditCode.usage_period_start) ||
+          ((refundPeriod === null || activePeriod === null) && subCreditCode && subCreditCode.usage_period_start && refundEventTime < subCreditCode.usage_period_start)
         );
 
         // Validate refund amount and currency before changing any entitlement:
@@ -1937,12 +1946,6 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             historicalPeriod: isHistoricalPeriod,
             accountingPending: true,
           }, 422);
-        }
-        if (refundPeriod === null || (subCreditCode && activePeriod === null)) {
-          return json({
-            error: 'Subscription billing period cannot be determined yet; retry.',
-            code: refundPeriod === null ? 'REFUND_PERIOD_UNKNOWN_RETRY' : 'SUBSCRIPTION_PERIOD_UNKNOWN_RETRY',
-          }, 409);
         }
 
         const seedAmount = (originalCharged !== null && originalCharged > 0)
@@ -2111,13 +2114,13 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                  AND (
                    (?5 IS NOT NULL AND subscription_period_number = ?5)
                    OR (
-                     subscription_period_number IS NULL
-                     AND ?5 = ?10
+                     (subscription_period_number IS NULL OR ?5 IS NULL)
+                     AND (?5 IS NULL OR ?10 IS NULL OR ?5 = ?10)
                      AND COALESCE(usage_period_start, '') = ?6
                      AND COALESCE(subscription_expires_at, '') = ?7
-                     AND (?5 != 1 OR usage_period_start IS NULL)
+                     AND (?5 IS NULL OR ?5 != 1 OR usage_period_start IS NULL)
                      AND (
-                       ?8 = ''
+                       ?5 IS NULL OR ?8 = ''
                        OR NOT EXISTS (
                          SELECT 1 FROM webhook_events we
                          WHERE we.mode = ?2
