@@ -2046,7 +2046,13 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         if (shouldRevokePeriod) {
           const observedUsageStart = (subCreditCode && subCreditCode.usage_period_start) || '';
           const observedExpiresAt = (subCreditCode && subCreditCode.subscription_expires_at) || '';
+          const periodInt = Number.isInteger(refundPeriod) ? refundPeriod : null;
           revokeStmtIdx = stmts.length;
+          // Revoke Pro atomically inside the SAME DB.batch transaction as financial accounting:
+          // - When periodNumber is known, allow revocation iff no newer period (> periodNumber) exists
+          //   in waffo_payments or webhook_events (and for period 1, no renewal usage_period_start exists).
+          //   This revokes same-period concurrent renewals atomically while never revoking a newer period.
+          // - When periodNumber is absent, fall back to the observed period snapshot CAS.
           stmts.push(
             env.DB.prepare(
               `UPDATE credit_codes
@@ -2057,92 +2063,43 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                  (?3 IS NOT NULL AND subscription_id = ?3)
                  OR (?4 IS NOT NULL AND id = ?4)
                )
-                 AND COALESCE(usage_period_start, '') = ?5
-                 AND COALESCE(subscription_expires_at, '') = ?6
                  AND (
-                   ?7 IS NULL OR ?8 = ''
-                   OR NOT EXISTS (
-                     SELECT 1 FROM waffo_payments wp
-                     WHERE wp.waffo_order_id = ?8 AND wp.period_number > ?7
-                       AND ((?2 = 'live' AND wp.payment_id LIKE 'live:%') OR (?2 = 'test' AND wp.payment_id NOT LIKE 'live:%'))
+                   (
+                     ?5 IS NOT NULL AND ?6 != ''
+                     AND (?5 != 1 OR usage_period_start IS NULL)
+                     AND NOT EXISTS (
+                       SELECT 1 FROM waffo_payments wp
+                       WHERE wp.waffo_order_id = ?6 AND wp.period_number > ?5
+                         AND ((?2 = 'live' AND wp.payment_id LIKE 'live:%') OR (?2 = 'test' AND wp.payment_id NOT LIKE 'live:%'))
+                     )
+                     AND NOT EXISTS (
+                       SELECT 1 FROM webhook_events we
+                       WHERE we.mode = ?2
+                         AND we.event_type IN ('subscription.renewed', 'subscription.recovered')
+                         AND (we.order_ref = ?6 OR (?7 IS NOT NULL AND we.order_ref = ?7))
+                         AND CAST(json_extract(we.payload, '$.data.periodNumber') AS INTEGER) > ?5
+                     )
+                   )
+                   OR (
+                     (?5 IS NULL OR ?6 = '')
+                     AND COALESCE(usage_period_start, '') = ?8
+                     AND COALESCE(subscription_expires_at, '') = ?9
                    )
                  )
                  AND changes() > 0`
             ).bind(
               nowIso, mode, subscriptionId || null, targetCodeId,
-              observedUsageStart, observedExpiresAt,
-              Number.isInteger(refundPeriod) ? refundPeriod : null,
-              rawWaffoOrderId || ''
+              periodInt, rawWaffoOrderId || '', order ? order.id : null,
+              observedUsageStart, observedExpiresAt
             )
           );
         }
         const batchRes = await env.DB.batch(stmts);
         const updated = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
         if (updated) {
-          let actuallyTerminated = revokeStmtIdx >= 0 && Boolean(
+          const actuallyTerminated = revokeStmtIdx >= 0 && Boolean(
             batchRes[revokeStmtIdx] && batchRes[revokeStmtIdx].meta && batchRes[revokeStmtIdx].meta.changes > 0
           );
-          // If the atomic guard skipped revocation because the SAME period's subscription.renewed
-          // landed mid-flight (no newer period > refundPeriod exists), revoke against the fresh period snapshot.
-          // Read freshCode BEFORE checking webhook_events/waffo_payments: because subscription.renewed inserts
-          // its webhook_events row before updating credit_codes, any newer renewal reflected in freshCode is
-          // guaranteed to appear in renAfter, and any newer renewal landing after freshCode will miss the CAS.
-          if (shouldRevokePeriod && !actuallyTerminated && Number.isInteger(refundPeriod)) {
-            const freshCode = await env.DB.prepare(
-              `SELECT usage_period_start, subscription_expires_at FROM credit_codes
-               WHERE mode = ?1 AND ((?2 IS NOT NULL AND subscription_id = ?2) OR (?3 IS NOT NULL AND id = ?3))`
-            ).bind(mode, subscriptionId || null, targetCodeId).first();
-            let maxAfter = maxPeriod;
-            if (freshCode && rawWaffoOrderId) {
-              const mpRow = await env.DB.prepare(
-                `SELECT MAX(period_number) AS max_period FROM waffo_payments
-                 WHERE waffo_order_id = ?1
-                   AND ((?2 = 'live' AND payment_id LIKE 'live:%') OR (?2 = 'test' AND payment_id NOT LIKE 'live:%'))`
-              ).bind(rawWaffoOrderId, mode).first();
-              if (mpRow && Number.isInteger(mpRow.max_period) && (maxAfter === null || mpRow.max_period > maxAfter)) {
-                maxAfter = mpRow.max_period;
-              }
-              const renAfter = await env.DB.prepare(
-                `SELECT payload FROM webhook_events
-                 WHERE mode = ?1 AND event_type IN ('subscription.renewed', 'subscription.recovered')
-                   AND (order_ref = ?2 OR (?3 IS NOT NULL AND order_ref = ?3))`
-              ).bind(mode, rawWaffoOrderId, order ? order.id : null).all();
-              for (const row of (renAfter && renAfter.results) || []) {
-                try {
-                  const ev = JSON.parse(row.payload);
-                  const pn = ev && ev.data && ev.data.periodNumber;
-                  if (Number.isInteger(pn) && (maxAfter === null || pn > maxAfter)) maxAfter = pn;
-                } catch {}
-              }
-            }
-            if (freshCode && (maxAfter === null || maxAfter <= refundPeriod)) {
-              const retryRevoke = await env.DB.prepare(
-                `UPDATE credit_codes
-                 SET subscription_status = 'refunded',
-                     subscription_expires_at = ?1,
-                     updated_at = ?1
-                 WHERE mode = ?2 AND (
-                   (?3 IS NOT NULL AND subscription_id = ?3)
-                   OR (?4 IS NOT NULL AND id = ?4)
-                 )
-                   AND COALESCE(usage_period_start, '') = ?5
-                   AND COALESCE(subscription_expires_at, '') = ?6
-                   AND (
-                     ?8 = ''
-                     OR NOT EXISTS (
-                       SELECT 1 FROM waffo_payments wp
-                       WHERE wp.waffo_order_id = ?8 AND wp.period_number > ?7
-                         AND ((?2 = 'live' AND wp.payment_id LIKE 'live:%') OR (?2 = 'test' AND wp.payment_id NOT LIKE 'live:%'))
-                     )
-                   )`
-              ).bind(
-                nowIso, mode, subscriptionId || null, targetCodeId,
-                freshCode.usage_period_start || '', freshCode.subscription_expires_at || '',
-                refundPeriod, rawWaffoOrderId || ''
-              ).run();
-              actuallyTerminated = Boolean(retryRevoke && retryRevoke.meta && retryRevoke.meta.changes > 0);
-            }
-          }
           const effectiveHistorical = isHistoricalPeriod || (shouldRevokePeriod && !actuallyTerminated);
           return json({
             received: true,
