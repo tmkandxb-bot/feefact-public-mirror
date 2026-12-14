@@ -1594,6 +1594,10 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           `UPDATE credit_codes
            SET subscription_id = ?1, subscription_status = 'active',
                ${proPeriodSetSql({ end: '?2' })},
+               subscription_period_number = CASE
+                 WHEN subscription_period_number IS NULL OR subscription_period_number < 1 THEN 1
+                 ELSE subscription_period_number
+               END,
                updated_at = ?3
            WHERE id = ?4`
         ).bind(subscriptionId, periodEnd, nowIso, cc.id),
@@ -1671,7 +1675,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
     if (!periodEnd || !periodStart) return json({ error: 'Missing current period.' }, 422);
     const renewalPeriod = Number.isInteger(data.periodNumber) ? data.periodNumber : null;
     const existingSub = await env.DB.prepare(
-      'SELECT subscription_status, usage_period_start FROM credit_codes WHERE subscription_id = ?1 AND mode = ?2'
+      'SELECT subscription_status, usage_period_start, subscription_period_number FROM credit_codes WHERE subscription_id = ?1 AND mode = ?2'
     ).bind(subscriptionId, mode).first();
     if (!existingSub) {
       // Not activated here yet: ask Waffo to retry rather than drop the new period.
@@ -1679,7 +1683,8 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
     }
     if (existingSub.subscription_status === 'refunded') {
       let alreadyRefundedPeriod = Boolean(
-        existingSub.usage_period_start && periodStart <= existingSub.usage_period_start
+        (existingSub.usage_period_start && periodStart <= existingSub.usage_period_start) ||
+        (Number.isInteger(existingSub.subscription_period_number) && renewalPeriod !== null && renewalPeriod <= existingSub.subscription_period_number)
       );
       if (!alreadyRefundedPeriod && renewalPeriod !== null) {
         const refundedPay = await env.DB.prepare(
@@ -1727,12 +1732,18 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       `UPDATE credit_codes
        SET subscription_status = 'active',
            ${proPeriodSetSql({ end: '?2', start: '?5' })},
+           subscription_period_number = CASE
+             WHEN ?6 IS NOT NULL AND (subscription_period_number IS NULL OR ?6 > subscription_period_number) THEN ?6
+             ELSE subscription_period_number
+           END,
            updated_at = ?3
        WHERE subscription_id = ?1 AND mode = ?4
          AND NOT (
            subscription_status = 'refunded'
-           AND usage_period_start IS NOT NULL
-           AND ?5 <= usage_period_start
+           AND (
+             (usage_period_start IS NOT NULL AND ?5 <= usage_period_start)
+             OR (subscription_period_number IS NOT NULL AND ?6 IS NOT NULL AND ?6 <= subscription_period_number)
+           )
          )
          AND (
            ?6 IS NULL
@@ -1845,31 +1856,15 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           : (paymentRow && Number.isInteger(paymentRow.period_number)
             ? paymentRow.period_number
             : (order && order.waffo_payment_id && paymentId === order.waffo_payment_id ? 1 : null));
-        const maxPeriodRow = rawWaffoOrderId
-          ? await env.DB.prepare(
-              `SELECT MAX(period_number) AS max_period FROM waffo_payments
-               WHERE waffo_order_id = ?1
-                 AND ((?2 = 'live' AND payment_id LIKE 'live:%') OR (?2 = 'test' AND payment_id NOT LIKE 'live:%'))`
-            ).bind(rawWaffoOrderId, mode).first()
+        // Only the active entitlement period recorded on credit_codes by activated/renewed/recovered
+        // determines whether a refund is for a historical, current, or not-yet-activated period.
+        // A payment receipt (waffo_payments) alone never activates a period.
+        const activePeriod = subCreditCode && Number.isInteger(subCreditCode.subscription_period_number)
+          ? subCreditCode.subscription_period_number
           : null;
-        let maxPeriod = maxPeriodRow && Number.isInteger(maxPeriodRow.max_period) ? maxPeriodRow.max_period : null;
-        if (rawWaffoOrderId) {
-          const renewalEvents = await env.DB.prepare(
-            `SELECT payload FROM webhook_events
-             WHERE mode = ?1 AND event_type IN ('subscription.renewed', 'subscription.recovered')
-               AND (order_ref = ?2 OR (?3 IS NOT NULL AND order_ref = ?3))`
-          ).bind(mode, rawWaffoOrderId, order ? order.id : null).all();
-          for (const row of (renewalEvents && renewalEvents.results) || []) {
-            try {
-              const ev = JSON.parse(row.payload);
-              const pn = ev && ev.data && ev.data.periodNumber;
-              if (Number.isInteger(pn) && (maxPeriod === null || pn > maxPeriod)) maxPeriod = pn;
-            } catch {}
-          }
-        }
         const isHistoricalPeriod = Boolean(
-          (Number.isInteger(refundPeriod) && Number.isInteger(maxPeriod) && refundPeriod < maxPeriod) ||
-          (refundPeriod === 1 && subCreditCode && subCreditCode.usage_period_start)
+          (Number.isInteger(refundPeriod) && Number.isInteger(activePeriod) && refundPeriod < activePeriod) ||
+          (refundPeriod === 1 && activePeriod === null && subCreditCode && subCreditCode.usage_period_start)
         );
 
         // Validate refund amount and currency before changing any entitlement:
@@ -1886,11 +1881,11 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         }
         const orderBillingCurrency = String((order && (order.paid_currency || order.currency)) || CURRENCY).toUpperCase();
         const subPayKey = paymentId ? `waffo:${waffoScopedId(mode, paymentId)}` : null;
-        let curSubPay = subPayKey
+        const curSubPay = subPayKey
           ? await env.DB.prepare('SELECT * FROM subscription_payments WHERE dodo_payment_id = ?1')
               .bind(subPayKey).first()
           : null;
-        // Validate refund currency BEFORE seeding subscription_payments so a rejected 422 never writes a bad payment row.
+        // Validate refund currency BEFORE writing any ledger row so a rejected 422 never mutates D1.
         const seedCurrency = String((paymentRow && paymentRow.currency) || orderBillingCurrency).toUpperCase();
         const payBillingCurrency = String((curSubPay && curSubPay.currency) || seedCurrency).toUpperCase();
         const priorRefundCurrency = String(
@@ -1906,30 +1901,20 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             accountingPending: true,
           }, 422);
         }
-        if (subPayKey && !curSubPay) {
-          const seedAmount = (originalCharged !== null && originalCharged > 0)
-            ? originalCharged
-            : ((paymentRow && paymentRow.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
-          await env.DB.prepare(
-            `INSERT INTO subscription_payments (dodo_payment_id, dodo_subscription_id, order_id, amount_cents, currency, status, refunded_amount_cents, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'paid', 0, ?6)
-             ON CONFLICT(dodo_payment_id) DO NOTHING`
-          ).bind(subPayKey, subscriptionId || (order ? order.id : subPayKey), order ? order.id : null,
-            seedAmount, seedCurrency, nowIso).run();
-          curSubPay = await env.DB.prepare('SELECT * FROM subscription_payments WHERE dodo_payment_id = ?1')
-            .bind(subPayKey).first();
-        }
 
+        const seedAmount = (originalCharged !== null && originalCharged > 0)
+          ? originalCharged
+          : ((paymentRow && paymentRow.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
         const baseAmount = (originalCharged !== null && originalCharged > 0)
           ? originalCharged
-          : ((curSubPay && curSubPay.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
+          : ((curSubPay && curSubPay.amount_cents) || seedAmount);
         const receiptIsPartial = baseAmount > 0 && rawRefund < baseAmount;
         const targetCodeId = (subCreditCode && subCreditCode.id) || (order && order.credit_code_id) || null;
         let isPartial;
         let stmts;
-        if (curSubPay) {
-          const prevRefunded = curSubPay.refunded_amount_cents || 0;
-          if (curSubPay.status === 'refunded' || (baseAmount > 0 && (prevRefunded >= baseAmount || prevRefunded + rawRefund > baseAmount))) {
+        if (subPayKey) {
+          const prevRefunded = curSubPay ? (curSubPay.refunded_amount_cents || 0) : 0;
+          if ((curSubPay && curSubPay.status === 'refunded') || (baseAmount > 0 && (prevRefunded >= baseAmount || prevRefunded + rawRefund > baseAmount))) {
             return json({
               error: 'Subscription payment is already fully refunded or refund exceeds payment total; manual reconciliation required.',
               code: 'REFUND_RECONCILIATION_REQUIRED',
@@ -1948,18 +1933,34 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             (!Number.isInteger(refundPeriod) || refundPeriod === 1) &&
             (!order.waffo_payment_id || order.waffo_payment_id === paymentId)
           );
+          const firstStmt = curSubPay
+            ? env.DB.prepare(
+                `UPDATE subscription_payments
+                 SET status = ?2,
+                     refunded_amount_cents = ?3,
+                     refunded_currency = COALESCE(refunded_currency, ?7),
+                     refunded_at = COALESCE(refunded_at, ?4)
+                 WHERE dodo_payment_id = ?1
+                   AND refunded_amount_cents = ?5
+                   AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?6)
+                   AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?8)`
+              ).bind(subPayKey, nextStatus, nextRefundedAmount, nowIso, prevRefunded, webhookKey, currency, refundKey)
+            : env.DB.prepare(
+                `INSERT INTO subscription_payments (
+                   dodo_payment_id, dodo_subscription_id, order_id, amount_cents, currency,
+                   status, refunded_amount_cents, refunded_currency, created_at, refunded_at
+                 )
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9
+                 WHERE NOT EXISTS (SELECT 1 FROM subscription_payments WHERE dodo_payment_id = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?10)
+                   AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?11)`
+              ).bind(
+                subPayKey, subscriptionId || (order ? order.id : subPayKey), order ? order.id : null,
+                seedAmount, seedCurrency, nextStatus, nextRefundedAmount, currency, nowIso,
+                webhookKey, refundKey
+              );
           stmts = [
-            env.DB.prepare(
-              `UPDATE subscription_payments
-               SET status = ?2,
-                   refunded_amount_cents = ?3,
-                   refunded_currency = COALESCE(refunded_currency, ?7),
-                   refunded_at = COALESCE(refunded_at, ?4)
-               WHERE dodo_payment_id = ?1
-                 AND refunded_amount_cents = ?5
-                 AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?6)
-                 AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?8)`
-            ).bind(subPayKey, nextStatus, nextRefundedAmount, nowIso, prevRefunded, webhookKey, currency, refundKey),
+            firstStmt,
             env.DB.prepare(
               `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
                SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
@@ -2048,11 +2049,12 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           const observedExpiresAt = (subCreditCode && subCreditCode.subscription_expires_at) || '';
           const periodInt = Number.isInteger(refundPeriod) ? refundPeriod : null;
           revokeStmtIdx = stmts.length;
-          // Revoke Pro atomically inside the SAME DB.batch transaction as financial accounting:
-          // - When periodNumber is known, allow revocation iff no newer period (> periodNumber) exists
-          //   in waffo_payments or webhook_events (and for period 1, no renewal usage_period_start exists).
-          //   This revokes same-period concurrent renewals atomically while never revoking a newer period.
-          // - When periodNumber is absent, fall back to the observed period snapshot CAS.
+          // Revoke Pro atomically inside the SAME DB.batch transaction as financial accounting by
+          // matching credit_codes.subscription_period_number (set only when activated/renewed/recovered
+          // actually grants that period). Payment receipts alone never advance subscription_period_number,
+          // so: (a) a Period 4 receipt does not block Period 3 revocation, (b) a Period 4 refund before
+          // Period 4 renewal does not revoke active Period 3, and (c) a concurrent same-period renewal
+          // is revoked atomically while a concurrent newer-period renewal is preserved.
           stmts.push(
             env.DB.prepare(
               `UPDATE credit_codes
@@ -2064,33 +2066,18 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                  OR (?4 IS NOT NULL AND id = ?4)
                )
                  AND (
-                   (
-                     ?5 IS NOT NULL AND ?6 != ''
-                     AND (?5 != 1 OR usage_period_start IS NULL)
-                     AND NOT EXISTS (
-                       SELECT 1 FROM waffo_payments wp
-                       WHERE wp.waffo_order_id = ?6 AND wp.period_number > ?5
-                         AND ((?2 = 'live' AND wp.payment_id LIKE 'live:%') OR (?2 = 'test' AND wp.payment_id NOT LIKE 'live:%'))
-                     )
-                     AND NOT EXISTS (
-                       SELECT 1 FROM webhook_events we
-                       WHERE we.mode = ?2
-                         AND we.event_type IN ('subscription.renewed', 'subscription.recovered')
-                         AND (we.order_ref = ?6 OR (?7 IS NOT NULL AND we.order_ref = ?7))
-                         AND CAST(json_extract(we.payload, '$.data.periodNumber') AS INTEGER) > ?5
-                     )
-                   )
+                   (?5 IS NOT NULL AND subscription_period_number = ?5)
                    OR (
-                     (?5 IS NULL OR ?6 = '')
-                     AND COALESCE(usage_period_start, '') = ?8
-                     AND COALESCE(subscription_expires_at, '') = ?9
+                     subscription_period_number IS NULL
+                     AND COALESCE(usage_period_start, '') = ?6
+                     AND COALESCE(subscription_expires_at, '') = ?7
+                     AND (?5 IS NULL OR ?5 != 1 OR usage_period_start IS NULL)
                    )
                  )
                  AND changes() > 0`
             ).bind(
               nowIso, mode, subscriptionId || null, targetCodeId,
-              periodInt, rawWaffoOrderId || '', order ? order.id : null,
-              observedUsageStart, observedExpiresAt
+              periodInt, observedUsageStart, observedExpiresAt
             )
           );
         }
@@ -2100,7 +2087,10 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           const actuallyTerminated = revokeStmtIdx >= 0 && Boolean(
             batchRes[revokeStmtIdx] && batchRes[revokeStmtIdx].meta && batchRes[revokeStmtIdx].meta.changes > 0
           );
-          const effectiveHistorical = isHistoricalPeriod || (shouldRevokePeriod && !actuallyTerminated);
+          const effectiveHistorical = isHistoricalPeriod || Boolean(
+            shouldRevokePeriod && !actuallyTerminated &&
+            (!Number.isInteger(refundPeriod) || !Number.isInteger(activePeriod) || refundPeriod <= activePeriod)
+          );
           return json({
             received: true,
             duplicate: false,

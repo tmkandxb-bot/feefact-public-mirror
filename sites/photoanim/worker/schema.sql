@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS credit_codes (
   subscription_status TEXT,            -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded' | NULL
   subscription_expires_at TEXT,        -- ISO timestamp: access confirmed until (latest period end Dodo confirmed; only moves forward)
   usage_period_start TEXT,             -- start of the Pro usage period the 1,000 are counted in (service period start of the latest confirmed renewal); NULL = first period
+  subscription_period_number INTEGER,  -- active Waffo Pro billing period number granted by activated/renewed/recovered; NULL = pre-migration or non-Waffo
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

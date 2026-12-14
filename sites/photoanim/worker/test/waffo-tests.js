@@ -726,6 +726,10 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
     orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
     currency: 'USD', amount: '9.99', chargedAmount: '9.99',
   }));
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref3-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref3', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') });
   const p1Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p1', {
     orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p1', periodNumber: 1,
     currency: 'USD', refundedAmount: '5.00', originalChargedAmount: '9.99',
@@ -799,18 +803,20 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
     currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
   }), { fetch: unexpectedFetch })).json();
   assert.equal(p5Ref.refunded, true);
-  assert.equal(p5Ref.subscriptionTerminated, true);
+  // Period 2 was not activated by subscription.renewed yet, so active Period 1 must stay active
+  assert.equal(p5Ref.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro5.code).subscription_status, 'active');
   assert.equal(env.DB._db.prepare('SELECT refunded_amount_cents FROM orders WHERE id = ?').get(pro5.co.body.orderId).refunded_amount_cents, 0);
 
-  // Delayed subscription.renewed for the SAME already-refunded period 2 must NOT reopen Pro access,
-  // while a genuinely new paid period 3 renewal restores active Pro access.
+  // Delayed subscription.renewed for the SAME already-refunded period 2 must NOT open Period 2 access,
+  // while a genuinely new paid period 3 renewal advances active Pro access.
   const delayedSame = await webhook(env, evt('subscription.renewed', 'ORD_pro_ref5-renewed-2027-02-12', {
     orderId: 'ORD_pro_ref5', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
     currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
   }), { now: Date.parse('2027-01-12T09:00:00Z') });
   assert.equal(delayedSame.status, 200);
   assert.equal((await delayedSame.json()).ignored, 'period_already_refunded');
-  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro5.code).subscription_status, 'refunded');
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro5.code).subscription_period_number, 1);
 
   const period3Renew = await webhook(env, evt('subscription.renewed', 'ORD_pro_ref5-renewed-2027-03-12', {
     orderId: 'ORD_pro_ref5', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
@@ -984,26 +990,79 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
   assert.equal(p9Row.subscription_status, 'active');
   assert.equal(p9Row.subscription_expires_at, '2027-04-13T00:00:00.000Z');
 
-  // Atomicity test: if DB.batch fails during a Pro refund, neither the refund receipt nor the revocation
-  // is committed, so Waffo's retry does not return duplicate and cleanly revokes Pro on retry.
+  // QA Case 1: Period 4 payment receipt arrives BEFORE Period 4 subscription.renewed while Period 3 is active.
+  // A full refund of Period 3 MUST still revoke active Period 3 (receipt alone never activates Period 4).
   const pro10 = await buyPro(env, { orderId: 'ORD_pro_ref10' });
-  const failingBatchDb = {
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref10-renewed-2027-03-12', {
+    orderId: 'ORD_pro_ref10', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro10_p4_evt', {
+    orderId: 'ORD_pro_ref10', paymentId: 'PAY_pro10_p4', periodNumber: 4, currency: 'USD', amount: '9.99',
+  }));
+  const p10Ref3 = await (await webhook(env, evt('refund.succeeded', 'REF_pro10_p3', {
+    orderId: 'ORD_pro_ref10', paymentId: 'PAY_pro10_p3', periodNumber: 3,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p10Ref3.refunded, true);
+  assert.equal(p10Ref3.subscriptionTerminated, true);
+  assert.equal(p10Ref3.historicalPeriod, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro10.code).subscription_status, 'refunded');
+
+  // QA Case 2: Period 4 payment receipt AND Period 4 full refund arrive BEFORE Period 4 subscription.renewed
+  // while Period 3 is still active -> Period 3 MUST stay active, and late Period 4 renewal is blocked.
+  const pro11 = await buyPro(env, { orderId: 'ORD_pro_ref11' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref11-renewed-2027-03-12', {
+    orderId: 'ORD_pro_ref11', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro11_p4_evt', {
+    orderId: 'ORD_pro_ref11', paymentId: 'PAY_pro11_p4', periodNumber: 4, currency: 'USD', amount: '9.99',
+  }));
+  const p11Ref4 = await (await webhook(env, evt('refund.succeeded', 'REF_pro11_p4', {
+    orderId: 'ORD_pro_ref11', paymentId: 'PAY_pro11_p4', periodNumber: 4,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p11Ref4.refunded, true);
+  assert.equal(p11Ref4.subscriptionTerminated, false);
+  assert.equal(p11Ref4.historicalPeriod, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro11.code).subscription_status, 'active');
+  // When Period 4's subscription.renewed eventually arrives, Period 4 was already refunded so it must not open.
+  const p11LateRenew4 = await (await webhook(env, evt('subscription.renewed', 'ORD_pro_ref11-renewed-2027-04-12', {
+    orderId: 'ORD_pro_ref11', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 4,
+    currentPeriodStart: '2027-03-12', currentPeriodEnd: '2027-04-12',
+  }), { now: Date.parse('2027-03-12T09:00:00Z') })).json();
+  assert.equal(p11LateRenew4.ignored, 'period_already_refunded');
+  assert.equal(env.DB._db.prepare('SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE code = ?').get(pro11.code).subscription_expires_at, '2027-03-13T00:00:00.000Z');
+
+  // Mid-transaction failure atomicity test: inject a failing statement AFTER stmts[0] inside the SQLite
+  // transaction so stmts[0] executes and rolls back -> neither subscription_payments (no paid/0 placeholder),
+  // processed_refunds, webhook_events, nor credit_codes is committed, and Waffo's retry succeeds cleanly.
+  const pro12 = await buyPro(env, { orderId: 'ORD_pro_ref12' });
+  const midFailBatchDb = {
     _db: env.DB._db,
     prepare: sql => env.DB.prepare(sql),
-    async batch() { throw new Error('simulated D1 batch failure'); },
+    async batch(stmts) {
+      return env.DB.batch([
+        stmts[0],
+        env.DB.prepare('SELECT nonexistent_column_to_trigger_mid_tx_rollback FROM credit_codes'),
+        ...stmts.slice(1),
+      ]);
+    },
   };
-  const p10Evt = evt('refund.succeeded', 'REF_pro10_p1', {
-    orderId: 'ORD_pro_ref10', paymentId: 'PAY_pro10_p1', periodNumber: 1,
+  const p12Evt = evt('refund.succeeded', 'REF_pro12_p1', {
+    orderId: 'ORD_pro_ref12', paymentId: 'PAY_pro12_p1', periodNumber: 1,
     currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
   });
-  await assert.rejects(() => webhook({ ...env, DB: failingBatchDb }, p10Evt, { fetch: unexpectedFetch }), /simulated D1 batch failure/);
-  assert.equal(env.DB._db.prepare('SELECT 1 FROM processed_refunds WHERE refund_id = ?').get('waffo:REF_pro10_p1'), undefined);
-  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro10.code).subscription_status, 'active');
-  const p10Retry = await (await webhook(env, p10Evt, { fetch: unexpectedFetch })).json();
-  assert.equal(p10Retry.duplicate, false);
-  assert.equal(p10Retry.refunded, true);
-  assert.equal(p10Retry.subscriptionTerminated, true);
-  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro10.code).subscription_status, 'refunded');
+  await assert.rejects(() => webhook({ ...env, DB: midFailBatchDb }, p12Evt, { fetch: unexpectedFetch }), /no such column/i);
+  assert.equal(env.DB._db.prepare('SELECT 1 FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro12_p1'), undefined);
+  assert.equal(env.DB._db.prepare('SELECT 1 FROM processed_refunds WHERE refund_id = ?').get('waffo:REF_pro12_p1'), undefined);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro12.code).subscription_status, 'active');
+  const p12Retry = await (await webhook(env, p12Evt, { fetch: unexpectedFetch })).json();
+  assert.equal(p12Retry.duplicate, false);
+  assert.equal(p12Retry.refunded, true);
+  assert.equal(p12Retry.subscriptionTerminated, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro12.code).subscription_status, 'refunded');
 });
 
 test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {
