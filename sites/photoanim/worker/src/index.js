@@ -2072,12 +2072,23 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                      AND COALESCE(usage_period_start, '') = ?6
                      AND COALESCE(subscription_expires_at, '') = ?7
                      AND (?5 IS NULL OR ?5 != 1 OR usage_period_start IS NULL)
+                     AND (
+                       ?5 IS NULL OR ?8 = ''
+                       OR NOT EXISTS (
+                         SELECT 1 FROM webhook_events we
+                         WHERE we.mode = ?2
+                           AND we.event_type IN ('subscription.renewed', 'subscription.recovered')
+                           AND (we.order_ref = ?8 OR (?9 IS NOT NULL AND we.order_ref = ?9))
+                           AND CAST(json_extract(we.payload, '$.data.periodNumber') AS INTEGER) > ?5
+                       )
+                     )
                    )
                  )
                  AND changes() > 0`
             ).bind(
               nowIso, mode, subscriptionId || null, targetCodeId,
-              periodInt, observedUsageStart, observedExpiresAt
+              periodInt, observedUsageStart, observedExpiresAt,
+              rawWaffoOrderId || '', order ? order.id : null
             )
           );
         }
