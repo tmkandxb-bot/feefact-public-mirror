@@ -1611,14 +1611,23 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
     const order = await findOrder();
     const paymentId = String(data.paymentId || eventId);
     const periodNumber = Number.isInteger(data.periodNumber) ? data.periodNumber : null;
+    const paidCents = displayAmountToCents(data.amount ?? data.chargedAmount);
     const stmts = [
       env.DB.prepare(
         `INSERT INTO waffo_payments (payment_id, event_type, waffo_order_id, order_id, period_number, amount_cents, currency, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(payment_id) DO NOTHING`
       ).bind(waffoScopedId(mode, paymentId), eventType, waffoOrderId, order ? order.id : null, periodNumber,
-        displayAmountToCents(data.amount ?? data.chargedAmount), currency || null, nowIso),
+        paidCents, currency || null, nowIso),
     ];
+    if (subscriptionId) {
+      stmts.push(env.DB.prepare(
+        `INSERT INTO subscription_payments (dodo_payment_id, dodo_subscription_id, order_id, amount_cents, currency, status, refunded_amount_cents, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'paid', 0, ?6)
+         ON CONFLICT(dodo_payment_id) DO NOTHING`
+      ).bind(`waffo:${waffoScopedId(mode, paymentId)}`, subscriptionId, order ? order.id : null,
+        paidCents, currency || null, nowIso));
+    }
     if (order) {
       stmts.push(env.DB.prepare(
         `UPDATE orders SET waffo_payment_id = COALESCE(waffo_payment_id, ?2), waffo_order_id = COALESCE(waffo_order_id, ?3)
@@ -1779,10 +1788,36 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           }, 422);
         }
         const orderBillingCurrency = String((order && (order.paid_currency || order.currency)) || CURRENCY).toUpperCase();
-        const priorRefundCurrency = order && order.refunded_currency ? String(order.refunded_currency).toUpperCase() : '';
-        if (currency !== orderBillingCurrency || (priorRefundCurrency && currency !== priorRefundCurrency)) {
+        const subPayKey = paymentId ? `waffo:${waffoScopedId(mode, paymentId)}` : null;
+        let curSubPay = subPayKey
+          ? await env.DB.prepare('SELECT * FROM subscription_payments WHERE dodo_payment_id = ?1')
+              .bind(subPayKey).first()
+          : null;
+        if (subPayKey && !curSubPay) {
+          const wp = await env.DB.prepare('SELECT amount_cents, currency FROM waffo_payments WHERE payment_id = ?1')
+            .bind(waffoScopedId(mode, paymentId)).first();
+          const seedAmount = (originalCharged !== null && originalCharged > 0)
+            ? originalCharged
+            : ((wp && wp.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
+          const seedCurrency = String((wp && wp.currency) || orderBillingCurrency).toUpperCase();
+          await env.DB.prepare(
+            `INSERT INTO subscription_payments (dodo_payment_id, dodo_subscription_id, order_id, amount_cents, currency, status, refunded_amount_cents, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'paid', 0, ?6)
+             ON CONFLICT(dodo_payment_id) DO NOTHING`
+          ).bind(subPayKey, subscriptionId || (order ? order.id : subPayKey), order ? order.id : null,
+            seedAmount, seedCurrency, nowIso).run();
+          curSubPay = await env.DB.prepare('SELECT * FROM subscription_payments WHERE dodo_payment_id = ?1')
+            .bind(subPayKey).first();
+        }
+
+        const payBillingCurrency = String((curSubPay && curSubPay.currency) || orderBillingCurrency).toUpperCase();
+        const priorRefundCurrency = String(
+          (curSubPay && curSubPay.refunded_currency) ||
+          (!curSubPay && order && order.refunded_currency) || ''
+        ).toUpperCase();
+        if (currency !== payBillingCurrency || (priorRefundCurrency && currency !== priorRefundCurrency)) {
           return json({
-            error: 'Subscription terminated, but refund currency does not match order currency.',
+            error: 'Subscription terminated, but refund currency does not match payment currency.',
             code: 'REFUND_CURRENCY_MISMATCH',
             localTerminated: true,
             waffoCancelled: Boolean(rawWaffoOrderId),
@@ -1792,13 +1827,85 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
 
         const baseAmount = (originalCharged !== null && originalCharged > 0)
           ? originalCharged
-          : ((order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
-        const orderRefundable = order && (order.status === 'paid' || order.status === 'partially_refunded');
+          : ((curSubPay && curSubPay.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
+        const receiptIsPartial = baseAmount > 0 && rawRefund < baseAmount;
         let isPartial;
         let stmts;
-        if (orderRefundable) {
+        if (curSubPay) {
+          const prevRefunded = curSubPay.refunded_amount_cents || 0;
+          if (curSubPay.status === 'refunded' || (baseAmount > 0 && (prevRefunded >= baseAmount || prevRefunded + rawRefund > baseAmount))) {
+            return json({
+              error: 'Subscription payment is already fully refunded or refund exceeds payment total; manual reconciliation required.',
+              code: 'REFUND_RECONCILIATION_REQUIRED',
+              localTerminated: true,
+              waffoCancelled: Boolean(rawWaffoOrderId),
+              reconciliationRequired: true,
+              partial: receiptIsPartial,
+              alreadyRefundedCents: prevRefunded,
+            }, 409);
+          }
+          const nextRefundedAmount = prevRefunded + rawRefund;
+          isPartial = baseAmount > 0 && nextRefundedAmount < baseAmount;
+          const nextStatus = isPartial ? 'partially_refunded' : 'refunded';
+          const isInitialOrderCharge = Boolean(
+            order && (order.status === 'paid' || order.status === 'partially_refunded') && (
+              order.waffo_payment_id
+                ? order.waffo_payment_id === paymentId
+                : (!Number.isInteger(data.periodNumber) || data.periodNumber === 1)
+            )
+          );
+          stmts = [
+            env.DB.prepare(
+              `UPDATE subscription_payments
+               SET status = ?2,
+                   refunded_amount_cents = ?3,
+                   refunded_currency = COALESCE(refunded_currency, ?7),
+                   refunded_at = COALESCE(refunded_at, ?4)
+               WHERE dodo_payment_id = ?1
+                 AND refunded_amount_cents = ?5
+                 AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?6)
+                 AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?8)`
+            ).bind(subPayKey, nextStatus, nextRefundedAmount, nowIso, prevRefunded, webhookKey, currency, refundKey),
+            env.DB.prepare(
+              `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
+            ).bind(webhookKey, eventType, mode, orderRef || waffoOrderId, raw, nowIso),
+            env.DB.prepare(
+              `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0`
+            ).bind(refundKey, order ? order.id : null, paymentId, rawRefund, currency, receiptIsPartial ? 1 : 0, nowIso),
+          ];
+          if (isInitialOrderCharge) {
+            stmts.push(
+              env.DB.prepare(
+                `UPDATE orders
+                 SET status = ?2,
+                     refunded_amount_cents = ?3,
+                     refunded_currency = COALESCE(refunded_currency, ?5),
+                     refunded_at = COALESCE(refunded_at, ?4),
+                     waffo_payment_id = COALESCE(waffo_payment_id, ?7)
+                 WHERE id = ?1
+                   AND mode = ?6
+                   AND provider = 'waffo'
+                   AND status IN ('paid', 'partially_refunded')
+                   AND changes() > 0`
+              ).bind(order.id, nextStatus, nextRefundedAmount, nowIso, currency, mode, paymentId)
+            );
+          }
+        } else if (order && (order.status === 'paid' || order.status === 'partially_refunded')) {
           const prevRefunded = order.refunded_amount_cents || 0;
-          const nextRefundedAmount = Math.min(baseAmount, prevRefunded + rawRefund);
+          if (baseAmount > 0 && (prevRefunded >= baseAmount || prevRefunded + rawRefund > baseAmount)) {
+            return json({
+              error: 'Subscription order is already fully refunded or refund exceeds payment total; manual reconciliation required.',
+              code: 'REFUND_RECONCILIATION_REQUIRED',
+              localTerminated: true,
+              waffoCancelled: Boolean(rawWaffoOrderId),
+              reconciliationRequired: true,
+              partial: receiptIsPartial,
+              alreadyRefundedCents: prevRefunded,
+            }, 409);
+          }
+          const nextRefundedAmount = prevRefunded + rawRefund;
           isPartial = baseAmount > 0 && nextRefundedAmount < baseAmount;
           const nextStatus = isPartial ? 'partially_refunded' : 'refunded';
           stmts = [
@@ -1821,17 +1928,17 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             env.DB.prepare(
               `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
                SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0`
-            ).bind(refundKey, order.id, paymentId, rawRefund, currency, isPartial ? 1 : 0, nowIso),
+            ).bind(refundKey, order.id, paymentId, rawRefund, currency, receiptIsPartial ? 1 : 0, nowIso),
           ];
         } else {
-          isPartial = baseAmount > 0 && rawRefund < baseAmount;
+          isPartial = receiptIsPartial;
           stmts = [
             env.DB.prepare(
               `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
                SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
                WHERE NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?8)
                  AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?1)`
-            ).bind(refundKey, order ? order.id : null, paymentId, rawRefund, currency, isPartial ? 1 : 0, nowIso, webhookKey),
+            ).bind(refundKey, order ? order.id : null, paymentId, rawRefund, currency, receiptIsPartial ? 1 : 0, nowIso, webhookKey),
             env.DB.prepare(
               `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
                SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`

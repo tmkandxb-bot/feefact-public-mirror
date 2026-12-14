@@ -696,6 +696,37 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
   assert.equal(incBody.waffoCancelled, true);
   assert.equal(incBody.accountingPending, true);
   assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro2.code).subscription_status, 'refunded');
+
+  // Partial refunds across two separate Pro billing periods are tracked per payment, never combined against one charge
+  const pro3 = await buyPro(env, { orderId: 'ORD_pro_ref3' });
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro3_p1', {
+    orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p1', periodNumber: 1,
+    currency: 'USD', amount: '9.99', chargedAmount: '9.99',
+  }));
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro3_p2', {
+    orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
+    currency: 'USD', amount: '9.99', chargedAmount: '9.99',
+  }));
+  const p1Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p1', {
+    orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p1', periodNumber: 1,
+    currency: 'USD', refundedAmount: '5.00', originalChargedAmount: '9.99',
+  }), { fetch: fakeCancel(200) })).json();
+  assert.equal(p1Ref.refunded, true);
+  assert.equal(p1Ref.partial, true);
+  const p2Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p2', {
+    orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '5.00', originalChargedAmount: '9.99',
+  }), { fetch: fakeCancel(400, { errors: [{ message: 'Subscription cannot be canceled, current status: canceling' }] }) })).json();
+  assert.equal(p2Ref.refunded, true);
+  assert.equal(p2Ref.partial, true);
+  const sp1 = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro3_p1');
+  const sp2 = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro3_p2');
+  assert.deepEqual({ ...sp1 }, { status: 'partially_refunded', refunded_amount_cents: 500 });
+  assert.deepEqual({ ...sp2 }, { status: 'partially_refunded', refunded_amount_cents: 500 });
+  const ord3 = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM orders WHERE id = ?').get(pro3.co.body.orderId);
+  assert.deepEqual({ ...ord3 }, { status: 'partially_refunded', refunded_amount_cents: 500 });
+  const sumRef = env.DB._db.prepare('SELECT SUM(amount_cents) AS total FROM processed_refunds WHERE order_id = ?').get(pro3.co.body.orderId);
+  assert.equal(sumRef.total, 1000);
 });
 
 test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {
