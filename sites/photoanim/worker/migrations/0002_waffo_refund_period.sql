@@ -30,6 +30,8 @@ SET subscription_period_number = COALESCE(
         )
       )
       AND json_extract(we.payload, '$.data.periodNumber') IS NOT NULL
+      AND credit_codes.usage_period_start IS NOT NULL
+      AND substr(credit_codes.usage_period_start, 1, 10) = substr(json_extract(we.payload, '$.data.currentPeriodStart'), 1, 10)
   ),
   CASE WHEN usage_period_start IS NULL THEN 1 ELSE NULL END
 )

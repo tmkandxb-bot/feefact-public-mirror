@@ -1892,8 +1892,9 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                FROM webhook_events
                WHERE mode = ?1 AND event_type IN ('subscription.renewed', 'subscription.recovered')
                  AND (order_ref = ?2 OR (?3 IS NOT NULL AND order_ref = ?3))
-                 AND json_extract(payload, '$.data.periodNumber') IS NOT NULL`
-            ).bind(mode, rawWaffoOrderId, order ? order.id : null).first();
+                 AND json_extract(payload, '$.data.periodNumber') IS NOT NULL
+                 AND substr(json_extract(payload, '$.data.currentPeriodStart'), 1, 10) = substr(?4, 1, 10)`
+            ).bind(mode, rawWaffoOrderId, order ? order.id : null, subCreditCode.usage_period_start).first();
             if (renRow && Number.isInteger(renRow.max_period)) {
               activePeriod = renRow.max_period;
             }
