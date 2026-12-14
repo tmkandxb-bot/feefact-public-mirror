@@ -31,7 +31,11 @@ CREATE INDEX IF NOT EXISTS pending_refund_reviews_mode_status ON pending_refund_
 UPDATE credit_codes
 SET subscription_period_number = COALESCE(
   (
-    SELECT MAX(CAST(json_extract(we.payload, '$.data.periodNumber') AS INTEGER))
+    SELECT CASE
+      WHEN COUNT(DISTINCT CAST(json_extract(we.payload, '$.data.periodNumber') AS INTEGER)) = 1
+        THEN MAX(CAST(json_extract(we.payload, '$.data.periodNumber') AS INTEGER))
+      ELSE NULL
+    END
     FROM webhook_events we
     WHERE we.mode = credit_codes.mode
       AND we.event_type IN ('subscription.renewed', 'subscription.recovered')

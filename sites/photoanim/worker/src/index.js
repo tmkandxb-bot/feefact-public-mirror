@@ -1892,7 +1892,11 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             activePeriod = 1;
           } else if (rawWaffoOrderId) {
             const renRow = await env.DB.prepare(
-              `SELECT MAX(CAST(json_extract(payload, '$.data.periodNumber') AS INTEGER)) AS max_period
+              `SELECT CASE
+                 WHEN COUNT(DISTINCT CAST(json_extract(payload, '$.data.periodNumber') AS INTEGER)) = 1
+                   THEN MAX(CAST(json_extract(payload, '$.data.periodNumber') AS INTEGER))
+                 ELSE NULL
+               END AS max_period
                FROM webhook_events
                WHERE mode = ?1 AND event_type IN ('subscription.renewed', 'subscription.recovered')
                  AND (order_ref = ?2 OR (?3 IS NOT NULL AND order_ref = ?3))
