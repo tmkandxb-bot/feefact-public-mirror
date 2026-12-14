@@ -217,6 +217,7 @@ export async function handleOrderStatus(request, env) {
   const order = await env.DB.prepare("SELECT status, token_hash, tier FROM orders WHERE id = ?1 AND applicant_hash = ?2 AND mode = 'test'")
     .bind(id, applicantHash).first();
   if (!order || order.token_hash !== await sha256Hex(token)) return json({ paid: false }, 404);
+  if (order.status === 'refunded') return json({ paid: false, refunded: true, tier: order.tier });
   return json({ paid: order.status === 'paid', tier: order.tier });
 }
 

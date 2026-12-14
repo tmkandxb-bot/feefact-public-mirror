@@ -8,7 +8,7 @@ for a customer's first order. See `src/pricing.js`.
 | - | - |
 | `POST /api/checkout` | Takes `{email, token, applicantHash}`, reserves the email and saves the applicant hash before creating a Store Slug Test session, then saves the session ID and expiry before returning the URL and expiry. An active checkout for that email returns HTTP 409. |
 | `POST /api/waffo-webhook` | Verifies `X-Waffo-Signature` against the raw body (RSA-SHA256 over `${t}.${rawBody}`, 45-minute tolerance) for both successful `order.completed` and `refund.succeeded` events from the configured Test store. Stores selected fields, deduplicates by event and Waffo order IDs, and never stores the raw body. |
-| `GET /api/order-status` | `{paid}` only when the order, applicant-name hash, and bearer token match. |
+| `GET /api/order-status` | Returns payment status when the order, applicant-name hash, and bearer token match. Refunded orders return `paid: false, refunded: true` so the browser discards the completed checkout link instead of resuming it. |
 | `POST /api/recover` | Returns the paid order ID only for the original checkout email, applicant-name hash, and private recovery code. Never creates a checkout. |
 
 `../paywall.js` keeps answers in the tab's `sessionStorage`. It sends a SHA-256

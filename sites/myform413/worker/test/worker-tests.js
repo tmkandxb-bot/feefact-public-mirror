@@ -306,7 +306,9 @@ test('refund revokes only the matching download and recovery, without repricing 
 
   const event = refund('ORD_2');
   assert.deepEqual(await (await handleWebhook(signedWebhook(event), env)).json(), { received: true, duplicate: false });
-  assert.equal((await status(env, other.orderId, TOKEN, OTHER_APPLICANT)).paid, false);
+  assert.deepEqual(await status(env, other.orderId, TOKEN, OTHER_APPLICANT),
+    { paid: false, refunded: true, tier: 'standard' });
+  assert.deepEqual(await status(env, other.orderId, 'b'.repeat(64), OTHER_APPLICANT), { paid: false });
   assert.equal((await status(env, first.orderId)).paid, true);
   assert.equal((await recover()).status, 200);
   assert.deepEqual(await (await handleWebhook(signedWebhook(event), env)).json(), { received: true, duplicate: true });
