@@ -2079,9 +2079,69 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         const batchRes = await env.DB.batch(stmts);
         const updated = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
         if (updated) {
-          const actuallyTerminated = revokeStmtIdx >= 0 && Boolean(
+          let actuallyTerminated = revokeStmtIdx >= 0 && Boolean(
             batchRes[revokeStmtIdx] && batchRes[revokeStmtIdx].meta && batchRes[revokeStmtIdx].meta.changes > 0
           );
+          // If the atomic guard skipped revocation because the SAME period's subscription.renewed
+          // landed mid-flight (no newer period > refundPeriod exists), revoke against the fresh period snapshot.
+          if (shouldRevokePeriod && !actuallyTerminated && Number.isInteger(refundPeriod)) {
+            let maxAfter = maxPeriod;
+            if (rawWaffoOrderId) {
+              const mpRow = await env.DB.prepare(
+                `SELECT MAX(period_number) AS max_period FROM waffo_payments
+                 WHERE waffo_order_id = ?1
+                   AND ((?2 = 'live' AND payment_id LIKE 'live:%') OR (?2 = 'test' AND payment_id NOT LIKE 'live:%'))`
+              ).bind(rawWaffoOrderId, mode).first();
+              if (mpRow && Number.isInteger(mpRow.max_period) && (maxAfter === null || mpRow.max_period > maxAfter)) {
+                maxAfter = mpRow.max_period;
+              }
+              const renAfter = await env.DB.prepare(
+                `SELECT payload FROM webhook_events
+                 WHERE mode = ?1 AND event_type IN ('subscription.renewed', 'subscription.recovered')
+                   AND (order_ref = ?2 OR (?3 IS NOT NULL AND order_ref = ?3))`
+              ).bind(mode, rawWaffoOrderId, order ? order.id : null).all();
+              for (const row of (renAfter && renAfter.results) || []) {
+                try {
+                  const ev = JSON.parse(row.payload);
+                  const pn = ev && ev.data && ev.data.periodNumber;
+                  if (Number.isInteger(pn) && (maxAfter === null || pn > maxAfter)) maxAfter = pn;
+                } catch {}
+              }
+            }
+            if (maxAfter === null || maxAfter <= refundPeriod) {
+              const freshCode = await env.DB.prepare(
+                `SELECT usage_period_start, subscription_expires_at FROM credit_codes
+                 WHERE mode = ?1 AND ((?2 IS NOT NULL AND subscription_id = ?2) OR (?3 IS NOT NULL AND id = ?3))`
+              ).bind(mode, subscriptionId || null, targetCodeId).first();
+              if (freshCode) {
+                const retryRevoke = await env.DB.prepare(
+                  `UPDATE credit_codes
+                   SET subscription_status = 'refunded',
+                       subscription_expires_at = ?1,
+                       updated_at = ?1
+                   WHERE mode = ?2 AND (
+                     (?3 IS NOT NULL AND subscription_id = ?3)
+                     OR (?4 IS NOT NULL AND id = ?4)
+                   )
+                     AND COALESCE(usage_period_start, '') = ?5
+                     AND COALESCE(subscription_expires_at, '') = ?6
+                     AND (
+                       ?8 = ''
+                       OR NOT EXISTS (
+                         SELECT 1 FROM waffo_payments wp
+                         WHERE wp.waffo_order_id = ?8 AND wp.period_number > ?7
+                           AND ((?2 = 'live' AND wp.payment_id LIKE 'live:%') OR (?2 = 'test' AND wp.payment_id NOT LIKE 'live:%'))
+                       )
+                     )`
+                ).bind(
+                  nowIso, mode, subscriptionId || null, targetCodeId,
+                  freshCode.usage_period_start || '', freshCode.subscription_expires_at || '',
+                  refundPeriod, rawWaffoOrderId || ''
+                ).run();
+                actuallyTerminated = Boolean(retryRevoke && retryRevoke.meta && retryRevoke.meta.changes > 0);
+              }
+            }
+          }
           const effectiveHistorical = isHistoricalPeriod || (shouldRevokePeriod && !actuallyTerminated);
           return json({
             received: true,
