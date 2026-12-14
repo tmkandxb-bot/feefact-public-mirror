@@ -61,3 +61,22 @@ it('discloses output moderation, withheld conversions, and audit records', () =>
   expect(disclaimer).toMatch(/<code>review<\/code> or <code>block<\/code>.*instead of delivering.*return its reserved quota or credits/);
   expect(disclaimer).toContain('<code>requestId</code>), we record it against the conversion for audit spot checks');
 });
+
+it.each(Object.entries(pages))('%s has no hardcoded Test Mode checkout copy', (_, page) => {
+  expect(page).not.toMatch(/Test Mode/i);
+  expect(page).not.toMatch(/no real charge/i);
+  expect(page).not.toMatch(/live merchant review is pending/i);
+});
+
+it('keeps checkout mode note placeholders and unchanged pricing/cap on home and pricing pages', () => {
+  const home = pages['../index.html'];
+  const pricing = pages['../pricing/index.html'];
+  expect(home).toContain('id="checkout-mode-note"');
+  expect(pricing).toContain('id="pricing-mode-note"');
+  for (const page of [home, pricing]) {
+    expect(page).toContain('$4.99');
+    expect(page).toContain('200 credits');
+    expect(page).toContain('$9.99');
+    expect(page).toContain('1,000');
+  }
+});

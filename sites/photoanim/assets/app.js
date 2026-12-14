@@ -1066,6 +1066,40 @@
       });
   }
 
+  function checkoutModeCopy(mode) {
+    var base = 'Enter your email address to receive your Waffo receipt and personal credit code. ';
+    if (mode === 'test') {
+      return base + 'Waffo checkout is currently in Test Mode (no real charge will be made).';
+    }
+    if (mode === 'live') {
+      return base + 'Payments are processed securely in USD by Waffo.';
+    }
+    return base + 'Checkout mode could not be confirmed right now.';
+  }
+
+  function syncCheckoutModeNote() {
+    if (!els.checkoutModeNote) return;
+    if (state.checkoutMode !== undefined) {
+      els.checkoutModeNote.textContent = checkoutModeCopy(state.checkoutMode);
+      return;
+    }
+    fetch('/api/health')
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          return { ok: r.ok, data: j };
+        });
+      })
+      .then(function (res) {
+        var mode = res.ok && res.data && (res.data.mode === 'test' || res.data.mode === 'live') ? res.data.mode : null;
+        state.checkoutMode = mode;
+        if (els.checkoutModeNote) els.checkoutModeNote.textContent = checkoutModeCopy(mode);
+      })
+      .catch(function () {
+        state.checkoutMode = null;
+        if (els.checkoutModeNote) els.checkoutModeNote.textContent = checkoutModeCopy(null);
+      });
+  }
+
   function openCheckoutDrawer(plan) {
     state.selectedCheckoutPlan = plan;
     els.checkoutDrawer.hidden = false;
@@ -1073,6 +1107,7 @@
       ? 'Selected: Pro Monthly Subscription ($9.99/month · 1,000 conversions/month · all 4 formats, batch 10 & history)'
       : 'Selected: 200 Credits Pack ($4.99 one-time · never expires)';
     els.checkoutMsg.textContent = '';
+    syncCheckoutModeNote();
     els.checkoutEmail.focus();
   }
 
@@ -1152,6 +1187,7 @@
     els.paywallCopy = qs('paywall-copy');
     els.checkoutDrawer = qs('checkout-drawer');
     els.checkoutPlanLabel = qs('checkout-plan-label');
+    els.checkoutModeNote = qs('checkout-mode-note');
     els.checkoutEmail = qs('checkout-email');
     els.checkoutSubmitBtn = qs('checkout-submit-btn');
     els.checkoutMsg = qs('checkout-msg');

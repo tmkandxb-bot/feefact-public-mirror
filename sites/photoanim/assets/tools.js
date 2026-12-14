@@ -308,10 +308,45 @@
     if (!drawer) return;
 
     var planLabel = qs('pricing-plan-label');
+    var modeNote = qs('pricing-mode-note');
     var emailInput = qs('pricing-email');
     var submitBtn = qs('pricing-submit-btn');
     var msgEl = qs('pricing-msg');
     var selectedPlan = 'credits_200';
+    var checkoutMode;
+
+    function checkoutModeCopy(mode) {
+      var base = 'Enter your email address to receive your Waffo receipt and personal credit code. ';
+      if (mode === 'test') {
+        return base + 'Waffo checkout is currently in Test Mode (no real charge will be made).';
+      }
+      if (mode === 'live') {
+        return base + 'Payments are processed securely in USD by Waffo.';
+      }
+      return base + 'Checkout mode could not be confirmed right now.';
+    }
+
+    function syncCheckoutModeNote() {
+      if (!modeNote) return;
+      if (checkoutMode !== undefined) {
+        modeNote.textContent = checkoutModeCopy(checkoutMode);
+        return;
+      }
+      fetch('/api/health')
+        .then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            return { ok: r.ok, data: j };
+          });
+        })
+        .then(function (res) {
+          checkoutMode = res.ok && res.data && (res.data.mode === 'test' || res.data.mode === 'live') ? res.data.mode : null;
+          modeNote.textContent = checkoutModeCopy(checkoutMode);
+        })
+        .catch(function () {
+          checkoutMode = null;
+          modeNote.textContent = checkoutModeCopy(null);
+        });
+    }
 
     document.querySelectorAll('[data-pricing-plan]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -321,6 +356,7 @@
           ? 'Selected: Pro Monthly Subscription — $9.99/month (1,000 conversions/month · all 4 formats, batch 10 & history)'
           : 'Selected: 200 Credits Pack — $4.99 one-time (never expires)';
         msgEl.textContent = '';
+        syncCheckoutModeNote();
         drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         emailInput.focus();
       });

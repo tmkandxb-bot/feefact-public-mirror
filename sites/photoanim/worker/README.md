@@ -111,7 +111,7 @@ Use the Waffo dashboard's matching Test or Production API key, products, and web
    wrangler secret put WAFFO_PRIVATE_KEY          # Test Mode API Key private key (PEM)
    wrangler secret put WAFFO_WEBHOOK_PUBLIC_KEY   # Test Mode webhook public key (PEM)
    ```
-   Register `https://photoanim.net/api/waffo-webhook` on the Waffo PhotoAnim store (Test Mode) for `order.completed`, `subscription.activated`, `subscription.payment_succeeded`, `subscription.renewed`, `subscription.recovered`, `subscription.canceled`.
+   Register `https://photoanim.net/api/waffo-webhook` on the Waffo PhotoAnim store (Test Mode) for `order.completed`, `subscription.activated`, `subscription.payment_succeeded`, `subscription.renewed`, `subscription.recovered`, `subscription.canceled`, `refund.succeeded`.
 4. Register `https://photoanim.net/api/dodo-webhook` in Dodo Payments (Test Mode) for events: `payment.succeeded`, `subscription.active`, `subscription.renewed`, `subscription.cancelled`, `subscription.expired`, `subscription.failed`, `subscription.on_hold`, `refund.succeeded`.
 5. Review account (Waffo account review): `node scripts/review-account.mjs --email waffotester@gmail.com --expires YYYY-MM-DD > review.sql`, then `wrangler d1 execute photoanim --remote --file=review.sql`. It creates a Pro (highest tier) credit code for that email with no payment behind it, ending at `--expires`; the code is printed on stderr only. Delete `review.sql` afterwards.
 6. DNS reminder: **never modify MX or SPF records** on `photoanim.net` (Tencent Exmail is active).

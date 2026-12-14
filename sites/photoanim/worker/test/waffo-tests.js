@@ -502,3 +502,227 @@ test('review account script: waffotester@gmail.com gets Pro (highest tier) with 
   assert.match(out, /INSERT INTO credit_codes/);
   assert.doesNotMatch(out, /Review account credit code/);
 });
+
+test('Waffo refund.succeeded revokes 200-credit pack (full, partial, split, idempotent, out-of-order, validation)', async () => {
+  const env = makeEnv();
+
+  // 1. Out-of-order refund arriving before order.completed -> 409, then succeeds after completion
+  const co1 = await checkout(env, 'credits_200');
+  const ref1Event = evt('refund.succeeded', 'REF_c1', {
+    orderId: 'ORD_ref_1', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co1.body.orderId, paymentId: 'PAY_ref_1',
+    refundedAmount: '4.99', amount: '4.99', originalChargedAmount: '4.99', total: '4.99',
+    refundStatus: 'succeeded',
+  });
+  const early = await webhook(env, ref1Event);
+  assert.equal(early.status, 409);
+  assert.equal((await early.json()).code, 'ORDER_PENDING_PAYMENT');
+
+  // Complete order -> 200 credits granted, user spends 2 credits (198 left)
+  const done1 = await webhook(env, evt('order.completed', 'PAY_ref_1', {
+    orderId: 'ORD_ref_1', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co1.body.orderId, chargedAmount: '4.99', amount: '4.99', total: '4.99',
+    paymentId: 'PAY_ref_1', paymentStatus: 'succeeded',
+  }));
+  assert.equal(done1.status, 200);
+  const st1 = await orderStatus(env, co1.body.orderId);
+  assert.equal(st1.paid, true);
+  assert.equal(st1.creditsBalance, 200);
+  assert.equal((await convert(env, { code: st1.creditCode, images: 2, sift: fakeSift() })).status, 200);
+
+  // Incomplete / wrong-currency refunds rejected with 422 and revoke nothing
+  const noAmt = await webhook(env, evt('refund.succeeded', 'REF_c1_bad1', {
+    orderId: 'ORD_ref_1', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co1.body.orderId, paymentId: 'PAY_ref_1',
+  }));
+  assert.equal(noAmt.status, 422);
+  assert.equal((await noAmt.json()).code, 'REFUND_INCOMPLETE_DATA');
+
+  const badCur = await webhook(env, evt('refund.succeeded', 'REF_c1_bad2', {
+    orderId: 'ORD_ref_1', buyerEmail: 'buyer@example.com', currency: 'EUR',
+    orderMerchantExternalId: co1.body.orderId, paymentId: 'PAY_ref_1', refundedAmount: '4.99',
+  }));
+  assert.equal(badCur.status, 422);
+  assert.equal((await badCur.json()).code, 'REFUND_CURRENCY_MISMATCH');
+
+  // Retry of the earlier full refund succeeds and zeroes remaining credits
+  const ref1 = await webhook(env, ref1Event);
+  assert.equal(ref1.status, 200);
+  const ref1Body = await ref1.json();
+  assert.equal(ref1Body.refunded, true);
+  assert.equal(ref1Body.duplicate, false);
+  assert.equal(ref1Body.partial, false);
+  assert.equal(ref1Body.creditsRevoked, 200);
+
+  // Duplicate delivery is idempotent
+  const dup1 = await (await webhook(env, ref1Event)).json();
+  assert.equal(dup1.duplicate, true);
+  assert.equal(dup1.refunded, true);
+
+  // Status, recovery, and convert all reflect revoked credits
+  const after1 = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': st1.creditCode } }), env
+  )).json();
+  assert.equal(after1.creditsBalance, 0);
+  assert.equal(after1.tier, 'credits_exhausted');
+  assert.equal((await orderStatus(env, co1.body.orderId)).paid, false);
+  assert.equal((await orderStatus(env, co1.body.orderId)).status, 'refunded');
+  assert.equal((await convert(env, { code: st1.creditCode, images: 1, sift: fakeSift() })).status, 402);
+  const rec1 = await handleCreditsRecover(new Request('https://photoanim.net/api/credits/recover', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'buyer@example.com', paymentId: 'PAY_ref_1' }),
+  }), env);
+  assert.equal(rec1.status, 404);
+
+  // 2. Split partial refunds: $2.50 then $2.49 on $4.99 order
+  const co2 = await checkout(env, 'credits_200');
+  await webhook(env, evt('order.completed', 'PAY_ref_2', {
+    orderId: 'ORD_ref_2', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co2.body.orderId, chargedAmount: '4.99', amount: '4.99', total: '4.99',
+    paymentId: 'PAY_ref_2', paymentStatus: 'succeeded',
+  }));
+  const st2 = await orderStatus(env, co2.body.orderId);
+  const part1 = await (await webhook(env, evt('refund.succeeded', 'REF_c2_p1', {
+    orderId: 'ORD_ref_2', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co2.body.orderId, paymentId: 'PAY_ref_2',
+    refundedAmount: '2.50', originalChargedAmount: '4.99',
+  }))).json();
+  assert.equal(part1.refunded, true);
+  assert.equal(part1.partial, true);
+  assert.equal(part1.creditsRevoked, 101);
+  const st2Mid = await orderStatus(env, co2.body.orderId);
+  assert.equal(st2Mid.paid, true);
+  assert.equal(st2Mid.status, 'partially_refunded');
+  assert.equal(st2Mid.creditsBalance, 99);
+
+  const part2 = await (await webhook(env, evt('refund.succeeded', 'REF_c2_p2', {
+    orderId: 'ORD_ref_2', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co2.body.orderId, paymentId: 'PAY_ref_2',
+    refundedAmount: '2.49', originalChargedAmount: '4.99',
+  }))).json();
+  assert.equal(part2.refunded, true);
+  assert.equal(part2.partial, false);
+  assert.equal(part2.creditsRevoked, 99);
+  assert.equal((await orderStatus(env, co2.body.orderId)).status, 'refunded');
+  const after2 = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': st2.creditCode } }), env
+  )).json();
+  assert.equal(after2.creditsBalance, 0);
+
+  // Unknown order is ignored cleanly
+  const unk = await (await webhook(env, evt('refund.succeeded', 'REF_unknown', {
+    orderId: 'ORD_missing', currency: 'USD', refundedAmount: '4.99',
+  }))).json();
+  assert.equal(unk.ignored, 'unknown_order');
+});
+
+test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on late renewal, and handles renewal refunds', async () => {
+  const env = makeEnv();
+  const { co, code } = await buyPro(env, { orderId: 'ORD_pro_ref1' });
+
+  // Pro works before refund
+  assert.equal((await convert(env, { code, images: 1, sift: fakeSift() })).status, 200);
+
+  // Refund revokes Pro immediately (matched by orderId even without orderMerchantExternalId)
+  const refEvent = evt('refund.succeeded', 'REF_pro_1', {
+    orderId: 'ORD_pro_ref1', orderStatus: 'active', buyerEmail: 'buyer@example.com', currency: 'USD',
+    paymentId: 'PAY_pro_ref1', periodNumber: 1,
+    refundedAmount: '9.99', amount: '9.99', originalChargedAmount: '9.99', total: '9.99',
+    refundStatus: 'succeeded',
+  });
+  const refRes = await webhook(env, refEvent);
+  assert.equal(refRes.status, 200);
+  const refBody = await refRes.json();
+  assert.equal(refBody.refunded, true);
+  assert.equal(refBody.subscriptionTerminated, true);
+  assert.equal(refBody.partial, false);
+
+  // Idempotent on duplicate delivery
+  const dup = await (await webhook(env, refEvent)).json();
+  assert.equal(dup.duplicate, true);
+  assert.equal(dup.refunded, true);
+
+  // Access revoked immediately
+  const st = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': code } }), env, { now: () => T0 }
+  )).json();
+  assert.equal(st.tier, 'credits_exhausted');
+  assert.equal(st.subscriptionStatus, 'refunded');
+  assert.equal((await convert(env, { code, images: 1, sift: fakeSift() })).status, 402);
+  assert.equal((await orderStatus(env, co.body.orderId)).paid, false);
+  assert.equal((await orderStatus(env, co.body.orderId)).status, 'refunded');
+
+  // Late subscription.renewed / subscription.recovered cannot revive a refunded subscription
+  const lateRenew = await webhook(env, evt('subscription.renewed', 'ORD_pro_ref1-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref1', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') });
+  assert.equal(lateRenew.status, 200);
+  assert.equal((await lateRenew.json()).ignored, 'subscription_refunded');
+  const ccAfter = env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(code);
+  assert.equal(ccAfter.subscription_status, 'refunded');
+
+  // Incomplete refund payload on another Pro subscription still revokes access immediately and returns 422
+  const pro2 = await buyPro(env, { orderId: 'ORD_pro_ref2' });
+  const incRes = await webhook(env, evt('refund.succeeded', 'REF_pro_2_inc', {
+    orderId: 'ORD_pro_ref2', buyerEmail: 'buyer@example.com', currency: 'USD',
+  }));
+  assert.equal(incRes.status, 422);
+  const incBody = await incRes.json();
+  assert.equal(incBody.localTerminated, true);
+  assert.equal(incBody.accountingPending, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro2.code).subscription_status, 'refunded');
+});
+
+test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {
+  const testEnv = makeEnv();
+  const liveEnv = { ...testEnv, ...waffoLiveEnv(), WAFFO_MODE: 'live' };
+
+  // Create one-time credit orders in both Test and Live sharing the exact same Waffo IDs
+  const testCo = await checkout(testEnv, 'credits_200', T0, 'test');
+  const liveCo = await checkout(liveEnv, 'credits_200', T0, 'live');
+  await webhook(testEnv, evt('order.completed', 'PAY_iso_1', {
+    orderId: 'ORD_iso_1', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: testCo.body.orderId, chargedAmount: '4.99', amount: '4.99', paymentId: 'PAY_iso_1',
+  }));
+  const liveCompEvt = evt('order.completed', 'PAY_iso_1', {
+    orderId: 'ORD_iso_1', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: liveCo.body.orderId, chargedAmount: '4.99', amount: '4.99', paymentId: 'PAY_iso_1',
+  }, { storeId: LIVE_STORE_ID, mode: 'prod' });
+  await webhook(liveEnv, liveCompEvt, { sig: signWaffoWebhook(JSON.stringify(liveCompEvt), T0, 'live') });
+
+  const testCode = (await orderStatus(testEnv, testCo.body.orderId)).creditCode;
+  const liveCode = (await orderStatus(liveEnv, liveCo.body.orderId)).creditCode;
+
+  // Refund in Test Mode with REF_iso_1 -> revokes ONLY Test credits; Live stays at 200
+  const testRefRes = await webhook(testEnv, evt('refund.succeeded', 'REF_iso_1', {
+    orderId: 'ORD_iso_1', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: testCo.body.orderId, paymentId: 'PAY_iso_1',
+    refundedAmount: '4.99', originalChargedAmount: '4.99',
+  }));
+  assert.equal(testRefRes.status, 200);
+  assert.equal((await testRefRes.json()).refunded, true);
+
+  assert.equal(testEnv.DB._db.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?').get(testCode).credits_balance, 0);
+  assert.equal(testEnv.DB._db.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?').get(liveCode).credits_balance, 200);
+
+  // Cross-mode refund (test event sent to live env) is rejected with 401/403
+  const crossEvt = evt('refund.succeeded', 'REF_iso_1', {
+    orderId: 'ORD_iso_1', currency: 'USD', refundedAmount: '4.99',
+  });
+  const crossRes = await webhook(liveEnv, crossEvt, { sig: signWaffoWebhook(JSON.stringify(crossEvt), T0, 'live') });
+  assert.equal(crossRes.status, 403);
+
+  // Refund in Live Mode with the SAME refund ID REF_iso_1 succeeds independently (no processed_refunds collision)
+  const liveRefEvt = evt('refund.succeeded', 'REF_iso_1', {
+    orderId: 'ORD_iso_1', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: liveCo.body.orderId, paymentId: 'PAY_iso_1',
+    refundedAmount: '4.99', originalChargedAmount: '4.99',
+  }, { storeId: LIVE_STORE_ID, mode: 'prod' });
+  const liveRefRes = await webhook(liveEnv, liveRefEvt, { sig: signWaffoWebhook(JSON.stringify(liveRefEvt), T0, 'live') });
+  assert.equal(liveRefRes.status, 200);
+  const liveRefBody = await liveRefRes.json();
+  assert.equal(liveRefBody.refunded, true);
+  assert.equal(liveRefBody.duplicate, false);
+  assert.equal(testEnv.DB._db.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?').get(liveCode).credits_balance, 0);
+});
