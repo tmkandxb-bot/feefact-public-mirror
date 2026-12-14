@@ -1633,10 +1633,14 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         paidCents, currency || null, nowIso),
     ];
     if (subscriptionId) {
+      // An authoritative payment receipt overrides any amount/currency previously inferred by an out-of-order refund seed.
       stmts.push(env.DB.prepare(
         `INSERT INTO subscription_payments (dodo_payment_id, dodo_subscription_id, order_id, amount_cents, currency, status, refunded_amount_cents, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, 'paid', 0, ?6)
-         ON CONFLICT(dodo_payment_id) DO NOTHING`
+         ON CONFLICT(dodo_payment_id) DO UPDATE SET
+           amount_cents = COALESCE(excluded.amount_cents, subscription_payments.amount_cents),
+           currency = COALESCE(excluded.currency, subscription_payments.currency),
+           order_id = COALESCE(subscription_payments.order_id, excluded.order_id)`
       ).bind(`waffo:${waffoScopedId(mode, paymentId)}`, subscriptionId, order ? order.id : null,
         paidCents, currency || null, nowIso));
     }
@@ -1699,7 +1703,14 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             const ev = JSON.parse(row.payload);
             if (ev && ev.data && ev.data.periodNumber === renewalPeriod) {
               const pid = typeof ev.data.paymentId === 'string' && ev.data.paymentId ? ev.data.paymentId : null;
-              if (!pid) { alreadyRefundedPeriod = true; break; }
+              if (!pid) {
+                const rid = typeof ev.eventId === 'string' && ev.eventId ? `waffo:${waffoScopedId(mode, ev.eventId)}` : null;
+                const pr = rid
+                  ? await env.DB.prepare('SELECT is_partial FROM processed_refunds WHERE refund_id = ?1').bind(rid).first()
+                  : null;
+                if (pr && pr.is_partial === 0) { alreadyRefundedPeriod = true; break; }
+                continue;
+              }
               const sp = await env.DB.prepare(
                 'SELECT status FROM subscription_payments WHERE dodo_payment_id = ?1'
               ).bind(`waffo:${waffoScopedId(mode, pid)}`).first();
@@ -1856,22 +1867,9 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           ? await env.DB.prepare('SELECT * FROM subscription_payments WHERE dodo_payment_id = ?1')
               .bind(subPayKey).first()
           : null;
-        if (subPayKey && !curSubPay) {
-          const seedAmount = (originalCharged !== null && originalCharged > 0)
-            ? originalCharged
-            : ((paymentRow && paymentRow.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
-          const seedCurrency = String((paymentRow && paymentRow.currency) || orderBillingCurrency).toUpperCase();
-          await env.DB.prepare(
-            `INSERT INTO subscription_payments (dodo_payment_id, dodo_subscription_id, order_id, amount_cents, currency, status, refunded_amount_cents, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'paid', 0, ?6)
-             ON CONFLICT(dodo_payment_id) DO NOTHING`
-          ).bind(subPayKey, subscriptionId || (order ? order.id : subPayKey), order ? order.id : null,
-            seedAmount, seedCurrency, nowIso).run();
-          curSubPay = await env.DB.prepare('SELECT * FROM subscription_payments WHERE dodo_payment_id = ?1')
-            .bind(subPayKey).first();
-        }
-
-        const payBillingCurrency = String((curSubPay && curSubPay.currency) || orderBillingCurrency).toUpperCase();
+        // Validate refund currency BEFORE seeding subscription_payments so a rejected 422 never writes a bad payment row.
+        const seedCurrency = String((paymentRow && paymentRow.currency) || orderBillingCurrency).toUpperCase();
+        const payBillingCurrency = String((curSubPay && curSubPay.currency) || seedCurrency).toUpperCase();
         const priorRefundCurrency = String(
           (curSubPay && curSubPay.refunded_currency) ||
           (!curSubPay && order && order.refunded_currency) || ''
@@ -1884,6 +1882,19 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             historicalPeriod: isHistoricalPeriod,
             accountingPending: true,
           }, 422);
+        }
+        if (subPayKey && !curSubPay) {
+          const seedAmount = (originalCharged !== null && originalCharged > 0)
+            ? originalCharged
+            : ((paymentRow && paymentRow.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
+          await env.DB.prepare(
+            `INSERT INTO subscription_payments (dodo_payment_id, dodo_subscription_id, order_id, amount_cents, currency, status, refunded_amount_cents, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'paid', 0, ?6)
+             ON CONFLICT(dodo_payment_id) DO NOTHING`
+          ).bind(subPayKey, subscriptionId || (order ? order.id : subPayKey), order ? order.id : null,
+            seedAmount, seedCurrency, nowIso).run();
+          curSubPay = await env.DB.prepare('SELECT * FROM subscription_payments WHERE dodo_payment_id = ?1')
+            .bind(subPayKey).first();
         }
 
         const baseAmount = (originalCharged !== null && originalCharged > 0)

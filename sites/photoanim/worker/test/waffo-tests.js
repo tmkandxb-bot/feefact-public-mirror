@@ -802,7 +802,8 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
   assert.equal(p5Ref.subscriptionTerminated, true);
   assert.equal(env.DB._db.prepare('SELECT refunded_amount_cents FROM orders WHERE id = ?').get(pro5.co.body.orderId).refunded_amount_cents, 0);
 
-  // Delayed subscription.renewed for the SAME already-refunded period 2 must NOT reopen Pro access
+  // Delayed subscription.renewed for the SAME already-refunded period 2 must NOT reopen Pro access,
+  // while a genuinely new paid period 3 renewal restores active Pro access.
   const delayedSame = await webhook(env, evt('subscription.renewed', 'ORD_pro_ref5-renewed-2027-02-12', {
     orderId: 'ORD_pro_ref5', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
     currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
@@ -810,6 +811,30 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
   assert.equal(delayedSame.status, 200);
   assert.equal((await delayedSame.json()).ignored, 'period_already_refunded');
   assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro5.code).subscription_status, 'refunded');
+
+  const period3Renew = await webhook(env, evt('subscription.renewed', 'ORD_pro_ref5-renewed-2027-03-12', {
+    orderId: 'ORD_pro_ref5', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  assert.equal(period3Renew.status, 200);
+  assert.equal((await period3Renew.json()).renewed, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro5.code).subscription_status, 'active');
+
+  // Currency-mismatched refund arriving before payment receipt returns 422 without seeding subscription_payments,
+  // so the later authoritative USD 9.99 payment receipt records the exact principal.
+  const wrongCur = await webhook(env, evt('refund.succeeded', 'REF_pro5_p3_eur', {
+    orderId: 'ORD_pro_ref5', paymentId: 'PAY_pro5_p3', periodNumber: 3,
+    currency: 'EUR', refundedAmount: '2.00', originalChargedAmount: '2.00',
+  }), { fetch: unexpectedFetch });
+  assert.equal(wrongCur.status, 422);
+  assert.equal((await wrongCur.json()).code, 'REFUND_CURRENCY_MISMATCH');
+  assert.equal(env.DB._db.prepare('SELECT * FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro5_p3'), undefined);
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro5_p3', {
+    orderId: 'ORD_pro_ref5', paymentId: 'PAY_pro5_p3', periodNumber: 3,
+    currency: 'USD', amount: '9.99', chargedAmount: '9.99',
+  }));
+  const sp3 = env.DB._db.prepare('SELECT amount_cents, currency, status FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro5_p3');
+  assert.deepEqual({ ...sp3 }, { amount_cents: 999, currency: 'USD', status: 'paid' });
 });
 
 test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {
