@@ -86,7 +86,7 @@ The 5/day free pass is granted only after the user proves they receive mail at t
 
 Use the Waffo dashboard's matching Test or Production API key, products, and webhook public key. Set the named secret bindings on the intended Worker deployment (via Cloudflare or `wrangler secret put <NAME>`); never paste keys into the repository or chat.
 
-**Shared D1:** Orders, credit codes, order status, credit recovery, and paid entitlements use the active payment `mode`. Switching mode does not migrate orders or make Test credit codes usable in Live. The existing Test receipt IDs are preserved; Live event keys are `waffo:live:<eventType>:<eventId>`, and Live payment receipt keys and internal Waffo subscription IDs use `live:` prefixes. Order payment and Waffo order references retain the original provider IDs. No new migration is required for this toggle after `0001_waffo.sql`. Guest/free-pass and moderation data are shared when the database is shared; paid history follows its mode-specific credit code.
+**Shared D1:** Orders, credit codes, order status, credit recovery, and paid entitlements use the active payment `mode`. Switching mode does not migrate orders or make Test credit codes usable in Live. The existing Test receipt IDs are preserved; Live event keys are `waffo:live:<eventType>:<eventId>`, and Live payment receipt keys and internal Waffo subscription IDs use `live:` prefixes. Order payment and Waffo order references retain the original provider IDs. Existing databases need `migrations/0001_waffo.sql` and `migrations/0002_waffo_refund_period.sql` once before deploy. Guest/free-pass and moderation data are shared when the database is shared; paid history follows its mode-specific credit code.
 
 **Separate D1 (optional):** For physical isolation, bind a different D1 database as `DB` in the Live deployment, initialize it with `schema.sql`, and keep the Test deployment pointed at its own database. Use distinct webhook URLs routed to the respective deployments if both modes need to receive events concurrently. A single deployment accepts only its active Waffo mode.
 
@@ -99,7 +99,7 @@ Use the Waffo dashboard's matching Test or Production API key, products, and web
    wrangler d1 create photoanim
    wrangler d1 execute photoanim --file=schema.sql
    ```
-   An existing database needs `migrations/0001_waffo.sql` once (Waffo order columns, `prompt_history.conversion_id`, `moderation_checks`, `waffo_payments`).
+   An existing database needs `migrations/0001_waffo.sql` (Waffo order columns, `prompt_history.conversion_id`, `moderation_checks`, `waffo_payments`) and `migrations/0002_waffo_refund_period.sql` (`credit_codes.subscription_period_number` + backfill) run once before deploy.
 2. Waffo's Test store and product IDs are in `wrangler.toml`. Put the resulting `database_id` and Dodo Test Mode product IDs (`DODO_PRODUCT_ID_CREDITS_200`, `DODO_PRODUCT_ID_PRO_MONTHLY`) in `wrangler.toml`. `DODO_ENVIRONMENT` is locked to `"test"` in this build.
 3. Set secrets via Wrangler (never commit secrets):
    ```bash
