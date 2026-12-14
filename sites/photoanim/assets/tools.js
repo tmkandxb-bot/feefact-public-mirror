@@ -383,11 +383,12 @@
                 : 'Checkout is now in Test Mode (no real charge). Review the notice above and click Continue again to confirm.'
             );
           }
+          var token = crypto.randomUUID();
           msgEl.textContent = 'Opening Waffo checkout…';
           return fetch('/api/checkout', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ plan: selectedPlan, email: email, expectedMode: freshMode })
+            body: JSON.stringify({ plan: selectedPlan, email: email, expectedMode: freshMode, token: token })
           })
             .then(function (r) {
               return r.json().catch(function () { return {}; }).then(function (j) {
@@ -403,11 +404,15 @@
               if (!res.ok || !res.data || !res.data.checkoutUrl) {
                 throw new Error((res.data && res.data.error) || 'Could not start Waffo checkout.');
               }
+              var saved = false;
               try {
                 var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
-                orders.unshift({ orderId: res.data.orderId || '', plan: selectedPlan, at: Date.now() });
-                localStorage.setItem(STORAGE_ORDERS, JSON.stringify(orders.slice(0, 10)));
+                orders.unshift({ orderId: res.data.orderId || '', plan: selectedPlan, at: Date.now(), token: token });
+                var orderHistory = JSON.stringify(orders.slice(0, 10));
+                localStorage.setItem(STORAGE_ORDERS, orderHistory);
+                saved = localStorage.getItem(STORAGE_ORDERS) === orderHistory;
               } catch (e) {}
+              if (!saved) throw new Error('Enable browser storage to continue to payment and receive your credit code.');
               window.location.href = res.data.checkoutUrl;
             });
         })
@@ -489,6 +494,14 @@
       heading.textContent = 'Already completed a payment?';
       desc.textContent = 'Open the confirmation link from Waffo or check your email receipt for your personal credit code, then restore it on the homepage.';
       return;
+    }
+
+    if (!token) {
+      try {
+        var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
+        var order = orders.find(function (entry) { return entry && entry.orderId === orderId; });
+        if (order) token = order.token || '';
+      } catch (e) {}
     }
 
     var attempts = 0;

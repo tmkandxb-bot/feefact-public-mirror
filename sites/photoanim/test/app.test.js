@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
-import worker from '../worker/src/index.js';
+import worker, { handleCheckout } from '../worker/src/index.js';
+import { d1 } from '../worker/test/d1-shim.js';
+import { waffoEnv } from '../worker/test/waffo-fake.js';
 
 const app = readFileSync(new URL('../assets/app.js', import.meta.url), 'utf8');
 const tools = readFileSync(new URL('../assets/tools.js', import.meta.url), 'utf8');
@@ -88,7 +90,7 @@ it.each([false, true])('preserves an exhausted code and its history on reload (f
   expect(replenished.get('clear-history-btn').hidden).toBe(false);
 });
 
-async function openCheckoutInScript(script, selector, noteId, drawerId, healthResponse, checkoutResponse) {
+async function openCheckoutInScript(script, selector, noteId, drawerId, healthResponse, checkoutResponse, storage = new Map()) {
   let init;
   const elements = new Map();
   const pending = [];
@@ -136,7 +138,12 @@ async function openCheckoutInScript(script, selector, noteId, drawerId, healthRe
       },
     },
     window: win,
-    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    crypto: globalThis.crypto,
+    localStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
     fetch(path, initOpts) {
       let req;
       if (path === '/api/health') {
@@ -174,10 +181,12 @@ async function openCheckoutInScript(script, selector, noteId, drawerId, healthRe
   };
 }
 
-it.each([
+const checkoutDrawers = [
   ['home (app.js)', app, '[data-checkout-plan]', 'checkout-mode-note', 'checkout-drawer', 'checkout-email', 'checkout-submit-btn', 'checkout-msg'],
   ['pricing (tools.js)', tools, '[data-pricing-plan]', 'pricing-mode-note', 'pricing-checkout-drawer', 'pricing-email', 'pricing-submit-btn', 'pricing-msg'],
-])('%s aligns checkout copy with /api/health mode and re-checks when mode switches Test -> Live', async (_, script, selector, noteId, drawerId, emailId, submitId, msgId) => {
+];
+
+it.each(checkoutDrawers)('%s aligns checkout copy with /api/health mode and re-checks when mode switches Test -> Live', async (_, script, selector, noteId, drawerId, emailId, submitId, msgId) => {
   let currentMode = 'test';
   const session = await openCheckoutInScript(
     script, selector, noteId, drawerId,
@@ -230,4 +239,78 @@ it.each([
   expect(raceSession.note).toContain('Payments are processed securely in USD by Waffo.');
   expect(raceSession.elements.get(msgId).textContent).toContain('Live Mode');
   expect(raceSession.elements.get(submitId).disabled).toBe(false);
+});
+
+it.each(checkoutDrawers)('%s does not redirect to payment when the order token cannot be saved', async (_, script, selector, noteId, drawerId, emailId, submitId, msgId) => {
+  for (const set of [() => { throw new Error('Storage blocked'); }, () => {}]) {
+    const storage = new Map();
+    storage.set = set;
+    const checkout = await openCheckoutInScript(
+      script, selector, noteId, drawerId,
+      () => Promise.resolve(Response.json({ mode: 'test' })),
+      undefined,
+      storage
+    );
+    checkout.elements.get(emailId).value = 'buyer@example.com';
+    checkout.elements.get(submitId).click();
+    await checkout.flush();
+
+    expect(checkout.checkoutCalls).toHaveLength(1);
+    expect(checkout.win.location.href).toBe('');
+    expect(checkout.elements.get(msgId).textContent).toBe('Enable browser storage to continue to payment and receive your credit code.');
+    expect(checkout.elements.get(submitId).disabled).toBe(false);
+  }
+});
+
+it.each(checkoutDrawers)('%s lets a guest start checkout and check the matching order on return', async (_, script, selector, noteId, drawerId, emailId, submitId) => {
+  const origin = 'https://photoanim.net';
+  const env = { ...waffoEnv(), SITE_ORIGIN: origin, DB: d1() };
+  const storage = new Map();
+  const ordersKey = 'photoanim.orders';
+  let returnUrl;
+  const checkout = await openCheckoutInScript(
+    script, selector, noteId, drawerId,
+    () => worker.fetch(new Request(origin + '/api/health'), env),
+    (init) => handleCheckout(new Request(origin + '/api/checkout', init), env, {
+      fetch: async (_, request) => {
+        returnUrl = new URL(JSON.parse(request.body).successUrl);
+        return Response.json({ data: {
+          sessionId: 'cs_guest',
+          checkoutUrl: 'https://checkout.waffo.ai/photoanim/checkout/cs_guest',
+        } });
+      },
+    }),
+    storage
+  );
+  checkout.elements.get(emailId).value = 'buyer@example.com';
+  checkout.elements.get(submitId).click();
+  await checkout.flush();
+
+  expect(checkout.win.location.href).toBe('https://checkout.waffo.ai/photoanim/checkout/cs_guest?test=true');
+  const [{ orderId, token, plan }] = JSON.parse(storage.get(ordersKey));
+  expect(plan).toBe('credits_200');
+  expect(token).toMatch(/^[A-Za-z0-9_-]{32,128}$/);
+  expect(checkout.checkoutCalls[0]).toMatchObject({ token, expectedMode: 'test' });
+  expect(returnUrl.search).toBe('?order=' + orderId);
+  storage.set(ordersKey, JSON.stringify([{ orderId: 'different-order', token: globalThis.crypto.randomUUID() }, { orderId, token }]));
+
+  let status;
+  runInNewContext(tools, {
+    document: {
+      addEventListener(type, listener) { if (type === 'DOMContentLoaded') listener(); },
+      getElementById: (id) => id === 'payment-success-app' || id.startsWith('ps-') ? element() : null,
+    },
+    window: { location: { search: returnUrl.search } },
+    URLSearchParams,
+    localStorage: { getItem: (key) => storage.get(key) ?? null },
+    setTimeout() {},
+    fetch(path) {
+      const request = worker.fetch(new Request(origin + path), env);
+      status = request.then((res) => res.clone());
+      return request;
+    },
+  });
+  const res = await status;
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ paid: false, status: 'pending', plan: 'credits_200' });
 });
