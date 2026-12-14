@@ -1,20 +1,32 @@
-# MyForm413 static legal routes
+# MyForm413 deployment
 
-## Diagnosis
+The public site is deployed at [myform413.com](https://myform413.com/). The
+checked-in launch page keeps filling and PDF downloads free; the payment Worker
+in this mirror only supports Waffo Test Mode. Waffo approved the MyForm413 store
+at 01:50 Singapore time, per the 04:00 update. Approval is not a switch to
+Live: production callback configuration, cutover and small real-payment
+acceptance remain with the requester and account owner.
 
-The live site returns the homepage body with HTTP 200 for `/terms/`,
+See the [payment Worker README](worker/README.md#live-cutover-owner-only) for the
+Live checklist. Leave the D1 database ID and real store slug pending until the
+requester provides the exact values.
+
+## Static legal routes
+
+### Previous diagnosis
+
+The original report found that the site returned the homepage body with HTTP 200 for `/terms/`,
 `/privacy/`, `/refund/`, `/terms/index.html`, and a random missing URL. In
-contrast, `/sba-form-413/index.html` redirects to `/sba-form-413/` and serves
-the guide. The three policy files exist in this repository but are likely
-missing from the live static bundle (unverified); a production rewrite could
-also explain the result. The repository's Wrangler configuration only routes
+contrast, `/sba-form-413/index.html` served the guide via a redirect to
+`/sba-form-413/`. A missing policy file in the published bundle or a production
+rewrite could explain those historical results. The repository's Wrangler configuration only routes
 the payment API.
 
 [Cloudflare Pages serves matching HTML before applying its SPA fallback](https://developers.cloudflare.com/pages/configuration/serving-pages/#single-page-application-spa-rendering).
 A missing root `404.html` affects unmatched requests only. Adding it makes
 random paths return 404 on Pages; it does not replace the three policy files.
 
-## Before upload
+### Before any future static bundle upload
 
 This mirror is not a complete copy of the published site. For the legal routing
 fix, overlay these files at the same paths in a copy of the current site's
@@ -49,7 +61,7 @@ Without `MF413_STATIC_DIR`, CI tests only the mirror. The test models Pages'
 HTML directory-index and root 404 behavior locally; it does not verify dashboard
 settings or deploy anything.
 
-## After the owner deploys
+### After the owner publishes a static bundle
 
 Check the public responses by status, final URL, title, and body hash:
 

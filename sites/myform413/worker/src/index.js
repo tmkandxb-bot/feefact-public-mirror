@@ -41,7 +41,8 @@ function configured(env) {
 async function hasPaidBefore(env, email) {
   const row = await env.DB.prepare(
     `SELECT 1 AS x FROM orders o LEFT JOIN webhook_events w ON w.waffo_order_id = o.waffo_order_id
-      WHERE o.status = 'paid' AND o.mode = 'test' AND (o.email = ?1 OR w.buyer_email_hash = ?2) LIMIT 1`
+      WHERE o.status IN ('paid', 'refunded') AND o.mode = 'test'
+        AND (o.email = ?1 OR w.buyer_email_hash = ?2) LIMIT 1`
   ).bind(email, await sha256Hex(email)).first();
   return !!row;
 }
@@ -132,6 +133,20 @@ async function matchOrder(db, sessionId, productId, email, currency, amount, pai
   return { orderId: order_id, status: 'unmatched', criteria };
 }
 
+async function recordRefund(db, eventId, orderId) {
+  const [inserted] = await db.batch([
+    db.prepare(
+      `INSERT INTO webhook_refunds (event_id, waffo_order_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING`
+    ).bind(eventId, orderId),
+    db.prepare(
+      `UPDATE orders SET status = 'refunded'
+       WHERE mode = 'test' AND status = 'paid' AND waffo_order_id = ?2
+         AND EXISTS (SELECT 1 FROM webhook_refunds WHERE event_id = ?1 AND waffo_order_id = ?2)`
+    ).bind(eventId, orderId),
+  ]);
+  return json({ received: true, duplicate: inserted.meta.changes === 0 });
+}
+
 export async function handleWebhook(request, env, deps = {}) {
   if (!isTestConfigured(env) || !env.WAFFO_STORE_ID) return json({ error: 'Webhook is not configured for Test Mode.' }, 503);
   // Verify against the raw body, before any parsing.
@@ -146,12 +161,15 @@ export async function handleWebhook(request, env, deps = {}) {
   if (!event || event.mode !== 'test') return json({ received: true, ignored: 'mode' });
   if (event.storeId !== env.WAFFO_STORE_ID) return json({ received: true, ignored: 'store' });
   const data = event.data || {};
-  if (event.eventType !== 'order.completed' || data.paymentStatus !== 'succeeded') {
+  const isRefund = event.eventType === 'refund.succeeded' && data.refundStatus === 'succeeded';
+  const isPayment = event.eventType === 'order.completed' && data.paymentStatus === 'succeeded';
+  if (!isRefund && !isPayment) {
     return json({ received: true, ignored: 'type or status' });
   }
   if (typeof event.eventId !== 'string' || !event.eventId || typeof data.orderId !== 'string' || !data.orderId) {
     return json({ error: 'Missing Waffo event or order ID.' }, 400);
   }
+  if (isRefund) return recordRefund(env.DB, event.eventId, data.orderId);
 
   const now = new Date().toISOString();
   const paidCents = toCents(data.listPrice && data.listPrice.subtotal);
@@ -175,7 +193,9 @@ export async function handleWebhook(request, env, deps = {}) {
     const eligibility = match.criteria
       ? `AND (SELECT COUNT(*) FROM orders WHERE ${PENDING_AT}) = 1` : '';
     [, inserted] = await env.DB.batch([env.DB.prepare(
-      `UPDATE orders SET waffo_order_id = ?6, status = 'paid', paid_at = ?7
+      `UPDATE orders SET waffo_order_id = ?6, paid_at = ?7,
+         status = CASE WHEN EXISTS (SELECT 1 FROM webhook_refunds WHERE waffo_order_id = ?6)
+                       THEN 'refunded' ELSE 'paid' END
        WHERE id = ?8 AND status = 'pending'
        ${eligibility}
        AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE event_id = ?9 OR waffo_order_id = ?6)
@@ -197,6 +217,7 @@ export async function handleOrderStatus(request, env) {
   const order = await env.DB.prepare("SELECT status, token_hash, tier FROM orders WHERE id = ?1 AND applicant_hash = ?2 AND mode = 'test'")
     .bind(id, applicantHash).first();
   if (!order || order.token_hash !== await sha256Hex(token)) return json({ paid: false }, 404);
+  if (order.status === 'refunded') return json({ paid: false, refunded: true, tier: order.tier });
   return json({ paid: order.status === 'paid', tier: order.tier });
 }
 

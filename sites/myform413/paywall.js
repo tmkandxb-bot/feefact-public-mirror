@@ -7,6 +7,7 @@
   var PREPARED_PREFIX = 'mf413.preparedCheckout.';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
   var btn, panel, unlockedApplicant = '', preparedApplicant = '';
+  var forwardingDownload = false;
 
   function randomId(bytes) {
     var b = new Uint8Array(bytes); crypto.getRandomValues(b);
@@ -56,13 +57,12 @@
     } catch (e) { return false; }
   }
 
-  function checkPaid(order, hash) {
+  function checkOrderStatus(order, hash) {
     return fetch('/api/order-status?order=' + encodeURIComponent(order.orderId) + '&applicant=' + encodeURIComponent(hash), {
       headers: {Authorization: 'Bearer ' + order.token}
     })
       .then(function (r) { return r.json(); })
-      .then(function (j) { return !!(j && j.paid); })
-      .catch(function () { return false; });
+      .catch(function () { return null; });
   }
 
   function setMsg(text, isError) {
@@ -197,8 +197,20 @@
   async function paidSinceLoad(name, hash) {
     if (!name) return false;
     hash = hash || await applicantHash(name);
-    var results = await Promise.all(loadOrders(hash).map(function (order) { return checkPaid(order, hash); }));
-    if (name !== applicantName() || results.indexOf(true) === -1) return false;
+    var orders = loadOrders(hash);
+    var results = await Promise.all(orders.map(function (order) { return checkOrderStatus(order, hash); }));
+    if (name !== applicantName()) return false;
+    try {
+      var key = PREPARED_PREFIX + hash;
+      var checkout = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (checkout && results.some(function (result, i) {
+        return result && (result.paid || result.refunded) && orders[i].token === checkout.token;
+      })) {
+        sessionStorage.removeItem(key);
+        hidePrepared();
+      }
+    } catch (e) {}
+    if (!results.some(function (result) { return result && result.paid; })) return false;
     unlockedApplicant = name;
     panel.hidden = true;
     return true;
@@ -222,16 +234,22 @@
     btn = document.getElementById('downloadBtn');
     if (!btn || btn.dataset.downloadMode !== 'test-checkout') return;
     buildPanel();
+    var downloadLabel = btn.textContent;
     // Capture phase: runs before app.js's own click handler on the button.
     btn.addEventListener('click', function (e) {
+      if (forwardingDownload) return;
       var name = applicantName();
-      if (name && unlockedApplicant === name) return;
       e.stopImmediatePropagation(); e.preventDefault();
-      // A payment may have been confirmed since the page loaded: ask again before offering checkout.
       return (async function () {
         var hash = name ? await applicantHash(name) : '';
-        if (await paidSinceLoad(name, hash)) { btn.click(); return; }
+        if (await paidSinceLoad(name, hash)) {
+          forwardingDownload = true;
+          try { btn.click(); } finally { forwardingDownload = false; }
+          return;
+        }
         if (name !== applicantName()) return;
+        unlockedApplicant = '';
+        btn.textContent = downloadLabel;
         panel.hidden = false; panel.querySelector('.pw-email').focus();
         if (name && resumePrepared(name, hash)) return;
         setMsg(name ? '' : 'Enter the applicant’s full name before checkout.', !name);
@@ -240,7 +258,6 @@
 
     var hadDraft = restoreDraft();
     var nameField = document.querySelector('[data-g="personal"][data-k="name"]');
-    var downloadLabel = btn.textContent;
     document.addEventListener('input', function (e) {
       if (e.target.matches('[data-g][data-k], [data-arr][data-k]')) saveDraft();
       if (e.target === nameField && preparedApplicant && preparedApplicant !== applicantName()) {
