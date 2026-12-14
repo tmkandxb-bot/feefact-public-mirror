@@ -1945,6 +1945,13 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           }, 422);
         }
 
+        const seedAmount = (originalCharged !== null && originalCharged > 0)
+          ? originalCharged
+          : ((paymentRow && paymentRow.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
+        const baseAmount = (originalCharged !== null && originalCharged > 0)
+          ? originalCharged
+          : ((curSubPay && curSubPay.amount_cents) || seedAmount);
+        const receiptIsPartial = baseAmount > 0 && rawRefund < baseAmount;
         const targetCodeId = (subCreditCode && subCreditCode.id) || (order && order.credit_code_id) || null;
         // If the billing period cannot be determined deterministically (missing periodNumber with no
         // confirmed paymentId mapping, or an unnumbered active period other than known-historical Period 1),
@@ -1975,7 +1982,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             env.DB.prepare(
               `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
                SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0`
-            ).bind(refundKey, order ? order.id : null, paymentId, rawRefund, currency, 0, nowIso),
+            ).bind(refundKey, order ? order.id : null, paymentId, rawRefund, currency, receiptIsPartial ? 1 : 0, nowIso),
           ]);
           const recorded = Boolean(reviewResults[0]?.meta?.changes > 0);
           return json({
@@ -1987,13 +1994,6 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             subscriptionTerminated: false,
           });
         }
-        const seedAmount = (originalCharged !== null && originalCharged > 0)
-          ? originalCharged
-          : ((paymentRow && paymentRow.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
-        const baseAmount = (originalCharged !== null && originalCharged > 0)
-          ? originalCharged
-          : ((curSubPay && curSubPay.amount_cents) || seedAmount);
-        const receiptIsPartial = baseAmount > 0 && rawRefund < baseAmount;
         let isPartial;
         let stmts;
         if (subPayKey) {
