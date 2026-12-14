@@ -1839,7 +1839,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         ? await env.DB.prepare(
             'SELECT * FROM credit_codes WHERE subscription_id = ?1 AND mode = ?2'
           ).bind(subscriptionId, mode).first()
-        : (order && order.credit_code_id
+        : (order && order.plan === 'pro_monthly' && order.credit_code_id
           ? await env.DB.prepare(
               'SELECT * FROM credit_codes WHERE id = ?1 AND mode = ?2'
             ).bind(order.credit_code_id, mode).first()
@@ -1897,27 +1897,17 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                WHERE mode = ?1 AND event_type IN ('subscription.renewed', 'subscription.recovered')
                  AND (order_ref = ?2 OR (?3 IS NOT NULL AND order_ref = ?3))
                  AND json_extract(payload, '$.data.periodNumber') IS NOT NULL
-                 AND substr(json_extract(payload, '$.data.currentPeriodStart'), 1, 10) = substr(?4, 1, 10)`
+                 AND strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(payload, '$.data.currentPeriodStart')) =
+                     strftime('%Y-%m-%dT%H:%M:%fZ', ?4)`
             ).bind(mode, rawWaffoOrderId, order ? order.id : null, subCreditCode.usage_period_start).first();
             if (renRow && Number.isInteger(renRow.max_period)) {
               activePeriod = renRow.max_period;
             }
           }
         }
-        // For legacy subscriptions/refunds lacking periodNumber, correlate by order ID + payment/event
-        // timestamp against credit_codes.usage_period_start (per Waffo guidance) instead of returning
-        // an endless 409 that Waffo would abandon after retries.
-        const refundEventTime = (paymentRow && paymentRow.created_at)
-          || (typeof event.timestamp === 'string' && !Number.isNaN(Date.parse(event.timestamp))
-            ? new Date(event.timestamp).toISOString()
-            : nowIso);
         const isHistoricalPeriod = Boolean(
           (Number.isInteger(refundPeriod) && Number.isInteger(activePeriod) && refundPeriod < activePeriod) ||
-          (refundPeriod === 1 && subCreditCode && subCreditCode.usage_period_start) ||
-          ((refundPeriod === null || activePeriod === null) && subCreditCode && subCreditCode.usage_period_start && refundEventTime < subCreditCode.usage_period_start)
-        );
-        const isFuturePeriod = Boolean(
-          (refundPeriod === null || activePeriod === null) && subCreditCode && subCreditCode.subscription_expires_at && refundEventTime >= subCreditCode.subscription_expires_at
+          (refundPeriod === 1 && subCreditCode && subCreditCode.usage_period_start)
         );
 
         // Validate refund amount and currency before changing any entitlement:
@@ -1955,6 +1945,48 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           }, 422);
         }
 
+        const targetCodeId = (subCreditCode && subCreditCode.id) || (order && order.credit_code_id) || null;
+        // If the billing period cannot be determined deterministically (missing periodNumber with no
+        // confirmed paymentId mapping, or an unnumbered active period other than known-historical Period 1),
+        // never guess or auto-revoke: persist an atomic manual-review record and return 200.
+        if (refundPeriod === null || (!isHistoricalPeriod && subCreditCode && activePeriod === null)) {
+          const reviewReason = refundPeriod === null ? 'refund_period_unknown' : 'subscription_period_unknown';
+          const eventTimestampIso = (typeof event.timestamp === 'string' && !Number.isNaN(Date.parse(event.timestamp)))
+            ? new Date(event.timestamp).toISOString()
+            : nowIso;
+          const reviewResults = await env.DB.batch([
+            env.DB.prepare(
+              `INSERT INTO pending_refund_reviews (
+                 refund_id, mode, order_id, waffo_order_id, payment_id, credit_code_id,
+                 amount_cents, currency, event_timestamp, reason, payload, status, created_at
+               )
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', ?12
+               WHERE NOT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?13)
+                 AND NOT EXISTS (SELECT 1 FROM processed_refunds WHERE refund_id = ?1)`
+            ).bind(
+              refundKey, mode, order ? order.id : null, rawWaffoOrderId || null,
+              paymentId, targetCodeId, rawRefund, currency, eventTimestampIso,
+              reviewReason, raw, nowIso, webhookKey
+            ),
+            env.DB.prepare(
+              `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0`
+            ).bind(webhookKey, eventType, mode, orderRef || waffoOrderId, raw, nowIso),
+            env.DB.prepare(
+              `INSERT INTO processed_refunds (refund_id, order_id, payment_id, amount_cents, currency, is_partial, created_at)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0`
+            ).bind(refundKey, order ? order.id : null, paymentId, rawRefund, currency, 0, nowIso),
+          ]);
+          const recorded = Boolean(reviewResults[0]?.meta?.changes > 0);
+          return json({
+            received: true,
+            duplicate: !recorded,
+            refunded: false,
+            manualReviewRequired: true,
+            reason: reviewReason,
+            subscriptionTerminated: false,
+          });
+        }
         const seedAmount = (originalCharged !== null && originalCharged > 0)
           ? originalCharged
           : ((paymentRow && paymentRow.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
@@ -1962,7 +1994,6 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           ? originalCharged
           : ((curSubPay && curSubPay.amount_cents) || seedAmount);
         const receiptIsPartial = baseAmount > 0 && rawRefund < baseAmount;
-        const targetCodeId = (subCreditCode && subCreditCode.id) || (order && order.credit_code_id) || null;
         let isPartial;
         let stmts;
         if (subPayKey) {
@@ -2095,7 +2126,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             ).bind(webhookKey, eventType, mode, orderRef || waffoOrderId, raw, nowIso),
           ];
         }
-        const shouldRevokePeriod = Boolean(!isHistoricalPeriod && !isFuturePeriod && !isPartial && (subscriptionId || targetCodeId));
+        const shouldRevokePeriod = Boolean(!isHistoricalPeriod && !isPartial && (subscriptionId || targetCodeId));
         let revokeStmtIdx = -1;
         if (shouldRevokePeriod) {
           const observedUsageStart = (subCreditCode && subCreditCode.usage_period_start) || '';
@@ -2119,15 +2150,15 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                  OR (?4 IS NOT NULL AND id = ?4)
                )
                  AND (
-                   (?5 IS NOT NULL AND subscription_period_number = ?5)
+                   subscription_period_number = ?5
                    OR (
-                     (subscription_period_number IS NULL OR ?5 IS NULL)
-                     AND (?5 IS NULL OR ?10 IS NULL OR ?5 = ?10)
+                     subscription_period_number IS NULL
+                     AND ?5 = ?10
                      AND COALESCE(usage_period_start, '') = ?6
                      AND COALESCE(subscription_expires_at, '') = ?7
-                     AND (?5 IS NULL OR ?5 != 1 OR usage_period_start IS NULL)
+                     AND (?5 != 1 OR usage_period_start IS NULL)
                      AND (
-                       ?5 IS NULL OR ?8 = ''
+                       ?8 = ''
                        OR NOT EXISTS (
                          SELECT 1 FROM webhook_events we
                          WHERE we.mode = ?2

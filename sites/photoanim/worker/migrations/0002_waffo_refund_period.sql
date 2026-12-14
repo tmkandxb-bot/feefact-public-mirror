@@ -1,15 +1,33 @@
--- One-time migration for Waffo Pro refund period tracking.
+-- One-time migration for Waffo Pro refund period tracking and manual-review queue.
 -- Run once before deploying the Worker that needs it:
 --   wrangler d1 execute photoanim --remote --file=migrations/0002_waffo_refund_period.sql
--- (A fresh database gets the same column from schema.sql.) Re-running fails on the ALTER.
+-- (A fresh database gets the same column and table from schema.sql.) Re-running fails on the ALTER.
 ALTER TABLE credit_codes ADD COLUMN subscription_period_number INTEGER;
 
+CREATE TABLE IF NOT EXISTS pending_refund_reviews (
+  refund_id TEXT PRIMARY KEY,
+  mode TEXT NOT NULL,
+  order_id TEXT,
+  waffo_order_id TEXT,
+  payment_id TEXT,
+  credit_code_id TEXT,
+  amount_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL,
+  event_timestamp TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pending_refund_reviews_mode_status ON pending_refund_reviews (mode, status, created_at);
+
 -- Backfill existing Waffo Pro credit_codes rows from confirmed active entitlement records:
--- 1. Match recorded subscription.renewed / subscription.recovered webhooks whose currentPeriodStart
---    matches credit_codes.usage_period_start (so a received-but-unapplied renewal never mislabels the row).
+-- 1. Match recorded subscription.renewed / subscription.recovered webhooks whose full UTC-normalized
+--    currentPeriodStart equals credit_codes.usage_period_start (so same-day failed renewals or
+--    timezone-shifted timestamps never mislabel the row).
 -- 2. Otherwise, if usage_period_start IS NULL (still on initial period 1), backfill 1.
--- Rows renewed prior to this migration whose renewal webhooks omitted periodNumber remain NULL and
--- correlate refunds by order ID + payment/event timestamp against usage_period_start.
+-- Rows renewed prior to this migration whose renewal webhooks omitted periodNumber remain NULL;
+-- indeterminate refunds for those rows are queued in pending_refund_reviews for manual review.
 UPDATE credit_codes
 SET subscription_period_number = COALESCE(
   (
@@ -32,7 +50,8 @@ SET subscription_period_number = COALESCE(
       )
       AND json_extract(we.payload, '$.data.periodNumber') IS NOT NULL
       AND credit_codes.usage_period_start IS NOT NULL
-      AND substr(credit_codes.usage_period_start, 1, 10) = substr(json_extract(we.payload, '$.data.currentPeriodStart'), 1, 10)
+      AND strftime('%Y-%m-%dT%H:%M:%fZ', credit_codes.usage_period_start) =
+          strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(we.payload, '$.data.currentPeriodStart'))
   ),
   CASE WHEN usage_period_start IS NULL THEN 1 ELSE NULL END
 )

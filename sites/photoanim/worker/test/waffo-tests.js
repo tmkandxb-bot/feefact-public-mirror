@@ -1109,10 +1109,9 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
   }), { now: Date.parse('2027-02-13T09:00:00Z') });
   assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro14.code).subscription_period_number, null);
 
-  // QA Round 9 Case 2 + Devin Review #3: Legacy subscription always lacking periodNumber:
-  // (a) Explicit Period 1 refund on a renewed subscription is known historical -> recorded, Pro stays active.
-  // (b) Historical unnumbered refund with timestamp before usage_period_start -> recorded, Pro stays active.
-  // (c) Current-period unnumbered full refund with timestamp >= usage_period_start -> revokes Pro immediately (no 409 loop).
+  // QA Round 10 Case 1+2: Indeterminate Pro refunds (no periodNumber + no confirmed paymentId period
+  // mapping, OR active subscription with NULL subscription_period_number for non-Period-1 refund)
+  // MUST NOT guess or auto-revoke: persist atomically in pending_refund_reviews, return 200, keep Pro active.
   const p14Ref1 = await (await webhook(env, evt('refund.succeeded', 'REF_pro14_p1', {
     orderId: 'ORD_pro_ref14', paymentId: 'PAY_pro14_p1', periodNumber: 1,
     currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
@@ -1122,47 +1121,73 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
   assert.equal(p14Ref1.subscriptionTerminated, false);
   assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
 
-  const p14RefOld = await (await webhook(env, evt('refund.succeeded', 'REF_pro14_old_ts', {
-    orderId: 'ORD_pro_ref14', paymentId: 'PAY_pro14_p2',
-    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
-  }, { timestamp: '2027-01-20T00:00:00Z' }), { fetch: unexpectedFetch })).json();
-  assert.equal(p14RefOld.refunded, true);
-  assert.equal(p14RefOld.historicalPeriod, true);
-  assert.equal(p14RefOld.subscriptionTerminated, false);
-  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
-
-  const p14RefCur = await (await webhook(env, evt('refund.succeeded', 'REF_pro14_cur_ts', {
+  const p14ManualEvt = evt('refund.succeeded', 'REF_pro14_manual', {
     orderId: 'ORD_pro_ref14', paymentId: 'PAY_pro14_p3',
     currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
-  }, { timestamp: '2027-02-16T00:00:00Z' }), { fetch: unexpectedFetch })).json();
-  assert.equal(p14RefCur.refunded, true);
-  assert.equal(p14RefCur.historicalPeriod, false);
-  assert.equal(p14RefCur.subscriptionTerminated, true);
-  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'refunded');
+  }, { timestamp: '2027-02-16T00:00:00Z' });
+  const p14ManualRes = await webhook(env, p14ManualEvt, { fetch: unexpectedFetch });
+  assert.equal(p14ManualRes.status, 200);
+  const p14ManualBody = await p14ManualRes.json();
+  assert.equal(p14ManualBody.manualReviewRequired, true);
+  assert.equal(p14ManualBody.reason, 'refund_period_unknown');
+  assert.equal(p14ManualBody.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
+  const reviewRow = env.DB._db.prepare('SELECT * FROM pending_refund_reviews WHERE refund_id = ?').get('waffo:REF_pro14_manual');
+  assert.equal(reviewRow.mode, 'test');
+  assert.equal(reviewRow.waffo_order_id, 'ORD_pro_ref14');
+  assert.equal(reviewRow.payment_id, 'PAY_pro14_p3');
+  assert.equal(reviewRow.amount_cents, 999);
+  assert.equal(reviewRow.currency, 'USD');
+  assert.equal(reviewRow.event_timestamp, '2027-02-16T00:00:00.000Z');
+  assert.equal(reviewRow.status, 'pending');
+  // Duplicate delivery is idempotent and does not revoke Pro.
+  const p14ManualDup = await (await webhook(env, p14ManualEvt, { fetch: unexpectedFetch })).json();
+  assert.equal(p14ManualDup.duplicate, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
 
-  // QA Round 9 Case 1b: 0002_waffo_refund_period.sql backfill uses ONLY confirmed active period
-  // (matches credit_codes.usage_period_start) so an unapplied Period 4 renewal webhook does NOT mislabel Period 3.
+  // Active subscription with NULL period number + numbered Period 2 refund -> also queued for manual review.
+  const p14SubUnk = await (await webhook(env, evt('refund.succeeded', 'REF_pro14_sub_unk', {
+    orderId: 'ORD_pro_ref14', paymentId: 'PAY_pro14_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }, { timestamp: '2027-02-17T00:00:00Z' }), { fetch: unexpectedFetch })).json();
+  assert.equal(p14SubUnk.manualReviewRequired, true);
+  assert.equal(p14SubUnk.reason, 'subscription_period_unknown');
+  assert.equal(p14SubUnk.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT status FROM pending_refund_reviews WHERE refund_id = ?').get('waffo:REF_pro14_sub_unk').status, 'pending');
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
+
+  // QA Round 10 Case 3: 0002_waffo_refund_period.sql backfill & runtime lookup compare full UTC timestamps:
+  // (a) Same-day 1-second-later failed Period 4 renewal ('2027-02-12T00:00:01Z') must NOT match active Period 3 ('2027-02-12T00:00:00.000Z').
+  // (b) Timezone-offset timestamp crossing UTC day boundary ('2027-02-12T23:30:00-05:00' == '2027-02-13T04:30:00.000Z') MUST match.
   const pro16Init = await buyPro(env, { orderId: 'ORD_pro_ref16_init' });
   const pro16Ren = await buyPro(env, { orderId: 'ORD_pro_ref16_ren' });
+  const pro16Tz = await buyPro(env, { orderId: 'ORD_pro_ref16_tz' });
   await webhook(env, evt('subscription.renewed', 'ORD_pro_ref16_ren-p3', {
     orderId: 'ORD_pro_ref16_ren', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
-    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+    currentPeriodStart: '2027-02-12T00:00:00Z', currentPeriodEnd: '2027-03-12T00:00:00Z',
   }), { now: Date.parse('2027-02-12T09:00:00Z') });
-  // Simulate a received-but-unapplied Period 4 renewal webhook in webhook_events while credit_codes stayed at Period 3.
+  // Same-day 1-second-later unapplied Period 4 renewal webhook must NOT mislabel Period 3.
   env.DB._db.prepare(
     `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
      VALUES (?, 'subscription.renewed', 'test', 'ORD_pro_ref16_ren', ?, ?)`
   ).run(
-    'waffo:subscription.renewed:ORD_pro_ref16_ren-p4-unapplied',
-    JSON.stringify({ data: { orderId: 'ORD_pro_ref16_ren', periodNumber: 4, currentPeriodStart: '2027-03-12', currentPeriodEnd: '2027-04-12' } }),
-    '2027-03-12T09:00:00Z'
+    'waffo:subscription.renewed:ORD_pro_ref16_ren-p4-same-day-1s',
+    JSON.stringify({ data: { orderId: 'ORD_pro_ref16_ren', periodNumber: 4, currentPeriodStart: '2027-02-12T00:00:01Z', currentPeriodEnd: '2027-03-12T00:00:01Z' } }),
+    '2027-02-12T00:00:01Z'
   );
-  env.DB._db.prepare('UPDATE credit_codes SET subscription_period_number = NULL WHERE code IN (?, ?)').run(pro16Init.code, pro16Ren.code);
+  // Timezone-offset crossing UTC day boundary: 2027-02-12T23:30:00-05:00 === 2027-02-13T04:30:00.000Z.
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref16_tz-p3', {
+    orderId: 'ORD_pro_ref16_tz', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12T23:30:00-05:00', currentPeriodEnd: '2027-03-12T23:30:00-05:00',
+  }), { now: Date.parse('2027-02-13T05:00:00Z') });
+  assert.equal(env.DB._db.prepare('SELECT usage_period_start FROM credit_codes WHERE code = ?').get(pro16Tz.code).usage_period_start, '2027-02-13T04:30:00.000Z');
+  env.DB._db.prepare('UPDATE credit_codes SET subscription_period_number = NULL WHERE code IN (?, ?, ?)').run(pro16Init.code, pro16Ren.code, pro16Tz.code);
   const migSql = readFileSync(new URL('../migrations/0002_waffo_refund_period.sql', import.meta.url), 'utf8')
     .replace(/ALTER TABLE credit_codes ADD COLUMN subscription_period_number INTEGER;/i, '');
   env.DB._db.exec(migSql);
   assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro16Init.code).subscription_period_number, 1);
   assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro16Ren.code).subscription_period_number, 3);
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro16Tz.code).subscription_period_number, 3);
 });
 
 test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {
