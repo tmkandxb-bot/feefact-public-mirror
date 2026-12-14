@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import worker from '../worker/src/index.js';
 
 const app = readFileSync(new URL('../assets/app.js', import.meta.url), 'utf8');
+const tools = readFileSync(new URL('../assets/tools.js', import.meta.url), 'utf8');
 const code = 'PA-TEST-TEST-TEST';
 const codeKey = 'photoanim.creditCode';
 const historyKey = 'photoanim.history.54c50d1716aa7f63';
@@ -85,4 +86,148 @@ it.each([false, true])('preserves an exhausted code and its history on reload (f
   const replenished = await reload(storage, creditStatus(1));
   expect(replenished.get('history-list').hidden).toBe(false);
   expect(replenished.get('clear-history-btn').hidden).toBe(false);
+});
+
+async function openCheckoutInScript(script, selector, noteId, drawerId, healthResponse, checkoutResponse) {
+  let init;
+  const elements = new Map();
+  const pending = [];
+  const checkoutCalls = [];
+  const planBtn = {
+    getAttribute: () => 'credits_200',
+    addEventListener(type, listener) {
+      if (type === 'click') planBtn.click = listener;
+    },
+  };
+  const makeEl = () => {
+    const listeners = {};
+    return {
+      style: {},
+      hidden: true,
+      value: '',
+      disabled: false,
+      focus() {},
+      scrollIntoView() {},
+      appendChild() {},
+      addEventListener(type, listener) {
+        listeners[type] = listener;
+      },
+      click() {
+        if (listeners.click) listeners.click();
+      },
+    };
+  };
+  const win = { addEventListener() {}, location: { search: '', href: '' } };
+  runInNewContext(script, {
+    document: {
+      addEventListener(type, listener) {
+        if (type === 'DOMContentLoaded') init = listener;
+      },
+      getElementById(id) {
+        if (script === tools && !['pricing-checkout-drawer', 'pricing-plan-label', 'pricing-mode-note', 'pricing-email', 'pricing-submit-btn', 'pricing-msg'].includes(id)) {
+          return null;
+        }
+        if (!elements.has(id)) elements.set(id, makeEl());
+        return elements.get(id);
+      },
+      createElement: makeEl,
+      querySelectorAll(sel) {
+        return sel === selector ? [planBtn] : [];
+      },
+    },
+    window: win,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    fetch(path, initOpts) {
+      let req;
+      if (path === '/api/health') {
+        req = healthResponse();
+      } else if (path === '/api/checkout') {
+        checkoutCalls.push(JSON.parse(initOpts.body));
+        req = checkoutResponse ? checkoutResponse(initOpts) : Promise.resolve(Response.json({ checkoutUrl: 'https://checkout.waffo.ai/s', orderId: 'pa_ord_test' }));
+      } else {
+        req = Promise.resolve(Response.json({}));
+      }
+      pending.push(req);
+      return req;
+    },
+  });
+  const flush = async () => {
+    for (let i = 0; i < 6; i++) {
+      while (pending.length) {
+        const req = pending.shift();
+        await req.catch(() => {});
+      }
+      await new Promise(setImmediate);
+    }
+  };
+  init();
+  planBtn.click();
+  await flush();
+  return {
+    drawer: elements.get(drawerId),
+    get note() { return elements.get(noteId).textContent; },
+    elements,
+    planBtn,
+    checkoutCalls,
+    win,
+    flush,
+  };
+}
+
+it.each([
+  ['home (app.js)', app, '[data-checkout-plan]', 'checkout-mode-note', 'checkout-drawer', 'checkout-email', 'checkout-submit-btn', 'checkout-msg'],
+  ['pricing (tools.js)', tools, '[data-pricing-plan]', 'pricing-mode-note', 'pricing-checkout-drawer', 'pricing-email', 'pricing-submit-btn', 'pricing-msg'],
+])('%s aligns checkout copy with /api/health mode and re-checks when mode switches Test -> Live', async (_, script, selector, noteId, drawerId, emailId, submitId, msgId) => {
+  let currentMode = 'test';
+  const session = await openCheckoutInScript(
+    script, selector, noteId, drawerId,
+    () => worker.fetch(new Request('https://photoanim.net/api/health'), { PAYMENT_PROVIDER: 'waffo', WAFFO_MODE: currentMode })
+  );
+  expect(session.drawer.hidden).toBe(false);
+  expect(session.note).toContain('Test Mode');
+  expect(session.note).toContain('no real charge');
+
+  // Switch server to Live while the tab stays open: submitting from stale Test drawer blocks checkout & refreshes copy
+  currentMode = 'live';
+  session.elements.get(emailId).value = 'buyer@example.com';
+  session.elements.get(submitId).click();
+  await session.flush();
+  expect(session.checkoutCalls).toHaveLength(0);
+  expect(session.note).toContain('Payments are processed securely in USD by Waffo.');
+  expect(session.note).not.toMatch(/Test Mode|no real charge/i);
+  expect(session.elements.get(msgId).textContent).toContain('Live Mode');
+  expect(session.elements.get(submitId).disabled).toBe(false);
+
+  // Confirming again after seeing Live copy posts expectedMode: 'live'
+  session.elements.get(submitId).click();
+  await session.flush();
+  expect(session.checkoutCalls).toHaveLength(1);
+  expect(session.checkoutCalls[0].expectedMode).toBe('live');
+
+  // Reopening drawer when mode switches back to unavailable shows neutral copy
+  currentMode = 'invalid';
+  session.planBtn.click();
+  await session.flush();
+  expect(session.note).toContain('Checkout mode could not be confirmed right now.');
+  expect(session.note).not.toMatch(/Test Mode|no real charge|processed securely/i);
+
+  // Server-side 409 CHECKOUT_MODE_CHANGED race also updates copy and asks to confirm again
+  let raceMode = 'test';
+  const raceSession = await openCheckoutInScript(
+    script, selector, noteId, drawerId,
+    () => worker.fetch(new Request('https://photoanim.net/api/health'), { PAYMENT_PROVIDER: 'waffo', WAFFO_MODE: raceMode }),
+    () => Promise.resolve(Response.json({
+      error: 'Checkout is now in Live Mode (real USD charge). Please review the updated notice and confirm again.',
+      code: 'CHECKOUT_MODE_CHANGED',
+      mode: 'live',
+    }, { status: 409 }))
+  );
+  raceSession.elements.get(emailId).value = 'buyer@example.com';
+  raceSession.elements.get(submitId).click();
+  await raceSession.flush();
+  expect(raceSession.checkoutCalls).toHaveLength(1);
+  expect(raceSession.checkoutCalls[0].expectedMode).toBe('test');
+  expect(raceSession.note).toContain('Payments are processed securely in USD by Waffo.');
+  expect(raceSession.elements.get(msgId).textContent).toContain('Live Mode');
+  expect(raceSession.elements.get(submitId).disabled).toBe(false);
 });

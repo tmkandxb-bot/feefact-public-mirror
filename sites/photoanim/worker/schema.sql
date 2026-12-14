@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS credit_codes (
   subscription_status TEXT,            -- 'active' | 'cancelled' | 'expired' | 'failed' | 'on_hold' | 'refunded' | NULL
   subscription_expires_at TEXT,        -- ISO timestamp: access confirmed until (latest period end Dodo confirmed; only moves forward)
   usage_period_start TEXT,             -- start of the Pro usage period the 1,000 are counted in (service period start of the latest confirmed renewal); NULL = first period
+  subscription_period_number INTEGER,  -- active Waffo Pro billing period number granted by activated/renewed/recovered; NULL = pre-migration or non-Waffo
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -195,3 +196,22 @@ CREATE TABLE IF NOT EXISTS waffo_payments (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS waffo_payments_order ON waffo_payments (waffo_order_id);
+
+-- Indeterminate Pro subscription refunds (missing periodNumber and no confirmed paymentId period mapping)
+-- are persisted atomically for manual review instead of guessing or auto-revoking entitlements.
+CREATE TABLE IF NOT EXISTS pending_refund_reviews (
+  refund_id TEXT PRIMARY KEY,          -- mode-scoped 'waffo:[live:]<eventId>'
+  mode TEXT NOT NULL,                  -- 'test' | 'live'
+  order_id TEXT,                       -- internal pa_ord_... id when known
+  waffo_order_id TEXT,                 -- Waffo ORD_... id when known
+  payment_id TEXT,                     -- Waffo PAY_... id when known
+  credit_code_id TEXT,                 -- linked credit_codes.id when known
+  amount_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL,
+  event_timestamp TEXT NOT NULL,       -- UTC ISO event timestamp
+  reason TEXT NOT NULL,                -- 'refund_period_unknown' | 'subscription_period_unknown'
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'resolved'
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pending_refund_reviews_mode_status ON pending_refund_reviews (mode, status, created_at);

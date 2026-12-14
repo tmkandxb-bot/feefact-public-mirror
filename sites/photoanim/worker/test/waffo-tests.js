@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { d1 } from './d1-shim.js';
 import {
   waffoEnv, waffoLiveEnv, fakeSift, assertSignedWaffoRequest, signWaffoWebhook, STORE_ID, LIVE_STORE_ID,
@@ -71,13 +72,13 @@ async function checkout(env, plan, now = T0, mode = 'test') {
   return { res, body: await res.json(), seen };
 }
 
-function webhook(env, event, { now = T0, raw, sig } = {}) {
+function webhook(env, event, { now = T0, raw, sig, fetch: fetchFn } = {}) {
   const body = raw ?? JSON.stringify(event);
   return handleWaffoWebhook(new Request('https://photoanim.net/api/waffo-webhook', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Waffo-Signature': sig ?? signWaffoWebhook(body, now), 'X-Waffo-Event': event.eventType },
     body,
-  }), env, { now: () => now });
+  }), env, { now: () => now, ...(fetchFn ? { fetch: fetchFn } : {}) });
 }
 
 function evt(eventType, eventId, data, extra = {}) {
@@ -501,4 +502,791 @@ test('review account script: waffotester@gmail.com gets Pro (highest tier) with 
   const out = execFileSync(process.execPath, [new URL('../scripts/review-account.mjs', import.meta.url).pathname, '--email', 'waffotester@gmail.com', '--expires', '2099-01-01'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.match(out, /INSERT INTO credit_codes/);
   assert.doesNotMatch(out, /Review account credit code/);
+});
+
+test('Waffo refund.succeeded revokes 200-credit pack (full, partial, split, idempotent, out-of-order, validation)', async () => {
+  const env = makeEnv();
+
+  // 1. Out-of-order refund arriving before order.completed -> 409, then succeeds after completion
+  const co1 = await checkout(env, 'credits_200');
+  const ref1Event = evt('refund.succeeded', 'REF_c1', {
+    orderId: 'ORD_ref_1', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co1.body.orderId, paymentId: 'PAY_ref_1',
+    refundedAmount: '4.99', amount: '4.99', originalChargedAmount: '4.99', total: '4.99',
+    refundStatus: 'succeeded',
+  });
+  const early = await webhook(env, ref1Event);
+  assert.equal(early.status, 409);
+  assert.equal((await early.json()).code, 'ORDER_PENDING_PAYMENT');
+
+  // Complete order -> 200 credits granted, user spends 2 credits (198 left)
+  const done1 = await webhook(env, evt('order.completed', 'PAY_ref_1', {
+    orderId: 'ORD_ref_1', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co1.body.orderId, chargedAmount: '4.99', amount: '4.99', total: '4.99',
+    paymentId: 'PAY_ref_1', paymentStatus: 'succeeded',
+  }));
+  assert.equal(done1.status, 200);
+  const st1 = await orderStatus(env, co1.body.orderId);
+  assert.equal(st1.paid, true);
+  assert.equal(st1.creditsBalance, 200);
+  assert.equal((await convert(env, { code: st1.creditCode, images: 2, sift: fakeSift() })).status, 200);
+
+  // Incomplete / wrong-currency refunds rejected with 422 and revoke nothing
+  const noAmt = await webhook(env, evt('refund.succeeded', 'REF_c1_bad1', {
+    orderId: 'ORD_ref_1', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co1.body.orderId, paymentId: 'PAY_ref_1',
+  }));
+  assert.equal(noAmt.status, 422);
+  assert.equal((await noAmt.json()).code, 'REFUND_INCOMPLETE_DATA');
+
+  const badCur = await webhook(env, evt('refund.succeeded', 'REF_c1_bad2', {
+    orderId: 'ORD_ref_1', buyerEmail: 'buyer@example.com', currency: 'EUR',
+    orderMerchantExternalId: co1.body.orderId, paymentId: 'PAY_ref_1', refundedAmount: '4.99',
+  }));
+  assert.equal(badCur.status, 422);
+  assert.equal((await badCur.json()).code, 'REFUND_CURRENCY_MISMATCH');
+
+  // Retry of the earlier full refund succeeds and zeroes remaining credits
+  const ref1 = await webhook(env, ref1Event);
+  assert.equal(ref1.status, 200);
+  const ref1Body = await ref1.json();
+  assert.equal(ref1Body.refunded, true);
+  assert.equal(ref1Body.duplicate, false);
+  assert.equal(ref1Body.partial, false);
+  assert.equal(ref1Body.creditsRevoked, 200);
+
+  // Duplicate delivery is idempotent
+  const dup1 = await (await webhook(env, ref1Event)).json();
+  assert.equal(dup1.duplicate, true);
+  assert.equal(dup1.refunded, true);
+
+  // Status, recovery, and convert all reflect revoked credits
+  const after1 = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': st1.creditCode } }), env
+  )).json();
+  assert.equal(after1.creditsBalance, 0);
+  assert.equal(after1.tier, 'credits_exhausted');
+  assert.equal((await orderStatus(env, co1.body.orderId)).paid, false);
+  assert.equal((await orderStatus(env, co1.body.orderId)).status, 'refunded');
+  assert.equal((await convert(env, { code: st1.creditCode, images: 1, sift: fakeSift() })).status, 402);
+  const rec1 = await handleCreditsRecover(new Request('https://photoanim.net/api/credits/recover', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'buyer@example.com', paymentId: 'PAY_ref_1' }),
+  }), env);
+  assert.equal(rec1.status, 404);
+
+  // 2. Split partial refunds: $2.50 then $2.49 on $4.99 order
+  const co2 = await checkout(env, 'credits_200');
+  await webhook(env, evt('order.completed', 'PAY_ref_2', {
+    orderId: 'ORD_ref_2', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co2.body.orderId, chargedAmount: '4.99', amount: '4.99', total: '4.99',
+    paymentId: 'PAY_ref_2', paymentStatus: 'succeeded',
+  }));
+  const st2 = await orderStatus(env, co2.body.orderId);
+  const part1 = await (await webhook(env, evt('refund.succeeded', 'REF_c2_p1', {
+    orderId: 'ORD_ref_2', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co2.body.orderId, paymentId: 'PAY_ref_2',
+    refundedAmount: '2.50', originalChargedAmount: '4.99',
+  }))).json();
+  assert.equal(part1.refunded, true);
+  assert.equal(part1.partial, true);
+  assert.equal(part1.creditsRevoked, 101);
+  const st2Mid = await orderStatus(env, co2.body.orderId);
+  assert.equal(st2Mid.paid, true);
+  assert.equal(st2Mid.status, 'partially_refunded');
+  assert.equal(st2Mid.creditsBalance, 99);
+
+  const part2 = await (await webhook(env, evt('refund.succeeded', 'REF_c2_p2', {
+    orderId: 'ORD_ref_2', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co2.body.orderId, paymentId: 'PAY_ref_2',
+    refundedAmount: '2.49', originalChargedAmount: '4.99',
+  }))).json();
+  assert.equal(part2.refunded, true);
+  assert.equal(part2.partial, false);
+  assert.equal(part2.creditsRevoked, 99);
+  assert.equal((await orderStatus(env, co2.body.orderId)).status, 'refunded');
+  const after2 = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': st2.creditCode } }), env
+  )).json();
+  assert.equal(after2.creditsBalance, 0);
+
+  // Out-of-order refund WITHOUT orderMerchantExternalId arriving before order.completed returns 409
+  // without recording a webhook receipt, so retry after fulfillment revokes all 200 credits.
+  const co3 = await checkout(env, 'credits_200');
+  const oooNoExt = evt('refund.succeeded', 'REF_ooo_no_ext', {
+    orderId: 'ORD_ooo_no_ext', buyerEmail: 'buyer@example.com', currency: 'USD',
+    paymentId: 'PAY_ooo_no_ext', refundedAmount: '4.99', originalChargedAmount: '4.99',
+  });
+  const oooRes = await webhook(env, oooNoExt);
+  assert.equal(oooRes.status, 409);
+  assert.equal((await oooRes.json()).code, 'ORDER_NOT_FOUND_RETRY');
+  assert.equal(
+    env.DB._db.prepare('SELECT 1 FROM webhook_events WHERE webhook_id = ?').get('waffo:refund.succeeded:REF_ooo_no_ext'),
+    undefined
+  );
+  await webhook(env, evt('order.completed', 'PAY_ooo_no_ext', {
+    orderId: 'ORD_ooo_no_ext', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co3.body.orderId, chargedAmount: '4.99', amount: '4.99', total: '4.99',
+    paymentId: 'PAY_ooo_no_ext', paymentStatus: 'succeeded',
+  }));
+  const st3Before = await orderStatus(env, co3.body.orderId);
+  assert.equal(st3Before.creditsBalance, 200);
+  const oooRetry = await webhook(env, oooNoExt);
+  assert.equal(oooRetry.status, 200);
+  const oooRetryBody = await oooRetry.json();
+  assert.equal(oooRetryBody.duplicate, false);
+  assert.equal(oooRetryBody.refunded, true);
+  assert.equal(oooRetryBody.creditsRevoked, 200);
+  assert.equal((await orderStatus(env, co3.body.orderId)).status, 'refunded');
+  const after3 = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': st3Before.creditCode } }), env
+  )).json();
+  assert.equal(after3.creditsBalance, 0);
+
+  // POST /api/checkout rejects mismatched expectedMode with 409 CHECKOUT_MODE_CHANGED
+  const modeMismatchRes = await handleCheckout(new Request('https://photoanim.net/api/checkout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plan: 'credits_200', email: 'buyer@example.com', token: TOKEN, expectedMode: 'live' }),
+  }), env, { now: () => T0 });
+  assert.equal(modeMismatchRes.status, 409);
+  const modeMismatchBody = await modeMismatchRes.json();
+  assert.equal(modeMismatchBody.code, 'CHECKOUT_MODE_CHANGED');
+  assert.equal(modeMismatchBody.mode, 'test');
+});
+
+test('Waffo refund.succeeded revokes Pro Monthly per refunded period without auto-canceling recurring billing', async () => {
+  const env = makeEnv();
+  const { co, code } = await buyPro(env, { orderId: 'ORD_pro_ref1' });
+  const unexpectedFetch = async () => { throw new Error('refund.succeeded must not call Waffo cancel-order'); };
+
+  // Pro works before refund
+  assert.equal((await convert(env, { code, images: 1, sift: fakeSift() })).status, 200);
+
+  // Full refund of current period revokes that period atomically without calling Waffo cancel-order;
+  // concurrent duplicate deliveries are idempotent (exactly one writes, the other returns duplicate: true).
+  const refEvent = evt('refund.succeeded', 'REF_pro_1', {
+    orderId: 'ORD_pro_ref1', orderStatus: 'active', buyerEmail: 'buyer@example.com', currency: 'USD',
+    paymentId: 'PAY_pro_ref1', periodNumber: 1,
+    refundedAmount: '9.99', amount: '9.99', originalChargedAmount: '9.99', total: '9.99',
+    refundStatus: 'succeeded',
+  });
+  const [c1, c2] = await Promise.all([
+    webhook(env, refEvent, { fetch: unexpectedFetch }),
+    webhook(env, refEvent, { fetch: unexpectedFetch }),
+  ]);
+  assert.equal(c1.status, 200);
+  assert.equal(c2.status, 200);
+  const b1 = await c1.json();
+  const b2 = await c2.json();
+  assert.deepEqual([b1.duplicate, b2.duplicate].sort(), [false, true]);
+  const winner = b1.duplicate ? b2 : b1;
+  assert.equal(winner.refunded, true);
+  assert.equal(winner.subscriptionTerminated, true);
+  assert.equal(winner.partial, false);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM processed_refunds WHERE refund_id = ?').get('waffo:REF_pro_1').n, 1);
+
+  // Access revoked immediately for the refunded period
+  const st = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': code } }), env, { now: () => T0 }
+  )).json();
+  assert.equal(st.tier, 'credits_exhausted');
+  assert.equal(st.subscriptionStatus, 'refunded');
+  assert.equal((await convert(env, { code, images: 1, sift: fakeSift() })).status, 402);
+  assert.equal((await orderStatus(env, co.body.orderId)).paid, false);
+  assert.equal((await orderStatus(env, co.body.orderId)).status, 'refunded');
+
+  // Because Waffo refunds do not cancel recurring billing, a subsequent paid renewal activates the new period
+  const nextRenew = await webhook(env, evt('subscription.renewed', 'ORD_pro_ref1-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref1', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') });
+  assert.equal(nextRenew.status, 200);
+  assert.equal((await nextRenew.json()).renewed, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(code).subscription_status, 'active');
+
+  // Incomplete or invalid refund payload returns 422 without revoking active Pro access
+  const pro2 = await buyPro(env, { orderId: 'ORD_pro_ref2' });
+  const incRes = await webhook(env, evt('refund.succeeded', 'REF_pro_2_inc', {
+    orderId: 'ORD_pro_ref2', buyerEmail: 'buyer@example.com', currency: 'USD',
+  }), { fetch: unexpectedFetch });
+  assert.equal(incRes.status, 422);
+  const incBody = await incRes.json();
+  assert.equal(incBody.localTerminated, false);
+  assert.equal(incBody.accountingPending, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro2.code).subscription_status, 'active');
+
+  // Partial refunds across two separate Pro billing periods are tracked per payment, never combined against one charge;
+  // neither a historical partial refund nor a current-period partial refund revokes the whole Pro period until fully refunded.
+  const pro3 = await buyPro(env, { orderId: 'ORD_pro_ref3' });
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro3_p1', {
+    orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p1', periodNumber: 1,
+    currency: 'USD', amount: '9.99', chargedAmount: '9.99',
+  }));
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro3_p2', {
+    orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
+    currency: 'USD', amount: '9.99', chargedAmount: '9.99',
+  }));
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref3-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref3', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') });
+  const p1Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p1', {
+    orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p1', periodNumber: 1,
+    currency: 'USD', refundedAmount: '5.00', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p1Ref.refunded, true);
+  assert.equal(p1Ref.partial, true);
+  assert.equal(p1Ref.historicalPeriod, true);
+  assert.equal(p1Ref.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro3.code).subscription_status, 'active');
+
+  // Partial refund ($5.00 / $9.99) on current period 2 keeps Pro active; remaining $4.99 full refund revokes period 2
+  const p2Part = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p2_a', {
+    orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '5.00', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p2Part.refunded, true);
+  assert.equal(p2Part.partial, true);
+  assert.equal(p2Part.historicalPeriod, false);
+  assert.equal(p2Part.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro3.code).subscription_status, 'active');
+
+  const sp1 = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro3_p1');
+  const sp2Mid = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro3_p2');
+  assert.deepEqual({ ...sp1 }, { status: 'partially_refunded', refunded_amount_cents: 500 });
+  assert.deepEqual({ ...sp2Mid }, { status: 'partially_refunded', refunded_amount_cents: 500 });
+  const ord3 = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM orders WHERE id = ?').get(pro3.co.body.orderId);
+  assert.deepEqual({ ...ord3 }, { status: 'partially_refunded', refunded_amount_cents: 500 });
+  const sumRef = env.DB._db.prepare('SELECT SUM(amount_cents) AS total FROM processed_refunds WHERE order_id = ?').get(pro3.co.body.orderId);
+  assert.equal(sumRef.total, 1000);
+
+  const p2Rest = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p2_b', {
+    orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '4.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p2Rest.refunded, true);
+  assert.equal(p2Rest.partial, false);
+  assert.equal(p2Rest.subscriptionTerminated, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro3.code).subscription_status, 'refunded');
+
+  // Renewal webhook arriving before its payment receipt still marks prior-period refund as historical
+  const pro4 = await buyPro(env, { orderId: 'ORD_pro_ref4' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref4-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref4', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') });
+  const p4Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro4_p1', {
+    orderId: 'ORD_pro_ref4', paymentId: 'PAY_pro4_p1', periodNumber: 1,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p4Ref.historicalPeriod, true);
+  assert.equal(p4Ref.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro4.code).subscription_status, 'active');
+  // Full refund of historical period 1 must not block recovering the active Pro code
+  const recPro4 = await (await handleCreditsRecover(new Request('https://photoanim.net/api/credits/recover', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'buyer@example.com', orderId: pro4.co.body.orderId }),
+  }), env)).json();
+  assert.equal(recPro4.recovered, true);
+  assert.equal(recPro4.creditCode, pro4.code);
+
+  // Renewal payment receipt arriving when order.waffo_payment_id is still NULL must not claim the initial order slot
+  const pro5 = await buyPro(env, { orderId: 'ORD_pro_ref5' });
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro5_p2', {
+    orderId: 'ORD_pro_ref5', paymentId: 'PAY_pro5_p2', periodNumber: 2,
+    currency: 'USD', amount: '9.99', chargedAmount: '9.99',
+  }));
+  assert.equal(env.DB._db.prepare('SELECT waffo_payment_id FROM orders WHERE id = ?').get(pro5.co.body.orderId).waffo_payment_id, null);
+  const p5Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro5_p2', {
+    orderId: 'ORD_pro_ref5', paymentId: 'PAY_pro5_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p5Ref.refunded, true);
+  // Period 2 was not activated by subscription.renewed yet, so active Period 1 must stay active
+  assert.equal(p5Ref.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro5.code).subscription_status, 'active');
+  assert.equal(env.DB._db.prepare('SELECT refunded_amount_cents FROM orders WHERE id = ?').get(pro5.co.body.orderId).refunded_amount_cents, 0);
+
+  // Delayed subscription.renewed for the SAME already-refunded period 2 must NOT open Period 2 access,
+  // while a genuinely new paid period 3 renewal advances active Pro access.
+  const delayedSame = await webhook(env, evt('subscription.renewed', 'ORD_pro_ref5-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref5', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') });
+  assert.equal(delayedSame.status, 200);
+  assert.equal((await delayedSame.json()).ignored, 'period_already_refunded');
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro5.code).subscription_period_number, 1);
+
+  const period3Renew = await webhook(env, evt('subscription.renewed', 'ORD_pro_ref5-renewed-2027-03-12', {
+    orderId: 'ORD_pro_ref5', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  assert.equal(period3Renew.status, 200);
+  assert.equal((await period3Renew.json()).renewed, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro5.code).subscription_status, 'active');
+
+  // Currency-mismatched refund arriving before payment receipt returns 422 without seeding subscription_payments,
+  // so the later authoritative USD 9.99 payment receipt records the exact principal.
+  const wrongCur = await webhook(env, evt('refund.succeeded', 'REF_pro5_p3_eur', {
+    orderId: 'ORD_pro_ref5', paymentId: 'PAY_pro5_p3', periodNumber: 3,
+    currency: 'EUR', refundedAmount: '2.00', originalChargedAmount: '2.00',
+  }), { fetch: unexpectedFetch });
+  assert.equal(wrongCur.status, 422);
+  assert.equal((await wrongCur.json()).code, 'REFUND_CURRENCY_MISMATCH');
+  assert.equal(env.DB._db.prepare('SELECT * FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro5_p3'), undefined);
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro5_p3', {
+    orderId: 'ORD_pro_ref5', paymentId: 'PAY_pro5_p3', periodNumber: 3,
+    currency: 'USD', amount: '9.99', chargedAmount: '9.99',
+  }));
+  const sp3 = env.DB._db.prepare('SELECT amount_cents, currency, status FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro5_p3');
+  assert.deepEqual({ ...sp3 }, { amount_cents: 999, currency: 'USD', status: 'paid' });
+
+  // Interleaving concurrency test 1: Period 2 renewal replay reads 'active', pauses before UPDATE credit_codes,
+  // Period 2 full refund commits in between, then replay resumes -> atomic WHERE guard blocks reopening Pro.
+  const pro6 = await buyPro(env, { orderId: 'ORD_pro_ref6' });
+  const p6RenewEvt = evt('subscription.renewed', 'ORD_pro_ref6-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref6', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  });
+  await webhook(env, p6RenewEvt, { now: Date.parse('2027-01-12T09:00:00Z') });
+  let releaseReplayUpdate;
+  let replayPaused;
+  const replayPausedPromise = new Promise(r => { replayPaused = r; });
+  const replayGate = new Promise(r => { releaseReplayUpdate = r; });
+  const pausedReplayDb = {
+    _db: env.DB._db,
+    batch: stmts => env.DB.batch(stmts),
+    prepare(sql) {
+      const stmt = env.DB.prepare(sql);
+      if (/UPDATE credit_codes\s+SET subscription_status = 'active'/i.test(sql)) {
+        const origBind = stmt.bind.bind(stmt);
+        stmt.bind = (...args) => {
+          const bound = origBind(...args);
+          const origRun = bound.run.bind(bound);
+          bound.run = async () => { replayPaused(); await replayGate; return origRun(); };
+          return bound;
+        };
+      }
+      return stmt;
+    },
+  };
+  const replayPromise = webhook({ ...env, DB: pausedReplayDb }, p6RenewEvt, { now: Date.parse('2027-01-12T09:01:00Z') });
+  await replayPausedPromise;
+  const p6Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro6_p2', {
+    orderId: 'ORD_pro_ref6', paymentId: 'PAY_pro6_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p6Ref.subscriptionTerminated, true);
+  releaseReplayUpdate();
+  const replayRes = await (await replayPromise).json();
+  assert.equal(replayRes.ignored, 'period_already_refunded');
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro6.code).subscription_status, 'refunded');
+
+  // Interleaving concurrency test 2: Period 2 refund evaluates as current period, pauses before DB.batch,
+  // Period 3 renewal commits in between, then Period 2 refund resumes -> atomic WHERE guard preserves Period 3 Pro.
+  const pro7 = await buyPro(env, { orderId: 'ORD_pro_ref7' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref7-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref7', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') });
+  let releaseRefundBatch;
+  let refundPaused;
+  const refundPausedPromise = new Promise(r => { refundPaused = r; });
+  const refundGate = new Promise(r => { releaseRefundBatch = r; });
+  const pausedRefundDb = {
+    _db: env.DB._db,
+    prepare: sql => env.DB.prepare(sql),
+    async batch(stmts) {
+      refundPaused();
+      await refundGate;
+      return env.DB.batch(stmts);
+    },
+  };
+  const p7RefPromise = webhook({ ...env, DB: pausedRefundDb }, evt('refund.succeeded', 'REF_pro7_p2', {
+    orderId: 'ORD_pro_ref7', paymentId: 'PAY_pro7_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch });
+  await refundPausedPromise;
+  const p7Renew3 = await (await webhook(env, evt('subscription.renewed', 'ORD_pro_ref7-renewed-2027-03-12', {
+    orderId: 'ORD_pro_ref7', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') })).json();
+  assert.equal(p7Renew3.renewed, true);
+  releaseRefundBatch();
+  const p7RefRes = await (await p7RefPromise).json();
+  assert.equal(p7RefRes.refunded, true);
+  assert.equal(p7RefRes.subscriptionTerminated, false);
+  assert.equal(p7RefRes.historicalPeriod, true);
+  const p7Row = env.DB._db.prepare('SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE code = ?').get(pro7.code);
+  assert.equal(p7Row.subscription_status, 'active');
+  assert.equal(p7Row.subscription_expires_at, '2027-03-13T00:00:00.000Z');
+
+  // Interleaving concurrency test 3: Period 2 refund arrives before Period 2's first subscription.renewed,
+  // pauses before DB.batch, Period 2's first subscription.renewed commits in between, then Period 2 refund resumes
+  // -> must still revoke Period 2 (same period, not historical) rather than leaving Pro active.
+  const pro8 = await buyPro(env, { orderId: 'ORD_pro_ref8' });
+  let releaseSameBatch;
+  let samePaused;
+  const samePausedPromise = new Promise(r => { samePaused = r; });
+  const sameGate = new Promise(r => { releaseSameBatch = r; });
+  const pausedSameDb = {
+    _db: env.DB._db,
+    prepare: sql => env.DB.prepare(sql),
+    async batch(stmts) {
+      samePaused();
+      await sameGate;
+      return env.DB.batch(stmts);
+    },
+  };
+  const p8RefPromise = webhook({ ...env, DB: pausedSameDb }, evt('refund.succeeded', 'REF_pro8_p2', {
+    orderId: 'ORD_pro_ref8', paymentId: 'PAY_pro8_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch });
+  await samePausedPromise;
+  const p8Renew2 = await (await webhook(env, evt('subscription.renewed', 'ORD_pro_ref8-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref8', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') })).json();
+  assert.equal(p8Renew2.renewed, true);
+  releaseSameBatch();
+  const p8RefRes = await (await p8RefPromise).json();
+  assert.equal(p8RefRes.refunded, true);
+  assert.equal(p8RefRes.subscriptionTerminated, true);
+  assert.equal(p8RefRes.historicalPeriod, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro8.code).subscription_status, 'refunded');
+
+  // Interleaving concurrency test 4: Period 3 refund pauses before DB.batch while Period 4 renewal commits
+  // -> atomic DB.batch period check sees period 4 in webhook_events and preserves Period 4 Pro.
+  const pro9 = await buyPro(env, { orderId: 'ORD_pro_ref9' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref9-renewed-2027-03-12', {
+    orderId: 'ORD_pro_ref9', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  let releaseP9Batch;
+  let p9Paused;
+  const p9PausedPromise = new Promise(r => { p9Paused = r; });
+  const p9Gate = new Promise(r => { releaseP9Batch = r; });
+  const pausedP9Db = {
+    _db: env.DB._db,
+    prepare: sql => env.DB.prepare(sql),
+    async batch(stmts) { p9Paused(); await p9Gate; return env.DB.batch(stmts); },
+  };
+  const p9RefPromise = webhook({ ...env, DB: pausedP9Db }, evt('refund.succeeded', 'REF_pro9_p3', {
+    orderId: 'ORD_pro_ref9', paymentId: 'PAY_pro9_p3', periodNumber: 3,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch });
+  await p9PausedPromise;
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref9-renewed-2027-04-12', {
+    orderId: 'ORD_pro_ref9', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 4,
+    currentPeriodStart: '2027-03-12', currentPeriodEnd: '2027-04-12',
+  }), { now: Date.parse('2027-03-12T09:00:00Z') });
+  releaseP9Batch();
+  const p9RefRes = await (await p9RefPromise).json();
+  assert.equal(p9RefRes.refunded, true);
+  assert.equal(p9RefRes.subscriptionTerminated, false);
+  assert.equal(p9RefRes.historicalPeriod, true);
+  const p9Row = env.DB._db.prepare('SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE code = ?').get(pro9.code);
+  assert.equal(p9Row.subscription_status, 'active');
+  assert.equal(p9Row.subscription_expires_at, '2027-04-13T00:00:00.000Z');
+
+  // QA Case 1: Period 4 payment receipt arrives BEFORE Period 4 subscription.renewed while Period 3 is active.
+  // A full refund of Period 3 MUST still revoke active Period 3 (receipt alone never activates Period 4).
+  const pro10 = await buyPro(env, { orderId: 'ORD_pro_ref10' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref10-renewed-2027-03-12', {
+    orderId: 'ORD_pro_ref10', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro10_p4_evt', {
+    orderId: 'ORD_pro_ref10', paymentId: 'PAY_pro10_p4', periodNumber: 4, currency: 'USD', amount: '9.99',
+  }));
+  const p10Ref3 = await (await webhook(env, evt('refund.succeeded', 'REF_pro10_p3', {
+    orderId: 'ORD_pro_ref10', paymentId: 'PAY_pro10_p3', periodNumber: 3,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p10Ref3.refunded, true);
+  assert.equal(p10Ref3.subscriptionTerminated, true);
+  assert.equal(p10Ref3.historicalPeriod, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro10.code).subscription_status, 'refunded');
+
+  // QA Case 2: Period 4 payment receipt AND Period 4 full refund arrive BEFORE Period 4 subscription.renewed
+  // while Period 3 is still active -> Period 3 MUST stay active, and late Period 4 renewal is blocked.
+  const pro11 = await buyPro(env, { orderId: 'ORD_pro_ref11' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref11-renewed-2027-03-12', {
+    orderId: 'ORD_pro_ref11', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro11_p4_evt', {
+    orderId: 'ORD_pro_ref11', paymentId: 'PAY_pro11_p4', periodNumber: 4, currency: 'USD', amount: '9.99',
+  }));
+  const p11Ref4 = await (await webhook(env, evt('refund.succeeded', 'REF_pro11_p4', {
+    orderId: 'ORD_pro_ref11', paymentId: 'PAY_pro11_p4', periodNumber: 4,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p11Ref4.refunded, true);
+  assert.equal(p11Ref4.subscriptionTerminated, false);
+  assert.equal(p11Ref4.historicalPeriod, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro11.code).subscription_status, 'active');
+  // When Period 4's subscription.renewed eventually arrives, Period 4 was already refunded so it must not open.
+  const p11LateRenew4 = await (await webhook(env, evt('subscription.renewed', 'ORD_pro_ref11-renewed-2027-04-12', {
+    orderId: 'ORD_pro_ref11', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 4,
+    currentPeriodStart: '2027-03-12', currentPeriodEnd: '2027-04-12',
+  }), { now: Date.parse('2027-03-12T09:00:00Z') })).json();
+  assert.equal(p11LateRenew4.ignored, 'period_already_refunded');
+  assert.equal(env.DB._db.prepare('SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE code = ?').get(pro11.code).subscription_expires_at, '2027-03-13T00:00:00.000Z');
+
+  // Mid-transaction failure atomicity test: inject a failing statement AFTER stmts[0] inside the SQLite
+  // transaction so stmts[0] executes and rolls back -> neither subscription_payments (no paid/0 placeholder),
+  // processed_refunds, webhook_events, nor credit_codes is committed, and Waffo's retry succeeds cleanly.
+  const pro12 = await buyPro(env, { orderId: 'ORD_pro_ref12' });
+  const midFailBatchDb = {
+    _db: env.DB._db,
+    prepare: sql => env.DB.prepare(sql),
+    async batch(stmts) {
+      return env.DB.batch([
+        stmts[0],
+        env.DB.prepare('SELECT nonexistent_column_to_trigger_mid_tx_rollback FROM credit_codes'),
+        ...stmts.slice(1),
+      ]);
+    },
+  };
+  const p12Evt = evt('refund.succeeded', 'REF_pro12_p1', {
+    orderId: 'ORD_pro_ref12', paymentId: 'PAY_pro12_p1', periodNumber: 1,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  });
+  await assert.rejects(() => webhook({ ...env, DB: midFailBatchDb }, p12Evt, { fetch: unexpectedFetch }), /no such column/i);
+  assert.equal(env.DB._db.prepare('SELECT 1 FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro12_p1'), undefined);
+  assert.equal(env.DB._db.prepare('SELECT 1 FROM processed_refunds WHERE refund_id = ?').get('waffo:REF_pro12_p1'), undefined);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro12.code).subscription_status, 'active');
+  const p12Retry = await (await webhook(env, p12Evt, { fetch: unexpectedFetch })).json();
+  assert.equal(p12Retry.duplicate, false);
+  assert.equal(p12Retry.refunded, true);
+  assert.equal(p12Retry.subscriptionTerminated, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro12.code).subscription_status, 'refunded');
+
+  // QA Round 8 Case 1: Period 4 full refund arrives BEFORE BOTH Period 4 payment_succeeded AND Period 4
+  // subscription.renewed while Period 3 is active -> Period 3 stays active, and late Period 4 renewal
+  // is atomically rejected (does NOT depend on payment_succeeded arriving first).
+  const pro13 = await buyPro(env, { orderId: 'ORD_pro_ref13' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref13-renewed-2027-03-12', {
+    orderId: 'ORD_pro_ref13', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  const p13Ref4 = await (await webhook(env, evt('refund.succeeded', 'REF_pro13_p4', {
+    orderId: 'ORD_pro_ref13', paymentId: 'PAY_pro13_p4', periodNumber: 4,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p13Ref4.refunded, true);
+  assert.equal(p13Ref4.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status, subscription_period_number FROM credit_codes WHERE code = ?').get(pro13.code).subscription_status, 'active');
+  const p13LateRenew4 = await (await webhook(env, evt('subscription.renewed', 'ORD_pro_ref13-renewed-2027-04-12', {
+    orderId: 'ORD_pro_ref13', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 4,
+    currentPeriodStart: '2027-03-12', currentPeriodEnd: '2027-04-12',
+  }), { now: Date.parse('2027-03-12T09:00:00Z') })).json();
+  assert.equal(p13LateRenew4.ignored, 'period_already_refunded');
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number, subscription_expires_at FROM credit_codes WHERE code = ?').get(pro13.code).subscription_period_number, 3);
+
+  // QA Round 9 Case 1 + Devin Review #1/#2:
+  // (a) A failed/unapplied Period 4 renewal webhook in webhook_events must NOT cause 0002 backfill or
+  //     runtime lookup to mislabel an active Period 3 row as Period 4 (matched by usage_period_start).
+  // (b) After an unnumbered Period 3 renewal, a replayed older Period 2 renewal must NOT overwrite
+  //     subscription_period_number to 2 while usage_period_start stays at Period 3.
+  const pro14 = await buyPro(env, { orderId: 'ORD_pro_ref14' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref14-p2', {
+    orderId: 'ORD_pro_ref14', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref14-p3-nopn', {
+    orderId: 'ORD_pro_ref14', orderStatus: 'active', currency: 'USD', amount: '9.99',
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro14.code).subscription_period_number, null);
+  // Replayed older Period 2 renewal must NOT overwrite subscription_period_number to 2.
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref14-p2-replay', {
+    orderId: 'ORD_pro_ref14', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-02-13T09:00:00Z') });
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro14.code).subscription_period_number, null);
+  // QA Round 12/13: Same-start replay (even when currentPeriodEnd is 1 day later) with periodNumber: 4
+  // may extend subscription_expires_at, but must NOT overwrite subscription_period_number from NULL to 4
+  // or bypass pending_refund_reviews on a subsequent full refund.
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref14-p3-same-dates-pn4', {
+    orderId: 'ORD_pro_ref14', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 4,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-13',
+  }), { now: Date.parse('2027-02-14T09:00:00Z') });
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro14.code).subscription_period_number, null);
+  assert.equal(env.DB._db.prepare('SELECT subscription_expires_at FROM credit_codes WHERE code = ?').get(pro14.code).subscription_expires_at, '2027-03-14T00:00:00.000Z');
+  const p14FullAfterExt = await (await webhook(env, evt('refund.succeeded', 'REF_pro14_after_ext_p3', {
+    orderId: 'ORD_pro_ref14', paymentId: 'PAY_pro14_p3_ext', periodNumber: 3,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }, { timestamp: '2027-02-15T00:00:00Z' }), { fetch: unexpectedFetch })).json();
+  assert.equal(p14FullAfterExt.manualReviewRequired, true);
+  assert.equal(p14FullAfterExt.reason, 'subscription_period_unknown');
+  assert.equal(p14FullAfterExt.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
+
+  // QA Round 10 Case 1+2: Indeterminate Pro refunds (no periodNumber + no confirmed paymentId period
+  // mapping, OR active subscription with NULL subscription_period_number for non-Period-1 refund)
+  // MUST NOT guess or auto-revoke: persist atomically in pending_refund_reviews, return 200, keep Pro active.
+  const p14Ref1 = await (await webhook(env, evt('refund.succeeded', 'REF_pro14_p1', {
+    orderId: 'ORD_pro_ref14', paymentId: 'PAY_pro14_p1', periodNumber: 1,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }, { timestamp: '2027-02-15T00:00:00Z' }), { fetch: unexpectedFetch })).json();
+  assert.equal(p14Ref1.refunded, true);
+  assert.equal(p14Ref1.historicalPeriod, true);
+  assert.equal(p14Ref1.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
+
+  const p14ManualEvt = evt('refund.succeeded', 'REF_pro14_manual', {
+    orderId: 'ORD_pro_ref14', paymentId: 'PAY_pro14_p3',
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }, { timestamp: '2027-02-16T00:00:00Z' });
+  const p14ManualRes = await webhook(env, p14ManualEvt, { fetch: unexpectedFetch });
+  assert.equal(p14ManualRes.status, 200);
+  const p14ManualBody = await p14ManualRes.json();
+  assert.equal(p14ManualBody.manualReviewRequired, true);
+  assert.equal(p14ManualBody.reason, 'refund_period_unknown');
+  assert.equal(p14ManualBody.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
+  const reviewRow = env.DB._db.prepare('SELECT * FROM pending_refund_reviews WHERE refund_id = ?').get('waffo:REF_pro14_manual');
+  assert.equal(reviewRow.mode, 'test');
+  assert.equal(reviewRow.waffo_order_id, 'ORD_pro_ref14');
+  assert.equal(reviewRow.payment_id, 'PAY_pro14_p3');
+  assert.equal(reviewRow.amount_cents, 999);
+  assert.equal(reviewRow.currency, 'USD');
+  assert.equal(reviewRow.event_timestamp, '2027-02-16T00:00:00.000Z');
+  assert.equal(reviewRow.status, 'pending');
+  // Duplicate delivery is idempotent and does not revoke Pro.
+  const p14ManualDup = await (await webhook(env, p14ManualEvt, { fetch: unexpectedFetch })).json();
+  assert.equal(p14ManualDup.duplicate, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
+
+  // Active subscription with NULL period number + numbered Period 2 refund -> also queued for manual review.
+  const p14SubUnk = await (await webhook(env, evt('refund.succeeded', 'REF_pro14_sub_unk', {
+    orderId: 'ORD_pro_ref14', paymentId: 'PAY_pro14_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }, { timestamp: '2027-02-17T00:00:00Z' }), { fetch: unexpectedFetch })).json();
+  assert.equal(p14SubUnk.manualReviewRequired, true);
+  assert.equal(p14SubUnk.reason, 'subscription_period_unknown');
+  assert.equal(p14SubUnk.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT status FROM pending_refund_reviews WHERE refund_id = ?').get('waffo:REF_pro14_sub_unk').status, 'pending');
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
+
+  // QA Round 11 Case 1: Partial refund for Period 4 queued in pending_refund_reviews (because active
+  // subscription has NULL period number) records is_partial = 1 so Period 4 renewal still succeeds.
+  const p14PartialP4 = await (await webhook(env, evt('refund.succeeded', 'REF_pro14_p4_partial', {
+    orderId: 'ORD_pro_ref14', paymentId: 'PAY_pro14_p4', periodNumber: 4,
+    currency: 'USD', refundedAmount: '3.00', originalChargedAmount: '9.99',
+  }, { timestamp: '2027-02-18T00:00:00Z' }), { fetch: unexpectedFetch })).json();
+  assert.equal(p14PartialP4.manualReviewRequired, true);
+  assert.equal(env.DB._db.prepare('SELECT is_partial FROM processed_refunds WHERE refund_id = ?').get('waffo:REF_pro14_p4_partial').is_partial, 1);
+  const p14Renew4 = await (await webhook(env, evt('subscription.renewed', 'ORD_pro_ref14-p4', {
+    orderId: 'ORD_pro_ref14', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 4,
+    currentPeriodStart: '2027-03-12', currentPeriodEnd: '2027-04-12',
+  }), { now: Date.parse('2027-03-12T09:00:00Z') })).json();
+  assert.equal(p14Renew4.renewed, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number, subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_period_number, 4);
+
+  // QA Round 10/11 Case 3: 0002_waffo_refund_period.sql backfill & runtime lookup compare full UTC timestamps:
+  // (a) Same-day 1-second-later failed Period 4 renewal ('2027-02-12T00:00:01Z') must NOT match active Period 3 ('2027-02-12T00:00:00.000Z').
+  // (b) Timezone-offset timestamp crossing UTC day boundary ('2027-02-12T23:30:00-05:00' == '2027-02-13T04:30:00.000Z') MUST match.
+  // (c) Two distinct period numbers with identical UTC currentPeriodStart leave subscription_period_number NULL (ambiguous -> manual review).
+  const pro16Init = await buyPro(env, { orderId: 'ORD_pro_ref16_init' });
+  const pro16Ren = await buyPro(env, { orderId: 'ORD_pro_ref16_ren' });
+  const pro16Tz = await buyPro(env, { orderId: 'ORD_pro_ref16_tz' });
+  const pro16DupTs = await buyPro(env, { orderId: 'ORD_pro_ref16_dupts' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref16_ren-p3', {
+    orderId: 'ORD_pro_ref16_ren', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12T00:00:00Z', currentPeriodEnd: '2027-03-12T00:00:00Z',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  // Same-day 1-second-later unapplied Period 4 renewal webhook must NOT mislabel Period 3.
+  env.DB._db.prepare(
+    `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+     VALUES (?, 'subscription.renewed', 'test', 'ORD_pro_ref16_ren', ?, ?)`
+  ).run(
+    'waffo:subscription.renewed:ORD_pro_ref16_ren-p4-same-day-1s',
+    JSON.stringify({ data: { orderId: 'ORD_pro_ref16_ren', periodNumber: 4, currentPeriodStart: '2027-02-12T00:00:01Z', currentPeriodEnd: '2027-03-12T00:00:01Z' } }),
+    '2027-02-12T00:00:01Z'
+  );
+  // Timezone-offset crossing UTC day boundary: 2027-02-12T23:30:00-05:00 === 2027-02-13T04:30:00.000Z.
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref16_tz-p3', {
+    orderId: 'ORD_pro_ref16_tz', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12T23:30:00-05:00', currentPeriodEnd: '2027-03-12T23:30:00-05:00',
+  }), { now: Date.parse('2027-02-13T05:00:00Z') });
+  assert.equal(env.DB._db.prepare('SELECT usage_period_start FROM credit_codes WHERE code = ?').get(pro16Tz.code).usage_period_start, '2027-02-13T04:30:00.000Z');
+  // Two distinct period numbers sharing the exact same UTC currentPeriodStart -> backfill leaves NULL.
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref16_dupts-p3', {
+    orderId: 'ORD_pro_ref16_dupts', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12T00:00:00Z', currentPeriodEnd: '2027-03-12T00:00:00Z',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') });
+  env.DB._db.prepare(
+    `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+     VALUES (?, 'subscription.renewed', 'test', 'ORD_pro_ref16_dupts', ?, ?)`
+  ).run(
+    'waffo:subscription.renewed:ORD_pro_ref16_dupts-p4-same-ts',
+    JSON.stringify({ data: { orderId: 'ORD_pro_ref16_dupts', periodNumber: 4, currentPeriodStart: '2027-02-12T00:00:00Z', currentPeriodEnd: '2027-03-12T00:00:00Z' } }),
+    '2027-02-12T09:00:01Z'
+  );
+  env.DB._db.prepare('UPDATE credit_codes SET subscription_period_number = NULL WHERE code IN (?, ?, ?, ?)').run(pro16Init.code, pro16Ren.code, pro16Tz.code, pro16DupTs.code);
+  const migSql = readFileSync(new URL('../migrations/0002_waffo_refund_period.sql', import.meta.url), 'utf8')
+    .replace(/ALTER TABLE credit_codes ADD COLUMN subscription_period_number INTEGER;/i, '');
+  env.DB._db.exec(migSql);
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro16Init.code).subscription_period_number, 1);
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro16Ren.code).subscription_period_number, 3);
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro16Tz.code).subscription_period_number, 3);
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro16DupTs.code).subscription_period_number, null);
+});
+
+test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {
+  const testEnv = makeEnv();
+  const liveEnv = { ...testEnv, ...waffoLiveEnv(), WAFFO_MODE: 'live' };
+
+  // Create one-time credit orders in both Test and Live sharing the exact same Waffo IDs
+  const testCo = await checkout(testEnv, 'credits_200', T0, 'test');
+  const liveCo = await checkout(liveEnv, 'credits_200', T0, 'live');
+  await webhook(testEnv, evt('order.completed', 'PAY_iso_1', {
+    orderId: 'ORD_iso_1', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: testCo.body.orderId, chargedAmount: '4.99', amount: '4.99', paymentId: 'PAY_iso_1',
+  }));
+  const liveCompEvt = evt('order.completed', 'PAY_iso_1', {
+    orderId: 'ORD_iso_1', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: liveCo.body.orderId, chargedAmount: '4.99', amount: '4.99', paymentId: 'PAY_iso_1',
+  }, { storeId: LIVE_STORE_ID, mode: 'prod' });
+  await webhook(liveEnv, liveCompEvt, { sig: signWaffoWebhook(JSON.stringify(liveCompEvt), T0, 'live') });
+
+  const testCode = (await orderStatus(testEnv, testCo.body.orderId)).creditCode;
+  const liveCode = (await orderStatus(liveEnv, liveCo.body.orderId)).creditCode;
+
+  // Refund in Test Mode with REF_iso_1 -> revokes ONLY Test credits; Live stays at 200
+  const testRefRes = await webhook(testEnv, evt('refund.succeeded', 'REF_iso_1', {
+    orderId: 'ORD_iso_1', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: testCo.body.orderId, paymentId: 'PAY_iso_1',
+    refundedAmount: '4.99', originalChargedAmount: '4.99',
+  }));
+  assert.equal(testRefRes.status, 200);
+  assert.equal((await testRefRes.json()).refunded, true);
+
+  assert.equal(testEnv.DB._db.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?').get(testCode).credits_balance, 0);
+  assert.equal(testEnv.DB._db.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?').get(liveCode).credits_balance, 200);
+
+  // Cross-mode refund (test event sent to live env) is rejected with 401/403
+  const crossEvt = evt('refund.succeeded', 'REF_iso_1', {
+    orderId: 'ORD_iso_1', currency: 'USD', refundedAmount: '4.99',
+  });
+  const crossRes = await webhook(liveEnv, crossEvt, { sig: signWaffoWebhook(JSON.stringify(crossEvt), T0, 'live') });
+  assert.equal(crossRes.status, 403);
+
+  // Refund in Live Mode with the SAME refund ID REF_iso_1 succeeds independently (no processed_refunds collision)
+  const liveRefEvt = evt('refund.succeeded', 'REF_iso_1', {
+    orderId: 'ORD_iso_1', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: liveCo.body.orderId, paymentId: 'PAY_iso_1',
+    refundedAmount: '4.99', originalChargedAmount: '4.99',
+  }, { storeId: LIVE_STORE_ID, mode: 'prod' });
+  const liveRefRes = await webhook(liveEnv, liveRefEvt, { sig: signWaffoWebhook(JSON.stringify(liveRefEvt), T0, 'live') });
+  assert.equal(liveRefRes.status, 200);
+  const liveRefBody = await liveRefRes.json();
+  assert.equal(liveRefBody.refunded, true);
+  assert.equal(liveRefBody.duplicate, false);
+  assert.equal(testEnv.DB._db.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?').get(liveCode).credits_balance, 0);
 });

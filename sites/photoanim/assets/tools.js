@@ -308,10 +308,42 @@
     if (!drawer) return;
 
     var planLabel = qs('pricing-plan-label');
+    var modeNote = qs('pricing-mode-note');
     var emailInput = qs('pricing-email');
     var submitBtn = qs('pricing-submit-btn');
     var msgEl = qs('pricing-msg');
     var selectedPlan = 'credits_200';
+    var checkoutMode;
+
+    function checkoutModeCopy(mode) {
+      var base = 'Enter your email address to receive your Waffo receipt and personal credit code. ';
+      if (mode === 'test') {
+        return base + 'Waffo checkout is currently in Test Mode (no real charge will be made).';
+      }
+      if (mode === 'live') {
+        return base + 'Payments are processed securely in USD by Waffo.';
+      }
+      return base + 'Checkout mode could not be confirmed right now.';
+    }
+
+    function syncCheckoutModeNote() {
+      return fetch('/api/health', { cache: 'no-store' })
+        .then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            return { ok: r.ok, data: j };
+          });
+        })
+        .then(function (res) {
+          checkoutMode = res.ok && res.data && (res.data.mode === 'test' || res.data.mode === 'live') ? res.data.mode : null;
+          if (modeNote) modeNote.textContent = checkoutModeCopy(checkoutMode);
+          return checkoutMode;
+        })
+        .catch(function () {
+          checkoutMode = null;
+          if (modeNote) modeNote.textContent = checkoutModeCopy(null);
+          return null;
+        });
+    }
 
     document.querySelectorAll('[data-pricing-plan]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -321,6 +353,7 @@
           ? 'Selected: Pro Monthly Subscription — $9.99/month (1,000 conversions/month · all 4 formats, batch 10 & history)'
           : 'Selected: 200 Credits Pack — $4.99 one-time (never expires)';
         msgEl.textContent = '';
+        syncCheckoutModeNote();
         drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         emailInput.focus();
       });
@@ -333,30 +366,50 @@
         msgEl.style.color = '#dc2626';
         return;
       }
+      var shownMode = checkoutMode;
       submitBtn.disabled = true;
-      msgEl.textContent = 'Opening Waffo checkout…';
+      msgEl.textContent = 'Confirming checkout mode…';
       msgEl.style.color = '';
 
-      fetch('/api/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plan: selectedPlan, email: email })
-      })
-        .then(function (r) {
-          return r.json().catch(function () { return {}; }).then(function (j) {
-            return { ok: r.ok, data: j };
-          });
-        })
-        .then(function (res) {
-          if (!res.ok || !res.data || !res.data.checkoutUrl) {
-            throw new Error((res.data && res.data.error) || 'Could not start Waffo checkout.');
+      syncCheckoutModeNote()
+        .then(function (freshMode) {
+          if (!freshMode) {
+            throw new Error('Checkout mode could not be confirmed right now. Please try again.');
           }
-          try {
-            var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
-            orders.unshift({ orderId: res.data.orderId || '', plan: selectedPlan, at: Date.now() });
-            localStorage.setItem(STORAGE_ORDERS, JSON.stringify(orders.slice(0, 10)));
-          } catch (e) {}
-          window.location.href = res.data.checkoutUrl;
+          if (shownMode !== freshMode) {
+            throw new Error(
+              freshMode === 'live'
+                ? 'Checkout is now in Live Mode (real USD charge). Review the notice above and click Continue again to confirm.'
+                : 'Checkout is now in Test Mode (no real charge). Review the notice above and click Continue again to confirm.'
+            );
+          }
+          msgEl.textContent = 'Opening Waffo checkout…';
+          return fetch('/api/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plan: selectedPlan, email: email, expectedMode: freshMode })
+          })
+            .then(function (r) {
+              return r.json().catch(function () { return {}; }).then(function (j) {
+                return { ok: r.ok, status: r.status, data: j };
+              });
+            })
+            .then(function (res) {
+              if (res.status === 409 && res.data && res.data.code === 'CHECKOUT_MODE_CHANGED') {
+                checkoutMode = res.data.mode === 'test' || res.data.mode === 'live' ? res.data.mode : null;
+                if (modeNote) modeNote.textContent = checkoutModeCopy(checkoutMode);
+                throw new Error(res.data.error || 'Checkout mode changed. Review the notice above and confirm again.');
+              }
+              if (!res.ok || !res.data || !res.data.checkoutUrl) {
+                throw new Error((res.data && res.data.error) || 'Could not start Waffo checkout.');
+              }
+              try {
+                var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
+                orders.unshift({ orderId: res.data.orderId || '', plan: selectedPlan, at: Date.now() });
+                localStorage.setItem(STORAGE_ORDERS, JSON.stringify(orders.slice(0, 10)));
+              } catch (e) {}
+              window.location.href = res.data.checkoutUrl;
+            });
         })
         .catch(function (err) {
           submitBtn.disabled = false;
