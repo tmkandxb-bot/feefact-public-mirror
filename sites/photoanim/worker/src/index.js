@@ -1632,7 +1632,11 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       env.DB.prepare(
         `INSERT INTO waffo_payments (payment_id, event_type, waffo_order_id, order_id, period_number, amount_cents, currency, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(payment_id) DO NOTHING`
+         ON CONFLICT(payment_id) DO UPDATE SET
+           event_type = excluded.event_type,
+           amount_cents = COALESCE(excluded.amount_cents, waffo_payments.amount_cents),
+           currency = COALESCE(excluded.currency, waffo_payments.currency),
+           order_id = COALESCE(waffo_payments.order_id, excluded.order_id)`
       ).bind(waffoScopedId(mode, paymentId), eventType, waffoOrderId, order ? order.id : null, periodNumber,
         paidCents, currency || null, nowIso),
     ];
@@ -2089,6 +2093,21 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
               nowIso, mode, subscriptionId || null, targetCodeId,
               periodInt, observedUsageStart, observedExpiresAt,
               rawWaffoOrderId || '', order ? order.id : null
+            )
+          );
+        }
+        if (paymentId && Number.isInteger(refundPeriod) && rawWaffoOrderId) {
+          // Record the payment-to-period mapping atomically in the same batch so even if refund.succeeded
+          // arrives before both subscription.payment_succeeded and subscription.renewed, the late renewal
+          // sees this period as already refunded and refuses to open it.
+          stmts.push(
+            env.DB.prepare(
+              `INSERT OR IGNORE INTO waffo_payments (payment_id, event_type, waffo_order_id, order_id, period_number, amount_cents, currency, created_at)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+               WHERE EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = ?9)`
+            ).bind(
+              waffoScopedId(mode, paymentId), eventType, rawWaffoOrderId, order ? order.id : null,
+              refundPeriod, baseAmount, payBillingCurrency, nowIso, webhookKey
             )
           );
         }
