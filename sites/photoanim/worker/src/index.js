@@ -1912,6 +1912,10 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           (refundPeriod === 1 && subCreditCode && subCreditCode.usage_period_start) ||
           ((refundPeriod === null || activePeriod === null) && subCreditCode && subCreditCode.usage_period_start && refundEventTime < subCreditCode.usage_period_start)
         );
+        const isFuturePeriod = Boolean(
+          (Number.isInteger(refundPeriod) && Number.isInteger(activePeriod) && refundPeriod > activePeriod) ||
+          ((refundPeriod === null || activePeriod === null) && subCreditCode && subCreditCode.subscription_expires_at && refundEventTime >= subCreditCode.subscription_expires_at)
+        );
 
         // Validate refund amount and currency before changing any entitlement:
         // invalid or partial refunds must never revoke the whole Pro period, and Waffo refunds
@@ -2088,7 +2092,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             ).bind(webhookKey, eventType, mode, orderRef || waffoOrderId, raw, nowIso),
           ];
         }
-        const shouldRevokePeriod = Boolean(!isHistoricalPeriod && !isPartial && (subscriptionId || targetCodeId));
+        const shouldRevokePeriod = Boolean(!isHistoricalPeriod && !isFuturePeriod && !isPartial && (subscriptionId || targetCodeId));
         let revokeStmtIdx = -1;
         if (shouldRevokePeriod) {
           const observedUsageStart = (subCreditCode && subCreditCode.usage_period_start) || '';
