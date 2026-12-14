@@ -1738,12 +1738,8 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
        SET subscription_status = 'active',
            ${proPeriodSetSql({ end: '?2', start: '?5' })},
            subscription_period_number = CASE
-             WHEN (usage_period_start IS NULL OR ?5 > usage_period_start OR (subscription_expires_at IS NOT NULL AND ?2 > subscription_expires_at))
-               THEN CASE
-                 WHEN ?6 IS NOT NULL AND (subscription_period_number IS NULL OR ?6 > subscription_period_number) THEN ?6
-                 WHEN ?6 IS NULL THEN NULL
-                 ELSE subscription_period_number
-               END
+             WHEN ?6 IS NOT NULL AND (usage_period_start IS NULL OR ?5 > usage_period_start OR (subscription_expires_at IS NOT NULL AND ?2 > subscription_expires_at)) AND (subscription_period_number IS NULL OR ?6 > subscription_period_number) THEN ?6
+             WHEN ?6 IS NULL AND (usage_period_start IS NULL OR ?5 > usage_period_start) THEN NULL
              ELSE subscription_period_number
            END,
            updated_at = ?3
