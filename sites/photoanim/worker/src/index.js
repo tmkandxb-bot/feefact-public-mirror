@@ -2084,9 +2084,16 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           );
           // If the atomic guard skipped revocation because the SAME period's subscription.renewed
           // landed mid-flight (no newer period > refundPeriod exists), revoke against the fresh period snapshot.
+          // Read freshCode BEFORE checking webhook_events/waffo_payments: because subscription.renewed inserts
+          // its webhook_events row before updating credit_codes, any newer renewal reflected in freshCode is
+          // guaranteed to appear in renAfter, and any newer renewal landing after freshCode will miss the CAS.
           if (shouldRevokePeriod && !actuallyTerminated && Number.isInteger(refundPeriod)) {
+            const freshCode = await env.DB.prepare(
+              `SELECT usage_period_start, subscription_expires_at FROM credit_codes
+               WHERE mode = ?1 AND ((?2 IS NOT NULL AND subscription_id = ?2) OR (?3 IS NOT NULL AND id = ?3))`
+            ).bind(mode, subscriptionId || null, targetCodeId).first();
             let maxAfter = maxPeriod;
-            if (rawWaffoOrderId) {
+            if (freshCode && rawWaffoOrderId) {
               const mpRow = await env.DB.prepare(
                 `SELECT MAX(period_number) AS max_period FROM waffo_payments
                  WHERE waffo_order_id = ?1
@@ -2108,38 +2115,32 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                 } catch {}
               }
             }
-            if (maxAfter === null || maxAfter <= refundPeriod) {
-              const freshCode = await env.DB.prepare(
-                `SELECT usage_period_start, subscription_expires_at FROM credit_codes
-                 WHERE mode = ?1 AND ((?2 IS NOT NULL AND subscription_id = ?2) OR (?3 IS NOT NULL AND id = ?3))`
-              ).bind(mode, subscriptionId || null, targetCodeId).first();
-              if (freshCode) {
-                const retryRevoke = await env.DB.prepare(
-                  `UPDATE credit_codes
-                   SET subscription_status = 'refunded',
-                       subscription_expires_at = ?1,
-                       updated_at = ?1
-                   WHERE mode = ?2 AND (
-                     (?3 IS NOT NULL AND subscription_id = ?3)
-                     OR (?4 IS NOT NULL AND id = ?4)
-                   )
-                     AND COALESCE(usage_period_start, '') = ?5
-                     AND COALESCE(subscription_expires_at, '') = ?6
-                     AND (
-                       ?8 = ''
-                       OR NOT EXISTS (
-                         SELECT 1 FROM waffo_payments wp
-                         WHERE wp.waffo_order_id = ?8 AND wp.period_number > ?7
-                           AND ((?2 = 'live' AND wp.payment_id LIKE 'live:%') OR (?2 = 'test' AND wp.payment_id NOT LIKE 'live:%'))
-                       )
-                     )`
-                ).bind(
-                  nowIso, mode, subscriptionId || null, targetCodeId,
-                  freshCode.usage_period_start || '', freshCode.subscription_expires_at || '',
-                  refundPeriod, rawWaffoOrderId || ''
-                ).run();
-                actuallyTerminated = Boolean(retryRevoke && retryRevoke.meta && retryRevoke.meta.changes > 0);
-              }
+            if (freshCode && (maxAfter === null || maxAfter <= refundPeriod)) {
+              const retryRevoke = await env.DB.prepare(
+                `UPDATE credit_codes
+                 SET subscription_status = 'refunded',
+                     subscription_expires_at = ?1,
+                     updated_at = ?1
+                 WHERE mode = ?2 AND (
+                   (?3 IS NOT NULL AND subscription_id = ?3)
+                   OR (?4 IS NOT NULL AND id = ?4)
+                 )
+                   AND COALESCE(usage_period_start, '') = ?5
+                   AND COALESCE(subscription_expires_at, '') = ?6
+                   AND (
+                     ?8 = ''
+                     OR NOT EXISTS (
+                       SELECT 1 FROM waffo_payments wp
+                       WHERE wp.waffo_order_id = ?8 AND wp.period_number > ?7
+                         AND ((?2 = 'live' AND wp.payment_id LIKE 'live:%') OR (?2 = 'test' AND wp.payment_id NOT LIKE 'live:%'))
+                     )
+                   )`
+              ).bind(
+                nowIso, mode, subscriptionId || null, targetCodeId,
+                freshCode.usage_period_start || '', freshCode.subscription_expires_at || '',
+                refundPeriod, rawWaffoOrderId || ''
+              ).run();
+              actuallyTerminated = Boolean(retryRevoke && retryRevoke.meta && retryRevoke.meta.changes > 0);
             }
           }
           const effectiveHistorical = isHistoricalPeriod || (shouldRevokePeriod && !actuallyTerminated);
