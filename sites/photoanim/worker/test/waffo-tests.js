@@ -915,6 +915,40 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
   const p7Row = env.DB._db.prepare('SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE code = ?').get(pro7.code);
   assert.equal(p7Row.subscription_status, 'active');
   assert.equal(p7Row.subscription_expires_at, '2027-03-13T00:00:00.000Z');
+
+  // Interleaving concurrency test 3: Period 2 refund arrives before Period 2's first subscription.renewed,
+  // pauses before DB.batch, Period 2's first subscription.renewed commits in between, then Period 2 refund resumes
+  // -> must still revoke Period 2 (same period, not historical) rather than leaving Pro active.
+  const pro8 = await buyPro(env, { orderId: 'ORD_pro_ref8' });
+  let releaseSameBatch;
+  let samePaused;
+  const samePausedPromise = new Promise(r => { samePaused = r; });
+  const sameGate = new Promise(r => { releaseSameBatch = r; });
+  const pausedSameDb = {
+    _db: env.DB._db,
+    prepare: sql => env.DB.prepare(sql),
+    async batch(stmts) {
+      samePaused();
+      await sameGate;
+      return env.DB.batch(stmts);
+    },
+  };
+  const p8RefPromise = webhook({ ...env, DB: pausedSameDb }, evt('refund.succeeded', 'REF_pro8_p2', {
+    orderId: 'ORD_pro_ref8', paymentId: 'PAY_pro8_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch });
+  await samePausedPromise;
+  const p8Renew2 = await (await webhook(env, evt('subscription.renewed', 'ORD_pro_ref8-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref8', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') })).json();
+  assert.equal(p8Renew2.renewed, true);
+  releaseSameBatch();
+  const p8RefRes = await (await p8RefPromise).json();
+  assert.equal(p8RefRes.refunded, true);
+  assert.equal(p8RefRes.subscriptionTerminated, true);
+  assert.equal(p8RefRes.historicalPeriod, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro8.code).subscription_status, 'refunded');
 });
 
 test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {
