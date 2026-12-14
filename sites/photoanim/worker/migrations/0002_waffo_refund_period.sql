@@ -32,7 +32,9 @@ UPDATE credit_codes
 SET subscription_period_number = COALESCE(
   (
     SELECT CASE
-      WHEN COUNT(DISTINCT CAST(json_extract(we.payload, '$.data.periodNumber') AS INTEGER)) = 1
+      WHEN COUNT(*) > 0
+        AND SUM(CASE WHEN json_extract(we.payload, '$.data.periodNumber') IS NULL THEN 1 ELSE 0 END) = 0
+        AND COUNT(DISTINCT CAST(json_extract(we.payload, '$.data.periodNumber') AS INTEGER)) = 1
         THEN MAX(CAST(json_extract(we.payload, '$.data.periodNumber') AS INTEGER))
       ELSE NULL
     END
@@ -52,7 +54,6 @@ SET subscription_period_number = COALESCE(
             AND we.order_ref = o.id
         )
       )
-      AND json_extract(we.payload, '$.data.periodNumber') IS NOT NULL
       AND credit_codes.usage_period_start IS NOT NULL
       AND strftime('%Y-%m-%dT%H:%M:%fZ', credit_codes.usage_period_start) =
           strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(we.payload, '$.data.currentPeriodStart'))

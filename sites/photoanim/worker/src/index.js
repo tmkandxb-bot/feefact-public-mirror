@@ -1738,8 +1738,12 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
        SET subscription_status = 'active',
            ${proPeriodSetSql({ end: '?2', start: '?5' })},
            subscription_period_number = CASE
-             WHEN ?6 IS NOT NULL AND (usage_period_start IS NULL OR ?5 >= usage_period_start) AND (subscription_period_number IS NULL OR ?6 > subscription_period_number) THEN ?6
-             WHEN ?6 IS NULL AND (usage_period_start IS NULL OR ?5 > usage_period_start) THEN NULL
+             WHEN (usage_period_start IS NULL OR ?5 > usage_period_start OR (subscription_expires_at IS NOT NULL AND ?2 > subscription_expires_at))
+               THEN CASE
+                 WHEN ?6 IS NOT NULL AND (subscription_period_number IS NULL OR ?6 > subscription_period_number) THEN ?6
+                 WHEN ?6 IS NULL THEN NULL
+                 ELSE subscription_period_number
+               END
              ELSE subscription_period_number
            END,
            updated_at = ?3
@@ -1893,14 +1897,15 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           } else if (rawWaffoOrderId) {
             const renRow = await env.DB.prepare(
               `SELECT CASE
-                 WHEN COUNT(DISTINCT CAST(json_extract(payload, '$.data.periodNumber') AS INTEGER)) = 1
+                 WHEN COUNT(*) > 0
+                   AND SUM(CASE WHEN json_extract(payload, '$.data.periodNumber') IS NULL THEN 1 ELSE 0 END) = 0
+                   AND COUNT(DISTINCT CAST(json_extract(payload, '$.data.periodNumber') AS INTEGER)) = 1
                    THEN MAX(CAST(json_extract(payload, '$.data.periodNumber') AS INTEGER))
                  ELSE NULL
                END AS max_period
                FROM webhook_events
                WHERE mode = ?1 AND event_type IN ('subscription.renewed', 'subscription.recovered')
                  AND (order_ref = ?2 OR (?3 IS NOT NULL AND order_ref = ?3))
-                 AND json_extract(payload, '$.data.periodNumber') IS NOT NULL
                  AND strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(payload, '$.data.currentPeriodStart')) =
                      strftime('%Y-%m-%dT%H:%M:%fZ', ?4)`
             ).bind(mode, rawWaffoOrderId, order ? order.id : null, subCreditCode.usage_period_start).first();

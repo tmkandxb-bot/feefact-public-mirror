@@ -1108,6 +1108,13 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
     currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
   }), { now: Date.parse('2027-02-13T09:00:00Z') });
   assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro14.code).subscription_period_number, null);
+  // QA Round 12: Same-period replay (start/end do NOT advance) with periodNumber: 4 must NOT
+  // overwrite subscription_period_number from NULL to 4 or bypass pending_refund_reviews.
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref14-p3-same-dates-pn4', {
+    orderId: 'ORD_pro_ref14', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 4,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-14T09:00:00Z') });
+  assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro14.code).subscription_period_number, null);
 
   // QA Round 10 Case 1+2: Indeterminate Pro refunds (no periodNumber + no confirmed paymentId period
   // mapping, OR active subscription with NULL subscription_period_number for non-Period-1 refund)
