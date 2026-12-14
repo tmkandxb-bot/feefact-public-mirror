@@ -1933,6 +1933,10 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             ).bind(refundKey, order ? order.id : null, paymentId, rawRefund, currency, receiptIsPartial ? 1 : 0, nowIso),
           ];
           if (isInitialOrderCharge) {
+            // A historical-period full refund leaves a newer paid renewal active, so keep the
+            // subscription order recoverable ('partially_refunded') while subscription_payments
+            // records the historical charge's exact 'refunded' status.
+            const orderMirrorStatus = isHistoricalPeriod ? 'partially_refunded' : nextStatus;
             stmts.push(
               env.DB.prepare(
                 `UPDATE orders
@@ -1946,7 +1950,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                    AND provider = 'waffo'
                    AND status IN ('paid', 'partially_refunded')
                    AND changes() > 0`
-              ).bind(order.id, nextStatus, nextRefundedAmount, nowIso, currency, mode, paymentId)
+              ).bind(order.id, orderMirrorStatus, nextRefundedAmount, nowIso, currency, mode, paymentId)
             );
           }
         } else if (order && (order.status === 'paid' || order.status === 'partially_refunded')) {

@@ -796,6 +796,14 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
   assert.equal(p4Ref.waffoCancelled, false);
   assert.equal(cancelCalls.length, cancelsBeforePro4);
   assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro4.code).subscription_status, 'active');
+  // Full refund of historical period 1 must not block recovering the active Pro code
+  const recPro4 = await (await handleCreditsRecover(new Request('https://photoanim.net/api/credits/recover', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'buyer@example.com', orderId: pro4.co.body.orderId }),
+  }), env)).json();
+  assert.equal(recPro4.recovered, true);
+  assert.equal(recPro4.creditCode, pro4.code);
 });
 
 test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {
