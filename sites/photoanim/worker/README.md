@@ -96,6 +96,8 @@ Use the Waffo dashboard's matching Test or Production API key, products, and web
 
 **Before enabling Live:** Coordinate the Worker and static release. The current static checkout dialogs say no real charge will be made, so do not turn on Live on a route served by those dialogs until the static copy reflects Live checkout.
 
+- [ ] Verify in the Waffo dashboard that the Live webhook for `https://photoanim.net/api/waffo-webhook` subscribes to `refund.succeeded` in addition to the existing payment and subscription events.
+
 ## Setup (default Test Mode)
 
 1. Create the D1 database and apply the schema:

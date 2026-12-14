@@ -1133,11 +1133,12 @@
               : 'Checkout is now in Test Mode (no real charge). Review the notice above and click Continue again to confirm.'
           );
         }
+        var token = crypto.randomUUID();
         els.checkoutMsg.textContent = 'Opening Waffo checkout…';
         return fetch('/api/checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ plan: plan, email: email, expectedMode: freshMode })
+          body: JSON.stringify({ plan: plan, email: email, expectedMode: freshMode, token: token })
         })
           .then(function (r) {
             return r.json().catch(function () { return {}; }).then(function (j) {
@@ -1156,7 +1157,7 @@
             }
             try {
               var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
-              orders.unshift({ orderId: res.data.orderId || '', plan: plan, at: Date.now() });
+              orders.unshift({ orderId: res.data.orderId || '', plan: plan, at: Date.now(), token: token });
               localStorage.setItem(STORAGE_ORDERS, JSON.stringify(orders.slice(0, 10)));
             } catch (e) {}
             window.location.href = res.data.checkoutUrl;

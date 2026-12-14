@@ -204,6 +204,26 @@ test('Waffo checkout: API Key session with the PhotoAnim test products and our o
   assert.equal(prod.seen.length, 0);
 });
 
+test('Waffo checkout requires an order token and order status rejects a different token', async () => {
+  const env = makeEnv();
+  for (const token of [undefined, 'too-short']) {
+    const res = await worker.fetch(new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      body: JSON.stringify({ plan: 'credits_200', email: 'buyer@example.com', expectedMode: 'test', token }),
+    }), env);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'Invalid checkout token.' });
+  }
+
+  const { body } = await checkout(env, 'credits_200');
+  const url = 'https://photoanim.net/api/order-status?order=' + body.orderId;
+  const wrongToken = await worker.fetch(new Request(url + '&token=' + 'x'.repeat(32)), env);
+  assert.equal(wrongToken.status, 404);
+  const ownToken = await worker.fetch(new Request(url + '&token=' + TOKEN), env);
+  assert.equal(ownToken.status, 200);
+  assert.deepEqual(await ownToken.json(), { paid: false, status: 'pending', plan: 'credits_200' });
+});
+
 test('Waffo defaults to Test on unset or blank WAFFO_MODE, even when Live settings exist', async () => {
   const env = makeEnv(waffoLiveEnv());
   delete env.WAFFO_MODE;
