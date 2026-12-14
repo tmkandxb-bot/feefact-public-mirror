@@ -779,6 +779,23 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
   assert.deepEqual({ ...ord3 }, { status: 'partially_refunded', refunded_amount_cents: 500 });
   const sumRef = env.DB._db.prepare('SELECT SUM(amount_cents) AS total FROM processed_refunds WHERE order_id = ?').get(pro3.co.body.orderId);
   assert.equal(sumRef.total, 1000);
+
+  // Renewal webhook arriving before its payment receipt still marks prior-period refund as historical
+  const pro4 = await buyPro(env, { orderId: 'ORD_pro_ref4' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref4-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref4', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') });
+  const cancelsBeforePro4 = cancelCalls.length;
+  const p4Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro4_p1', {
+    orderId: 'ORD_pro_ref4', paymentId: 'PAY_pro4_p1', periodNumber: 1,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: fakeCancel(200) })).json();
+  assert.equal(p4Ref.historicalPeriod, true);
+  assert.equal(p4Ref.subscriptionTerminated, false);
+  assert.equal(p4Ref.waffoCancelled, false);
+  assert.equal(cancelCalls.length, cancelsBeforePro4);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro4.code).subscription_status, 'active');
 });
 
 test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {

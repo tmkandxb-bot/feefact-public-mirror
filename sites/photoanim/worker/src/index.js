@@ -1772,8 +1772,25 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                  AND ((?2 = 'live' AND payment_id LIKE 'live:%') OR (?2 = 'test' AND payment_id NOT LIKE 'live:%'))`
             ).bind(rawWaffoOrderId, mode).first()
           : null;
-        const maxPeriod = maxPeriodRow && Number.isInteger(maxPeriodRow.max_period) ? maxPeriodRow.max_period : null;
-        const isHistoricalPeriod = Number.isInteger(refundPeriod) && Number.isInteger(maxPeriod) && refundPeriod < maxPeriod;
+        let maxPeriod = maxPeriodRow && Number.isInteger(maxPeriodRow.max_period) ? maxPeriodRow.max_period : null;
+        if (rawWaffoOrderId) {
+          const renewalEvents = await env.DB.prepare(
+            `SELECT payload FROM webhook_events
+             WHERE mode = ?1 AND event_type IN ('subscription.renewed', 'subscription.recovered')
+               AND (order_ref = ?2 OR (?3 IS NOT NULL AND order_ref = ?3))`
+          ).bind(mode, rawWaffoOrderId, order ? order.id : null).all();
+          for (const row of (renewalEvents && renewalEvents.results) || []) {
+            try {
+              const ev = JSON.parse(row.payload);
+              const pn = ev && ev.data && ev.data.periodNumber;
+              if (Number.isInteger(pn) && (maxPeriod === null || pn > maxPeriod)) maxPeriod = pn;
+            } catch {}
+          }
+        }
+        const isHistoricalPeriod = Boolean(
+          (Number.isInteger(refundPeriod) && Number.isInteger(maxPeriod) && refundPeriod < maxPeriod) ||
+          (refundPeriod === 1 && subCreditCode && subCreditCode.usage_period_start)
+        );
 
         const targetCodeId = (subCreditCode && subCreditCode.id) || (order && order.credit_code_id) || null;
         let waffoCancelled = false;
