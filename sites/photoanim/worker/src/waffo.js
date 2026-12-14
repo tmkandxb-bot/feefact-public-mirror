@@ -1,5 +1,5 @@
 // Waffo (Pancake) helpers for the PhotoAnim Worker: API Key request signing, Prompt Sift
-// content-safety scans, Test Mode checkout sessions and webhook signature verification.
+// content-safety scans, checkout sessions and webhook signature verification.
 // WebCrypto only, no SDK. Docs (read 2026-12-12):
 //   https://docs.waffo.ai/api-reference/authentication
 //   https://docs.waffo.ai/api-reference/endpoints/content-safety/scan-prompt
@@ -17,12 +17,32 @@ export const SCAN_ACTIONS = Object.freeze(['allow', 'review', 'block']);
 // Retries replay the original `t`, and the last retry lands 31+ minutes after the first delivery.
 export const WEBHOOK_TOLERANCE_MS = 45 * 60 * 1000;
 
-export function isWaffoTestMode(env) {
-  return String((env && env.WAFFO_ENVIRONMENT) || '').trim().toLowerCase() === 'test';
+export function resolveWaffoMode(env) {
+  const mode = String(env?.WAFFO_MODE ?? '').trim().toLowerCase();
+  if (!mode || mode === 'test') return 'test';
+  return mode === 'live' ? 'live' : null;
+}
+
+export function waffoConfig(env) {
+  const mode = resolveWaffoMode(env);
+  if (!mode) return null;
+  const prefix = mode === 'live' ? 'WAFFO_LIVE_' : 'WAFFO_';
+  const value = name => String(env?.[prefix + name] ?? '').trim();
+  return {
+    mode,
+    storeId: value('STORE_ID'),
+    creditsProductId: value('PRODUCT_ID_CREDITS_200'),
+    proProductId: value('PRODUCT_ID_PRO_MONTHLY'),
+    merchantId: value('MERCHANT_ID'),
+    privateKey: value('PRIVATE_KEY'),
+    webhookPublicKey: value('WEBHOOK_PUBLIC_KEY'),
+  };
 }
 
 export function isWaffoApiConfigured(env) {
-  return Boolean(env && String(env.WAFFO_MERCHANT_ID || '').trim() && String(env.WAFFO_PRIVATE_KEY || '').trim());
+  const config = waffoConfig(env);
+  return Boolean(config?.merchantId && config.privateKey &&
+    (config.mode === 'test' || (config.storeId && config.creditsProductId && config.proProductId && config.webhookPublicKey)));
 }
 
 function bytesToB64(bytes) {
@@ -85,13 +105,14 @@ async function sha256B64(text) {
 
 // canonicalRequest = METHOD \n PATH \n TIMESTAMP \n SHA256_BASE64(BODY), signed RSA-SHA256.
 export async function signWaffoRequest(env, method, path, body, nowMs = Date.now()) {
+  const config = waffoConfig(env);
   const timestamp = String(Math.floor(nowMs / 1000));
   const canonical = `${method}\n${path}\n${timestamp}\n${await sha256B64(body)}`;
-  const key = await importPrivateKey(env.WAFFO_PRIVATE_KEY);
+  const key = await importPrivateKey(config.privateKey);
   const signature = bytesToB64(new Uint8Array(await crypto.subtle.sign(RSA, key, enc.encode(canonical))));
   return {
     'Content-Type': 'application/json',
-    'X-Merchant-Id': String(env.WAFFO_MERCHANT_ID).trim(),
+    'X-Merchant-Id': config.merchantId,
     'X-Timestamp': timestamp,
     'X-Signature': signature,
   };
@@ -133,7 +154,7 @@ export async function scanPrompt(env, prompt, fetchFn = fetch, nowMs = Date.now(
   };
 }
 
-// Checkout with the API Key (bound to Test Mode when created), so `metadata` and
+// Checkout with the mode-specific API Key, so `metadata` and
 // `orderMerchantExternalId` are kept and come back on the webhooks; Store Slug auth drops them.
 export async function createWaffoCheckoutSession(env, params, fetchFn = fetch, nowMs = Date.now()) {
   const payload = {
@@ -151,7 +172,7 @@ export async function createWaffoCheckoutSession(env, params, fetchFn = fetch, n
   }
   // The returned URL carries no environment flag; Waffo requires ?test=true on test-mode sessions.
   const url = new URL(data.checkoutUrl);
-  if (isWaffoTestMode(env)) url.searchParams.set('test', 'true');
+  if (resolveWaffoMode(env) === 'test') url.searchParams.set('test', 'true');
   return { sessionId: data.sessionId, checkoutUrl: url.toString() };
 }
 
