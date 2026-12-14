@@ -1839,7 +1839,11 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         ? await env.DB.prepare(
             'SELECT * FROM credit_codes WHERE subscription_id = ?1 AND mode = ?2'
           ).bind(subscriptionId, mode).first()
-        : null;
+        : (order && order.credit_code_id
+          ? await env.DB.prepare(
+              'SELECT * FROM credit_codes WHERE id = ?1 AND mode = ?2'
+            ).bind(order.credit_code_id, mode).first()
+          : null);
 
       if (!order && !subCreditCode) {
         // Out-of-order refund.succeeded (e.g. without orderMerchantExternalId) may arrive
@@ -1913,8 +1917,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           ((refundPeriod === null || activePeriod === null) && subCreditCode && subCreditCode.usage_period_start && refundEventTime < subCreditCode.usage_period_start)
         );
         const isFuturePeriod = Boolean(
-          (Number.isInteger(refundPeriod) && Number.isInteger(activePeriod) && refundPeriod > activePeriod) ||
-          ((refundPeriod === null || activePeriod === null) && subCreditCode && subCreditCode.subscription_expires_at && refundEventTime >= subCreditCode.subscription_expires_at)
+          (refundPeriod === null || activePeriod === null) && subCreditCode && subCreditCode.subscription_expires_at && refundEventTime >= subCreditCode.subscription_expires_at
         );
 
         // Validate refund amount and currency before changing any entitlement:
