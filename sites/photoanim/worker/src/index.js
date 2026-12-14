@@ -1866,7 +1866,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             ? subCreditCode.subscription_id.replace(/^live:/, '')
             : '');
         const paymentRow = paymentId
-          ? await env.DB.prepare('SELECT amount_cents, currency, period_number FROM waffo_payments WHERE payment_id = ?1')
+          ? await env.DB.prepare('SELECT amount_cents, currency, period_number, created_at FROM waffo_payments WHERE payment_id = ?1')
               .bind(waffoScopedId(mode, paymentId)).first()
           : null;
         const refundPeriod = Number.isInteger(data.periodNumber)
