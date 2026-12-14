@@ -1665,17 +1665,60 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
     const periodEnd = waffoPeriodEnd(data.currentPeriodEnd);
     const periodStart = waffoPeriodStart(data.currentPeriodStart);
     if (!periodEnd || !periodStart) return json({ error: 'Missing current period.' }, 422);
-    const r = await env.DB.prepare(
+    const renewalPeriod = Number.isInteger(data.periodNumber) ? data.periodNumber : null;
+    const existingSub = await env.DB.prepare(
+      'SELECT subscription_status, usage_period_start FROM credit_codes WHERE subscription_id = ?1 AND mode = ?2'
+    ).bind(subscriptionId, mode).first();
+    if (!existingSub) {
+      // Not activated here yet: ask Waffo to retry rather than drop the new period.
+      return json({ error: 'Subscription not known yet; retry.' }, 409);
+    }
+    if (existingSub.subscription_status === 'refunded') {
+      let alreadyRefundedPeriod = Boolean(
+        existingSub.usage_period_start && periodStart <= existingSub.usage_period_start
+      );
+      if (!alreadyRefundedPeriod && renewalPeriod !== null) {
+        const refundedPay = await env.DB.prepare(
+          `SELECT 1 FROM waffo_payments wp
+           JOIN subscription_payments sp ON sp.dodo_payment_id = 'waffo:' || wp.payment_id
+           WHERE wp.waffo_order_id = ?1 AND wp.period_number = ?2 AND sp.status = 'refunded'
+             AND ((?3 = 'live' AND wp.payment_id LIKE 'live:%') OR (?3 = 'test' AND wp.payment_id NOT LIKE 'live:%'))
+           LIMIT 1`
+        ).bind(waffoOrderId, renewalPeriod, mode).first();
+        if (refundedPay) alreadyRefundedPeriod = true;
+      }
+      if (!alreadyRefundedPeriod && renewalPeriod !== null) {
+        const orderForRenew = await findOrder();
+        const refEvents = await env.DB.prepare(
+          `SELECT payload FROM webhook_events
+           WHERE mode = ?1 AND event_type = 'refund.succeeded'
+             AND (order_ref = ?2 OR (?3 IS NOT NULL AND order_ref = ?3))`
+        ).bind(mode, waffoOrderId, orderForRenew ? orderForRenew.id : null).all();
+        for (const row of (refEvents && refEvents.results) || []) {
+          try {
+            const ev = JSON.parse(row.payload);
+            if (ev && ev.data && ev.data.periodNumber === renewalPeriod) {
+              const pid = typeof ev.data.paymentId === 'string' && ev.data.paymentId ? ev.data.paymentId : null;
+              if (!pid) { alreadyRefundedPeriod = true; break; }
+              const sp = await env.DB.prepare(
+                'SELECT status FROM subscription_payments WHERE dodo_payment_id = ?1'
+              ).bind(`waffo:${waffoScopedId(mode, pid)}`).first();
+              if (!sp || sp.status === 'refunded') { alreadyRefundedPeriod = true; break; }
+            }
+          } catch {}
+        }
+      }
+      if (alreadyRefundedPeriod) {
+        return json({ received: true, duplicate, ignored: 'period_already_refunded' });
+      }
+    }
+    await env.DB.prepare(
       `UPDATE credit_codes
        SET subscription_status = 'active',
            ${proPeriodSetSql({ end: '?2', start: '?5' })},
            updated_at = ?3
        WHERE subscription_id = ?1 AND mode = ?4`
     ).bind(subscriptionId, periodEnd, nowIso, mode, periodStart).run();
-    if (!r.meta || r.meta.changes === 0) {
-      // Not activated here yet: ask Waffo to retry rather than drop the new period.
-      return json({ error: 'Subscription not known yet; retry.' }, 409);
-    }
     return json({ received: true, duplicate, renewed: true });
   }
 
