@@ -65,6 +65,14 @@ function completed(subtotal, extra = {}) {
   };
 }
 
+function refund(orderId = 'ORD_1', extra = {}) {
+  return {
+    eventType: 'refund.succeeded', eventId: 'REF_1', storeId: 'STO_1', mode: 'test',
+    data: { orderId, refundStatus: 'succeeded', refundedAmount: '19.00' },
+    ...extra,
+  };
+}
+
 async function status(env, orderId, token = TOKEN, applicantHash = APPLICANT) {
   const r = await handleOrderStatus(new Request(`https://myform413.com/api/order-status?order=${orderId}&applicant=${applicantHash}`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -281,4 +289,70 @@ test('webhook: a redelivery after a failed order update still marks the order pa
   env.DB = db;
   assert.equal((await handleWebhook(signedWebhook(ev), env)).status, 200);
   assert.equal((await status(env, orderId)).paid, true);
+});
+
+test('refund revokes only the matching download and recovery, without repricing later purchases', async () => {
+  const env = makeEnv();
+  const first = (await checkout(env, 'a@example.com')).body;
+  await handleWebhook(signedWebhook(completed('19.00')), env);
+  const other = (await checkout(env, 'a@example.com', OTHER_APPLICANT)).body;
+  const payment = completed('29.00', { eventId: 'PAY_2' });
+  payment.data.orderId = 'ORD_2';
+  await handleWebhook(signedWebhook(payment), env);
+  const recover = () => handleRecovery(new Request('https://myform413.com/api/recover', {
+    method: 'POST', body: JSON.stringify({ email: 'a@example.com', applicantHash: APPLICANT, recoveryCode: TOKEN }),
+  }), env);
+  assert.equal((await recover()).status, 200);
+
+  const event = refund('ORD_2');
+  assert.deepEqual(await (await handleWebhook(signedWebhook(event), env)).json(), { received: true, duplicate: false });
+  assert.equal((await status(env, other.orderId, TOKEN, OTHER_APPLICANT)).paid, false);
+  assert.equal((await status(env, first.orderId)).paid, true);
+  assert.equal((await recover()).status, 200);
+  assert.deepEqual(await (await handleWebhook(signedWebhook(event), env)).json(), { received: true, duplicate: true });
+  assert.deepEqual(await (await handleWebhook(signedWebhook({ ...event, eventId: 'REF_2' }), env)).json(),
+    { received: true, duplicate: true });
+  await handleWebhook(signedWebhook(payment), env);
+  assert.equal((await status(env, other.orderId, TOKEN, OTHER_APPLICANT)).paid, false);
+
+  await handleWebhook(signedWebhook(refund('ORD_1', { eventId: 'REF_3' })), env);
+  assert.equal((await status(env, first.orderId)).paid, false);
+  assert.equal((await recover()).status, 404);
+  assert.equal((await checkout(env, 'a@example.com')).body.amount, '29.00');
+});
+
+test('refund validation rejects bad signatures and missing IDs and ignores other stores, modes and statuses', async () => {
+  const env = makeEnv();
+  const { orderId } = (await checkout(env, 'a@example.com')).body;
+  await handleWebhook(signedWebhook(completed('19.00')), env);
+  for (const request of [
+    signedWebhook(refund(), { tamper: true }),
+    signedWebhook(refund(), { t: Date.now() - 46 * 60 * 1000 }),
+    new Request('https://myform413.com/api/waffo-webhook', { method: 'POST', body: JSON.stringify(refund()) }),
+  ]) assert.equal((await handleWebhook(request, env)).status, 401);
+  for (const event of [refund(''), refund('ORD_1', { eventId: undefined })]) {
+    assert.equal((await handleWebhook(signedWebhook(event), env)).status, 400);
+  }
+  for (const [event, ignored] of [
+    [refund('ORD_1', { storeId: 'STO_OTHER' }), 'store'],
+    [refund('ORD_1', { mode: 'prod' }), 'mode'],
+    [refund('ORD_1', { eventType: 'refund.failed' }), 'type or status'],
+    [refund('ORD_1', { data: { orderId: 'ORD_1', refundStatus: 'failed' } }), 'type or status'],
+  ]) {
+    assert.deepEqual(await (await handleWebhook(signedWebhook(event), env)).json(), { received: true, ignored });
+  }
+  assert.equal((await status(env, orderId)).paid, true);
+  assert.equal(await env.DB.prepare('SELECT event_id FROM webhook_refunds').first(), null);
+});
+
+test('refund for an unknown order is idempotent and prevents a later completion from granting access', async () => {
+  const env = makeEnv();
+  const { orderId } = (await checkout(env, 'a@example.com')).body;
+  const event = refund();
+  assert.deepEqual(await (await handleWebhook(signedWebhook(event), env)).json(), { received: true, duplicate: false });
+  assert.deepEqual(await (await handleWebhook(signedWebhook(event), env)).json(), { received: true, duplicate: true });
+  assert.equal((await status(env, orderId)).paid, false);
+  await handleWebhook(signedWebhook(completed('19.00')), env);
+  assert.equal((await status(env, orderId)).paid, false);
+  assert.equal((await env.DB.prepare('SELECT status FROM orders WHERE id = ?1').bind(orderId).first()).status, 'refunded');
 });

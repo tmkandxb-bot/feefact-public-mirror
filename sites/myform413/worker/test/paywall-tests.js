@@ -100,7 +100,7 @@ test('paywall permits free re-download by the same normalized applicant name, no
   await returned.btn.click();
   assert.equal(returned.downloads(), 2);
   assert.equal(JSON.parse(storage.get(DRAFT)).personal.name, 'FIRST APPLICANT');
-  assert.deepEqual(statusChecks, [paidApplicant]);
+  assert.deepEqual(statusChecks, [paidApplicant, paidApplicant]);
 
   returned.edit('Different Applicant');
   await returned.btn.click();
@@ -114,7 +114,7 @@ test('paywall permits free re-download by the same normalized applicant name, no
   fresh.edit('First Applicant');
   await fresh.btn.click();
   assert.equal(fresh.downloads(), 1);
-  assert.deepEqual(statusChecks, [paidApplicant, paidApplicant]);
+  assert.deepEqual(statusChecks, [paidApplicant, paidApplicant, paidApplicant]);
   assert.equal(checkout.length, 1);
 });
 
@@ -202,6 +202,19 @@ test('a new browser can restore the paid download with the original email, appli
   await page.restore.click();
   await page.btn.click();
   assert.equal(page.downloads(), 1);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.equal(calls[0], '/api/recover');
+});
+
+test('a refunded order blocks re-downloads even in a tab that already downloaded the PDF', async () => {
+  const applicantHash = createHash('sha256').update('first applicant').digest('hex');
+  const orders = new Map([[ORDER_PREFIX + applicantHash, JSON.stringify([{ orderId: 'order', token: 'token' }])]]);
+  let paid = true;
+  const page = loadPage(new Map(), orders, async () => ({ json: async () => ({ paid }) }));
+  page.edit('First Applicant');
+  await page.btn.click();
+  assert.equal(page.downloads(), 1);
+  paid = false;
+  await page.btn.click();
+  assert.equal(page.downloads(), 1);
 });

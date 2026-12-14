@@ -7,6 +7,7 @@
   var PREPARED_PREFIX = 'mf413.preparedCheckout.';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
   var btn, panel, unlockedApplicant = '', preparedApplicant = '';
+  var forwardingDownload = false;
 
   function randomId(bytes) {
     var b = new Uint8Array(bytes); crypto.getRandomValues(b);
@@ -222,16 +223,22 @@
     btn = document.getElementById('downloadBtn');
     if (!btn || btn.dataset.downloadMode !== 'test-checkout') return;
     buildPanel();
+    var downloadLabel = btn.textContent;
     // Capture phase: runs before app.js's own click handler on the button.
     btn.addEventListener('click', function (e) {
+      if (forwardingDownload) return;
       var name = applicantName();
-      if (name && unlockedApplicant === name) return;
       e.stopImmediatePropagation(); e.preventDefault();
-      // A payment may have been confirmed since the page loaded: ask again before offering checkout.
       return (async function () {
         var hash = name ? await applicantHash(name) : '';
-        if (await paidSinceLoad(name, hash)) { btn.click(); return; }
+        if (await paidSinceLoad(name, hash)) {
+          forwardingDownload = true;
+          try { btn.click(); } finally { forwardingDownload = false; }
+          return;
+        }
         if (name !== applicantName()) return;
+        unlockedApplicant = '';
+        btn.textContent = downloadLabel;
         panel.hidden = false; panel.querySelector('.pw-email').focus();
         if (name && resumePrepared(name, hash)) return;
         setMsg(name ? '' : 'Enter the applicant’s full name before checkout.', !name);
@@ -240,7 +247,6 @@
 
     var hadDraft = restoreDraft();
     var nameField = document.querySelector('[data-g="personal"][data-k="name"]');
-    var downloadLabel = btn.textContent;
     document.addEventListener('input', function (e) {
       if (e.target.matches('[data-g][data-k], [data-arr][data-k]')) saveDraft();
       if (e.target === nameField && preparedApplicant && preparedApplicant !== applicantName()) {

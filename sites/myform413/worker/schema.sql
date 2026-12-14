@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS orders (
   amount_cents INTEGER NOT NULL,
   currency TEXT NOT NULL,
   mode TEXT NOT NULL CHECK (mode = 'test'),
-  status TEXT NOT NULL,              -- 'creating' | 'pending' | 'paid'
+  status TEXT NOT NULL,              -- 'creating' | 'pending' | 'paid' | 'refunded'
   waffo_session_id TEXT UNIQUE,
   waffo_order_id TEXT UNIQUE,
   created_at_ms INTEGER NOT NULL,
@@ -30,4 +30,9 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   event_at TEXT,
   received_at TEXT NOT NULL,
   processing_status TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS webhook_refunds (
+  event_id TEXT NOT NULL PRIMARY KEY,
+  waffo_order_id TEXT NOT NULL UNIQUE
 );

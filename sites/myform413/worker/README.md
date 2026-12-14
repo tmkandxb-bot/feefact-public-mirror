@@ -7,7 +7,7 @@ for a customer's first order. See `src/pricing.js`.
 | Route | What it does |
 | - | - |
 | `POST /api/checkout` | Takes `{email, token, applicantHash}`, reserves the email and saves the applicant hash before creating a Store Slug Test session, then saves the session ID and expiry before returning the URL and expiry. An active checkout for that email returns HTTP 409. |
-| `POST /api/waffo-webhook` | Verifies `X-Waffo-Signature` against the raw body (RSA-SHA256 over `${t}.${rawBody}`, 45-minute tolerance). Accepts successful `order.completed` events only for the configured Test store; stores selected fields, deduplicates by event and Waffo order IDs, and never stores the raw body. |
+| `POST /api/waffo-webhook` | Verifies `X-Waffo-Signature` against the raw body (RSA-SHA256 over `${t}.${rawBody}`, 45-minute tolerance) for both successful `order.completed` and `refund.succeeded` events from the configured Test store. Stores selected fields, deduplicates by event and Waffo order IDs, and never stores the raw body. |
 | `GET /api/order-status` | `{paid}` only when the order, applicant-name hash, and bearer token match. |
 | `POST /api/recover` | Returns the paid order ID only for the original checkout email, applicant-name hash, and private recovery code. Never creates a checkout. |
 
@@ -35,33 +35,61 @@ provider's expiry passes. We do not locally supersede a link the provider could
 still accept. The trusted session ID seam remains; the browser return URL cannot
 confirm payment.
 
+A successful refund revokes the entitlement for its Waffo order ID only,
+blocking new downloads and recovery. Refunds are recorded separately from
+payment events, so a refund delivered before payment confirmation still blocks
+that order from unlocking. Files already downloaded cannot be recalled.
+
 ## How "first order $19" is decided
 
-By email: an email with no paid order in this mode gets the $19 product, otherwise the
-$29 product. The browser cannot choose the tier. A different email gets $19 again.
+By email: an email with no previously paid order in this mode gets the $19
+product, otherwise the $29 product. A refunded order still counts as a previous
+purchase for pricing. The browser cannot choose the tier. A different email
+gets $19 again.
 
-## Setup still needed (Test Mode)
+## Deployment status
 
-None of this is in the repo, and no credential has been used so far:
+The public static site is deployed. Waffo qualification is approved, but that
+does not activate Live payments. This mirror is still Test-only: checkout
+sends `X-Environment: test`, webhook and Worker configuration reject other
+modes, and the D1 schema constrains payment data to `test`. The checked-in
+launch page keeps downloads free. Do not treat repository values as a copy of
+the deployed Cloudflare configuration.
 
-1. The MyForm413 Test storefront ID, public slug and two one-time product IDs
-   ($29.00 and $19.00 USD) are set in `wrangler.toml`. The signed product names
-   must match the names in `src/pricing.js`.
-2. `wrangler d1 create myform413`, put the id in `wrangler.toml`, then
-   `wrangler d1 execute myform413 --remote --file=schema.sql`.
-3. Configure `WAFFO_WEBHOOK_PUBLIC_KEY` with the Test webhook verification public key.
-   Store Slug checkout does not use an API key.
-4. Register `https://myform413.com/api/waffo-webhook` as the Test webhook for `order.completed`.
-5. Do not publish the paywall until the Worker is deployed and the Test Mode
-   flow has been verified end to end. The launch-period free-download copy remains
-   until production checkout goes live.
+Before the owner rolls this Worker update out to Test, apply `schema.sql` to
+the confirmed Test D1 binding so the additive `webhook_refunds` table exists.
+Keep `order.completed` subscribed and add `refund.succeeded` to the Test
+callback. Use a fresh schema for a new Test database; `CREATE TABLE IF NOT
+EXISTS` cannot upgrade a pre-Store-Slug orders table.
 
-Until the Worker is deployed, do not publish `paywall.js`: the download button would
-show the paywall with no working checkout behind it.
+## Live cutover (owner only)
 
-The Worker rejects configurations other than `WAFFO_ENVIRONMENT = "test"`.
-Use a fresh Test D1 schema; `CREATE TABLE IF NOT EXISTS` will not upgrade the
-pre-Store-Slug local schema.
+Do not deploy or switch modes from this PR. The requester and account owner
+handle the following after QA, Fee Watcher, and final approval:
+
+1. Confirm the actual MyForm413 store slug and Cloudflare D1 database ID with
+   the requester before filling `wrangler.toml`; do not infer them from the
+   URL, the Test values, or another store. Keep the existing $19/$29 prices
+   and product IDs unchanged in this PR.
+2. Review the Live-capable Worker and static paywall separately. Flipping
+   `WAFFO_ENVIRONMENT` alone will fail: the checkout header, webhook mode
+   check, D1 schema and queries, and download-mode gate must support an explicit
+   Live setup. Use a production D1 binding separate from Test, apply its
+   reviewed schema (including the refund table), and validate how a payment
+   maps to one local statement; the Test fallback does not prove session
+   identity.
+3. The owner sets up the Waffo Live (`prod`) webhook for MyForm413 at
+   `https://myform413.com/api/waffo-webhook`, subscribing to both
+   `order.completed` and `refund.succeeded`. Configure the corresponding
+   `WAFFO_WEBHOOK_PUBLIC_KEY` in the Worker runtime, not in the repository or
+   group chat. Verify the production Cloudflare routes and D1 binding before
+   enabling paid downloads.
+4. The owner runs controlled small real-payment acceptance: confirm the correct
+   amount and statement, download and recover it, refund it from Waffo, and
+   verify download and recovery are blocked only for that order (including
+   after webhook redelivery). Publish the approved paid-download copy only
+   after acceptance; if acceptance fails, halt cutover and keep or restore the
+   free-download entry point.
 
 ## Tests
 
