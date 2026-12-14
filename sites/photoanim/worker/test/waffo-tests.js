@@ -1108,13 +1108,23 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
     currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
   }), { now: Date.parse('2027-02-13T09:00:00Z') });
   assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro14.code).subscription_period_number, null);
-  // QA Round 12: Same-period replay (start/end do NOT advance) with periodNumber: 4 must NOT
-  // overwrite subscription_period_number from NULL to 4 or bypass pending_refund_reviews.
+  // QA Round 12/13: Same-start replay (even when currentPeriodEnd is 1 day later) with periodNumber: 4
+  // may extend subscription_expires_at, but must NOT overwrite subscription_period_number from NULL to 4
+  // or bypass pending_refund_reviews on a subsequent full refund.
   await webhook(env, evt('subscription.renewed', 'ORD_pro_ref14-p3-same-dates-pn4', {
     orderId: 'ORD_pro_ref14', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 4,
-    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-13',
   }), { now: Date.parse('2027-02-14T09:00:00Z') });
   assert.equal(env.DB._db.prepare('SELECT subscription_period_number FROM credit_codes WHERE code = ?').get(pro14.code).subscription_period_number, null);
+  assert.equal(env.DB._db.prepare('SELECT subscription_expires_at FROM credit_codes WHERE code = ?').get(pro14.code).subscription_expires_at, '2027-03-14T00:00:00.000Z');
+  const p14FullAfterExt = await (await webhook(env, evt('refund.succeeded', 'REF_pro14_after_ext_p3', {
+    orderId: 'ORD_pro_ref14', paymentId: 'PAY_pro14_p3_ext', periodNumber: 3,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }, { timestamp: '2027-02-15T00:00:00Z' }), { fetch: unexpectedFetch })).json();
+  assert.equal(p14FullAfterExt.manualReviewRequired, true);
+  assert.equal(p14FullAfterExt.reason, 'subscription_period_unknown');
+  assert.equal(p14FullAfterExt.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro14.code).subscription_status, 'active');
 
   // QA Round 10 Case 1+2: Indeterminate Pro refunds (no periodNumber + no confirmed paymentId period
   // mapping, OR active subscription with NULL subscription_period_number for non-Period-1 refund)
