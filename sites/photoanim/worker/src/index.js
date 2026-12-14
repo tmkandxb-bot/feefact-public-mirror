@@ -1291,6 +1291,18 @@ export async function handleCheckout(request, env, deps = {}) {
   if (!TOKEN_RE.test(token)) {
     return json({ error: 'Invalid checkout token.' }, 400, request, env);
   }
+  if (input && input.expectedMode !== undefined && input.expectedMode !== null && input.expectedMode !== '') {
+    const expectedMode = String(input.expectedMode).trim().toLowerCase();
+    if (expectedMode !== mode) {
+      return json({
+        error: mode === 'live'
+          ? 'Checkout is now in Live Mode (real USD charge). Please review the updated notice and confirm again.'
+          : 'Checkout is currently in Test Mode (no real charge). Please review the updated notice and confirm again.',
+        code: 'CHECKOUT_MODE_CHANGED',
+        mode,
+      }, 409, request, env);
+    }
+  }
 
   const productId = provider === 'waffo' ? waffoProductIdForPlan(env, plan.id) : productIdForPlan(env, plan.id);
   if (!productId) {
@@ -1723,11 +1735,13 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         : null;
 
       if (!order && !subCreditCode) {
-        await env.DB.prepare(
-          `INSERT OR IGNORE INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
-        ).bind(webhookKey, eventType, mode, orderRef || waffoOrderId, raw, nowIso).run();
-        return json({ received: true, duplicate: false, ignored: 'unknown_order' });
+        // Out-of-order refund.succeeded (e.g. without orderMerchantExternalId) may arrive
+        // before order.completed or subscription.activated. Return 409 without recording a
+        // webhook receipt so Waffo retries once the order is recorded.
+        return json({
+          error: 'Order not yet recorded; retry refund webhook.',
+          code: 'ORDER_NOT_FOUND_RETRY',
+        }, 409);
       }
 
       const isSubscriptionRefund = Boolean(subCreditCode || (order && order.plan === 'pro_monthly'));
@@ -1739,51 +1753,75 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           }, 409);
         }
 
-        const targetCodeId = (subCreditCode && subCreditCode.id) || (order && order.credit_code_id) || null;
-        if (subscriptionId || targetCodeId) {
-          await env.DB.prepare(
-            `UPDATE credit_codes
-             SET subscription_status = 'refunded',
-                 subscription_expires_at = ?1,
-                 updated_at = ?1
-             WHERE mode = ?2 AND (
-               (?3 IS NOT NULL AND subscription_id = ?3)
-               OR (?4 IS NOT NULL AND id = ?4)
-             )`
-          ).bind(nowIso, mode, subscriptionId || null, targetCodeId).run();
-        }
-
-        // Step 2: Stop future renewals at Waffo (refunding a payment leaves Waffo subscription
-        // status and willRenew unchanged). If cancellation fails, return 502 without recording
-        // financial refund totals or idempotency receipts so Waffo retries cleanly.
         const rawWaffoOrderId = waffoOrderId ||
           (order && order.waffo_order_id) ||
           (subCreditCode && subCreditCode.subscription_id
             ? subCreditCode.subscription_id.replace(/^live:/, '')
             : '');
-        if (rawWaffoOrderId) {
-          try {
-            await cancelWaffoSubscription(env, rawWaffoOrderId, deps.fetch);
-          } catch (cancelErr) {
-            console.error('Waffo subscription cancel error:', {
-              code: (cancelErr && cancelErr.code) || 'WAFFO_SUB_CANCEL_ERROR',
-              status: (cancelErr && cancelErr.status) || null,
-            });
-            return json({
-              error: 'Local subscription terminated, but Waffo cancellation failed; retry webhook.',
-              code: 'WAFFO_SUB_CANCEL_FAILED',
-              localTerminated: true,
-              waffoCancelled: false,
-            }, 502);
+        const paymentRow = paymentId
+          ? await env.DB.prepare('SELECT amount_cents, currency, period_number FROM waffo_payments WHERE payment_id = ?1')
+              .bind(waffoScopedId(mode, paymentId)).first()
+          : null;
+        const refundPeriod = Number.isInteger(data.periodNumber)
+          ? data.periodNumber
+          : (paymentRow && Number.isInteger(paymentRow.period_number) ? paymentRow.period_number : null);
+        const maxPeriodRow = rawWaffoOrderId
+          ? await env.DB.prepare(
+              `SELECT MAX(period_number) AS max_period FROM waffo_payments
+               WHERE waffo_order_id = ?1
+                 AND ((?2 = 'live' AND payment_id LIKE 'live:%') OR (?2 = 'test' AND payment_id NOT LIKE 'live:%'))`
+            ).bind(rawWaffoOrderId, mode).first()
+          : null;
+        const maxPeriod = maxPeriodRow && Number.isInteger(maxPeriodRow.max_period) ? maxPeriodRow.max_period : null;
+        const isHistoricalPeriod = Number.isInteger(refundPeriod) && Number.isInteger(maxPeriod) && refundPeriod < maxPeriod;
+
+        const targetCodeId = (subCreditCode && subCreditCode.id) || (order && order.credit_code_id) || null;
+        let waffoCancelled = false;
+        if (!isHistoricalPeriod) {
+          if (subscriptionId || targetCodeId) {
+            await env.DB.prepare(
+              `UPDATE credit_codes
+               SET subscription_status = 'refunded',
+                   subscription_expires_at = ?1,
+                   updated_at = ?1
+               WHERE mode = ?2 AND (
+                 (?3 IS NOT NULL AND subscription_id = ?3)
+                 OR (?4 IS NOT NULL AND id = ?4)
+               )`
+            ).bind(nowIso, mode, subscriptionId || null, targetCodeId).run();
+          }
+
+          // Step 2: Stop future renewals at Waffo (refunding a payment leaves Waffo subscription
+          // status and willRenew unchanged). If cancellation fails, return 502 without recording
+          // financial refund totals or idempotency receipts so Waffo retries cleanly.
+          if (rawWaffoOrderId) {
+            try {
+              await cancelWaffoSubscription(env, rawWaffoOrderId, deps.fetch);
+              waffoCancelled = true;
+            } catch (cancelErr) {
+              console.error('Waffo subscription cancel error:', {
+                code: (cancelErr && cancelErr.code) || 'WAFFO_SUB_CANCEL_ERROR',
+                status: (cancelErr && cancelErr.status) || null,
+              });
+              return json({
+                error: 'Local subscription terminated, but Waffo cancellation failed; retry webhook.',
+                code: 'WAFFO_SUB_CANCEL_FAILED',
+                localTerminated: true,
+                waffoCancelled: false,
+              }, 502);
+            }
           }
         }
 
         if (rawRefund === null || rawRefund <= 0 || !currency) {
           return json({
-            error: 'Subscription terminated, but refund amount/currency is incomplete; financial accounting left pending.',
+            error: isHistoricalPeriod
+              ? 'Historical subscription refund amount/currency is incomplete; financial accounting left pending.'
+              : 'Subscription terminated, but refund amount/currency is incomplete; financial accounting left pending.',
             code: 'REFUND_INCOMPLETE_DATA',
-            localTerminated: true,
-            waffoCancelled: Boolean(rawWaffoOrderId),
+            localTerminated: !isHistoricalPeriod,
+            waffoCancelled,
+            historicalPeriod: isHistoricalPeriod,
             accountingPending: true,
           }, 422);
         }
@@ -1794,12 +1832,10 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
               .bind(subPayKey).first()
           : null;
         if (subPayKey && !curSubPay) {
-          const wp = await env.DB.prepare('SELECT amount_cents, currency FROM waffo_payments WHERE payment_id = ?1')
-            .bind(waffoScopedId(mode, paymentId)).first();
           const seedAmount = (originalCharged !== null && originalCharged > 0)
             ? originalCharged
-            : ((wp && wp.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
-          const seedCurrency = String((wp && wp.currency) || orderBillingCurrency).toUpperCase();
+            : ((paymentRow && paymentRow.amount_cents) || (order && (order.paid_amount_cents || order.amount_cents)) || PLANS.pro_monthly.amountCents);
+          const seedCurrency = String((paymentRow && paymentRow.currency) || orderBillingCurrency).toUpperCase();
           await env.DB.prepare(
             `INSERT INTO subscription_payments (dodo_payment_id, dodo_subscription_id, order_id, amount_cents, currency, status, refunded_amount_cents, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, 'paid', 0, ?6)
@@ -1817,10 +1853,13 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         ).toUpperCase();
         if (currency !== payBillingCurrency || (priorRefundCurrency && currency !== priorRefundCurrency)) {
           return json({
-            error: 'Subscription terminated, but refund currency does not match payment currency.',
+            error: isHistoricalPeriod
+              ? 'Historical subscription refund currency does not match payment currency.'
+              : 'Subscription terminated, but refund currency does not match payment currency.',
             code: 'REFUND_CURRENCY_MISMATCH',
-            localTerminated: true,
-            waffoCancelled: Boolean(rawWaffoOrderId),
+            localTerminated: !isHistoricalPeriod,
+            waffoCancelled,
+            historicalPeriod: isHistoricalPeriod,
             accountingPending: true,
           }, 422);
         }
@@ -1837,8 +1876,9 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             return json({
               error: 'Subscription payment is already fully refunded or refund exceeds payment total; manual reconciliation required.',
               code: 'REFUND_RECONCILIATION_REQUIRED',
-              localTerminated: true,
-              waffoCancelled: Boolean(rawWaffoOrderId),
+              localTerminated: !isHistoricalPeriod,
+              waffoCancelled,
+              historicalPeriod: isHistoricalPeriod,
               reconciliationRequired: true,
               partial: receiptIsPartial,
               alreadyRefundedCents: prevRefunded,
@@ -1898,8 +1938,9 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             return json({
               error: 'Subscription order is already fully refunded or refund exceeds payment total; manual reconciliation required.',
               code: 'REFUND_RECONCILIATION_REQUIRED',
-              localTerminated: true,
-              waffoCancelled: Boolean(rawWaffoOrderId),
+              localTerminated: !isHistoricalPeriod,
+              waffoCancelled,
+              historicalPeriod: isHistoricalPeriod,
               reconciliationRequired: true,
               partial: receiptIsPartial,
               alreadyRefundedCents: prevRefunded,
@@ -1953,8 +1994,9 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             duplicate: false,
             refunded: true,
             partial: isPartial,
-            subscriptionTerminated: true,
-            waffoCancelled: Boolean(rawWaffoOrderId),
+            subscriptionTerminated: !isHistoricalPeriod,
+            waffoCancelled,
+            historicalPeriod: isHistoricalPeriod,
           });
         }
         const racedReceipt = await env.DB.prepare(

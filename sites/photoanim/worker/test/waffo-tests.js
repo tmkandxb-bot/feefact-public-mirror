@@ -609,11 +609,49 @@ test('Waffo refund.succeeded revokes 200-credit pack (full, partial, split, idem
   )).json();
   assert.equal(after2.creditsBalance, 0);
 
-  // Unknown order is ignored cleanly
-  const unk = await (await webhook(env, evt('refund.succeeded', 'REF_unknown', {
-    orderId: 'ORD_missing', currency: 'USD', refundedAmount: '4.99',
-  }))).json();
-  assert.equal(unk.ignored, 'unknown_order');
+  // Out-of-order refund WITHOUT orderMerchantExternalId arriving before order.completed returns 409
+  // without recording a webhook receipt, so retry after fulfillment revokes all 200 credits.
+  const co3 = await checkout(env, 'credits_200');
+  const oooNoExt = evt('refund.succeeded', 'REF_ooo_no_ext', {
+    orderId: 'ORD_ooo_no_ext', buyerEmail: 'buyer@example.com', currency: 'USD',
+    paymentId: 'PAY_ooo_no_ext', refundedAmount: '4.99', originalChargedAmount: '4.99',
+  });
+  const oooRes = await webhook(env, oooNoExt);
+  assert.equal(oooRes.status, 409);
+  assert.equal((await oooRes.json()).code, 'ORDER_NOT_FOUND_RETRY');
+  assert.equal(
+    env.DB._db.prepare('SELECT 1 FROM webhook_events WHERE webhook_id = ?').get('waffo:refund.succeeded:REF_ooo_no_ext'),
+    undefined
+  );
+  await webhook(env, evt('order.completed', 'PAY_ooo_no_ext', {
+    orderId: 'ORD_ooo_no_ext', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co3.body.orderId, chargedAmount: '4.99', amount: '4.99', total: '4.99',
+    paymentId: 'PAY_ooo_no_ext', paymentStatus: 'succeeded',
+  }));
+  const st3Before = await orderStatus(env, co3.body.orderId);
+  assert.equal(st3Before.creditsBalance, 200);
+  const oooRetry = await webhook(env, oooNoExt);
+  assert.equal(oooRetry.status, 200);
+  const oooRetryBody = await oooRetry.json();
+  assert.equal(oooRetryBody.duplicate, false);
+  assert.equal(oooRetryBody.refunded, true);
+  assert.equal(oooRetryBody.creditsRevoked, 200);
+  assert.equal((await orderStatus(env, co3.body.orderId)).status, 'refunded');
+  const after3 = await (await handleCreditsStatus(
+    new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': st3Before.creditCode } }), env
+  )).json();
+  assert.equal(after3.creditsBalance, 0);
+
+  // POST /api/checkout rejects mismatched expectedMode with 409 CHECKOUT_MODE_CHANGED
+  const modeMismatchRes = await handleCheckout(new Request('https://photoanim.net/api/checkout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plan: 'credits_200', email: 'buyer@example.com', token: TOKEN, expectedMode: 'live' }),
+  }), env, { now: () => T0 });
+  assert.equal(modeMismatchRes.status, 409);
+  const modeMismatchBody = await modeMismatchRes.json();
+  assert.equal(modeMismatchBody.code, 'CHECKOUT_MODE_CHANGED');
+  assert.equal(modeMismatchBody.mode, 'test');
 });
 
 test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on late renewal, and handles renewal refunds', async () => {
@@ -697,7 +735,8 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
   assert.equal(incBody.accountingPending, true);
   assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro2.code).subscription_status, 'refunded');
 
-  // Partial refunds across two separate Pro billing periods are tracked per payment, never combined against one charge
+  // Partial refunds across two separate Pro billing periods are tracked per payment, never combined against one charge;
+  // refunding historical period 1 when period 2 is already paid keeps active Pro access and does not cancel Waffo.
   const pro3 = await buyPro(env, { orderId: 'ORD_pro_ref3' });
   await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro3_p1', {
     orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p1', periodNumber: 1,
@@ -707,18 +746,31 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
     orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
     currency: 'USD', amount: '9.99', chargedAmount: '9.99',
   }));
+  const cancelsBeforeHist = cancelCalls.length;
   const p1Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p1', {
     orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p1', periodNumber: 1,
     currency: 'USD', refundedAmount: '5.00', originalChargedAmount: '9.99',
   }), { fetch: fakeCancel(200) })).json();
   assert.equal(p1Ref.refunded, true);
   assert.equal(p1Ref.partial, true);
+  assert.equal(p1Ref.historicalPeriod, true);
+  assert.equal(p1Ref.subscriptionTerminated, false);
+  assert.equal(p1Ref.waffoCancelled, false);
+  assert.equal(cancelCalls.length, cancelsBeforeHist);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro3.code).subscription_status, 'active');
+
+  // Refunding current period 2 revokes Pro immediately and cancels recurring billing at Waffo
   const p2Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p2', {
     orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
     currency: 'USD', refundedAmount: '5.00', originalChargedAmount: '9.99',
-  }), { fetch: fakeCancel(400, { errors: [{ message: 'Subscription cannot be canceled, current status: canceling' }] }) })).json();
+  }), { fetch: fakeCancel(200) })).json();
   assert.equal(p2Ref.refunded, true);
   assert.equal(p2Ref.partial, true);
+  assert.equal(p2Ref.historicalPeriod, false);
+  assert.equal(p2Ref.subscriptionTerminated, true);
+  assert.equal(p2Ref.waffoCancelled, true);
+  assert.equal(cancelCalls.length, cancelsBeforeHist + 1);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro3.code).subscription_status, 'refunded');
   const sp1 = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro3_p1');
   const sp2 = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro3_p2');
   assert.deepEqual({ ...sp1 }, { status: 'partially_refunded', refunded_amount_cents: 500 });
