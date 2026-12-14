@@ -654,56 +654,38 @@ test('Waffo refund.succeeded revokes 200-credit pack (full, partial, split, idem
   assert.equal(modeMismatchBody.mode, 'test');
 });
 
-test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on late renewal, and handles renewal refunds', async () => {
+test('Waffo refund.succeeded revokes Pro Monthly per refunded period without auto-canceling recurring billing', async () => {
   const env = makeEnv();
   const { co, code } = await buyPro(env, { orderId: 'ORD_pro_ref1' });
+  const unexpectedFetch = async () => { throw new Error('refund.succeeded must not call Waffo cancel-order'); };
 
   // Pro works before refund
   assert.equal((await convert(env, { code, images: 1, sift: fakeSift() })).status, 200);
 
-  // Refund revokes Pro immediately and cancels recurring billing at Waffo
-  const cancelCalls = [];
-  const fakeCancel = (status = 200, body = null) => async (url, init) => {
-    cancelCalls.push({ url, body: JSON.parse(init.body), headers: init.headers });
-    return new Response(JSON.stringify(body ?? { data: { orderId: JSON.parse(init.body).orderId, status: 'canceling' } }), {
-      status,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  };
+  // Full refund of current period revokes that period atomically without calling Waffo cancel-order;
+  // concurrent duplicate deliveries are idempotent (exactly one writes, the other returns duplicate: true).
   const refEvent = evt('refund.succeeded', 'REF_pro_1', {
     orderId: 'ORD_pro_ref1', orderStatus: 'active', buyerEmail: 'buyer@example.com', currency: 'USD',
     paymentId: 'PAY_pro_ref1', periodNumber: 1,
     refundedAmount: '9.99', amount: '9.99', originalChargedAmount: '9.99', total: '9.99',
     refundStatus: 'succeeded',
   });
-  // When Waffo cancel fails, local access is still revoked immediately and 502 asks Waffo to retry
-  const failRes = await webhook(env, refEvent, { fetch: fakeCancel(502, { errors: [{ message: 'Failed to cancel subscription' }] }) });
-  assert.equal(failRes.status, 502);
-  const failBody = await failRes.json();
-  assert.equal(failBody.code, 'WAFFO_SUB_CANCEL_FAILED');
-  assert.equal(failBody.localTerminated, true);
-  assert.equal(failBody.waffoCancelled, false);
-  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(code).subscription_status, 'refunded');
+  const [c1, c2] = await Promise.all([
+    webhook(env, refEvent, { fetch: unexpectedFetch }),
+    webhook(env, refEvent, { fetch: unexpectedFetch }),
+  ]);
+  assert.equal(c1.status, 200);
+  assert.equal(c2.status, 200);
+  const b1 = await c1.json();
+  const b2 = await c2.json();
+  assert.deepEqual([b1.duplicate, b2.duplicate].sort(), [false, true]);
+  const winner = b1.duplicate ? b2 : b1;
+  assert.equal(winner.refunded, true);
+  assert.equal(winner.subscriptionTerminated, true);
+  assert.equal(winner.partial, false);
+  assert.equal(env.DB._db.prepare('SELECT COUNT(*) AS n FROM processed_refunds WHERE refund_id = ?').get('waffo:REF_pro_1').n, 1);
 
-  // Retry succeeds once Waffo cancel succeeds (or converges as already canceling/canceled)
-  const refRes = await webhook(env, refEvent, { fetch: fakeCancel(200) });
-  assert.equal(refRes.status, 200);
-  const refBody = await refRes.json();
-  assert.equal(refBody.refunded, true);
-  assert.equal(refBody.subscriptionTerminated, true);
-  assert.equal(refBody.waffoCancelled, true);
-  assert.equal(refBody.partial, false);
-  assert.equal(cancelCalls.at(-1).url, 'https://api.waffo.ai/v1/actions/subscription-order/cancel-order');
-  assert.equal(cancelCalls.at(-1).body.orderId, 'ORD_pro_ref1');
-
-  // Idempotent on duplicate delivery (no extra Waffo cancel call)
-  const cancelCountBeforeDup = cancelCalls.length;
-  const dup = await (await webhook(env, refEvent, { fetch: fakeCancel(200) })).json();
-  assert.equal(dup.duplicate, true);
-  assert.equal(dup.refunded, true);
-  assert.equal(cancelCalls.length, cancelCountBeforeDup);
-
-  // Access revoked immediately
+  // Access revoked immediately for the refunded period
   const st = await (await handleCreditsStatus(
     new Request('https://photoanim.net/api/credits/status', { headers: { 'X-Credit-Code': code } }), env, { now: () => T0 }
   )).json();
@@ -713,30 +695,28 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
   assert.equal((await orderStatus(env, co.body.orderId)).paid, false);
   assert.equal((await orderStatus(env, co.body.orderId)).status, 'refunded');
 
-  // Late subscription.renewed / subscription.recovered cannot revive a refunded subscription
-  const lateRenew = await webhook(env, evt('subscription.renewed', 'ORD_pro_ref1-renewed-2027-02-12', {
+  // Because Waffo refunds do not cancel recurring billing, a subsequent paid renewal activates the new period
+  const nextRenew = await webhook(env, evt('subscription.renewed', 'ORD_pro_ref1-renewed-2027-02-12', {
     orderId: 'ORD_pro_ref1', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
     currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
   }), { now: Date.parse('2027-01-12T09:00:00Z') });
-  assert.equal(lateRenew.status, 200);
-  assert.equal((await lateRenew.json()).ignored, 'subscription_refunded');
-  const ccAfter = env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(code);
-  assert.equal(ccAfter.subscription_status, 'refunded');
+  assert.equal(nextRenew.status, 200);
+  assert.equal((await nextRenew.json()).renewed, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(code).subscription_status, 'active');
 
-  // Incomplete refund payload on another Pro subscription still revokes access + cancels at Waffo (already-canceling 400 converges cleanly) and returns 422
+  // Incomplete or invalid refund payload returns 422 without revoking active Pro access
   const pro2 = await buyPro(env, { orderId: 'ORD_pro_ref2' });
   const incRes = await webhook(env, evt('refund.succeeded', 'REF_pro_2_inc', {
     orderId: 'ORD_pro_ref2', buyerEmail: 'buyer@example.com', currency: 'USD',
-  }), { fetch: fakeCancel(400, { errors: [{ message: 'Subscription cannot be canceled, current status: canceling' }] }) });
+  }), { fetch: unexpectedFetch });
   assert.equal(incRes.status, 422);
   const incBody = await incRes.json();
-  assert.equal(incBody.localTerminated, true);
-  assert.equal(incBody.waffoCancelled, true);
+  assert.equal(incBody.localTerminated, false);
   assert.equal(incBody.accountingPending, true);
-  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro2.code).subscription_status, 'refunded');
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro2.code).subscription_status, 'active');
 
   // Partial refunds across two separate Pro billing periods are tracked per payment, never combined against one charge;
-  // refunding historical period 1 when period 2 is already paid keeps active Pro access and does not cancel Waffo.
+  // neither a historical partial refund nor a current-period partial refund revokes the whole Pro period until fully refunded.
   const pro3 = await buyPro(env, { orderId: 'ORD_pro_ref3' });
   await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro3_p1', {
     orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p1', periodNumber: 1,
@@ -746,39 +726,44 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
     orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
     currency: 'USD', amount: '9.99', chargedAmount: '9.99',
   }));
-  const cancelsBeforeHist = cancelCalls.length;
   const p1Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p1', {
     orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p1', periodNumber: 1,
     currency: 'USD', refundedAmount: '5.00', originalChargedAmount: '9.99',
-  }), { fetch: fakeCancel(200) })).json();
+  }), { fetch: unexpectedFetch })).json();
   assert.equal(p1Ref.refunded, true);
   assert.equal(p1Ref.partial, true);
   assert.equal(p1Ref.historicalPeriod, true);
   assert.equal(p1Ref.subscriptionTerminated, false);
-  assert.equal(p1Ref.waffoCancelled, false);
-  assert.equal(cancelCalls.length, cancelsBeforeHist);
   assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro3.code).subscription_status, 'active');
 
-  // Refunding current period 2 revokes Pro immediately and cancels recurring billing at Waffo
-  const p2Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p2', {
+  // Partial refund ($5.00 / $9.99) on current period 2 keeps Pro active; remaining $4.99 full refund revokes period 2
+  const p2Part = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p2_a', {
     orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
     currency: 'USD', refundedAmount: '5.00', originalChargedAmount: '9.99',
-  }), { fetch: fakeCancel(200) })).json();
-  assert.equal(p2Ref.refunded, true);
-  assert.equal(p2Ref.partial, true);
-  assert.equal(p2Ref.historicalPeriod, false);
-  assert.equal(p2Ref.subscriptionTerminated, true);
-  assert.equal(p2Ref.waffoCancelled, true);
-  assert.equal(cancelCalls.length, cancelsBeforeHist + 1);
-  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro3.code).subscription_status, 'refunded');
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p2Part.refunded, true);
+  assert.equal(p2Part.partial, true);
+  assert.equal(p2Part.historicalPeriod, false);
+  assert.equal(p2Part.subscriptionTerminated, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro3.code).subscription_status, 'active');
+
   const sp1 = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro3_p1');
-  const sp2 = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro3_p2');
+  const sp2Mid = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro3_p2');
   assert.deepEqual({ ...sp1 }, { status: 'partially_refunded', refunded_amount_cents: 500 });
-  assert.deepEqual({ ...sp2 }, { status: 'partially_refunded', refunded_amount_cents: 500 });
+  assert.deepEqual({ ...sp2Mid }, { status: 'partially_refunded', refunded_amount_cents: 500 });
   const ord3 = env.DB._db.prepare('SELECT status, refunded_amount_cents FROM orders WHERE id = ?').get(pro3.co.body.orderId);
   assert.deepEqual({ ...ord3 }, { status: 'partially_refunded', refunded_amount_cents: 500 });
   const sumRef = env.DB._db.prepare('SELECT SUM(amount_cents) AS total FROM processed_refunds WHERE order_id = ?').get(pro3.co.body.orderId);
   assert.equal(sumRef.total, 1000);
+
+  const p2Rest = await (await webhook(env, evt('refund.succeeded', 'REF_pro3_p2_b', {
+    orderId: 'ORD_pro_ref3', paymentId: 'PAY_pro3_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '4.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p2Rest.refunded, true);
+  assert.equal(p2Rest.partial, false);
+  assert.equal(p2Rest.subscriptionTerminated, true);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro3.code).subscription_status, 'refunded');
 
   // Renewal webhook arriving before its payment receipt still marks prior-period refund as historical
   const pro4 = await buyPro(env, { orderId: 'ORD_pro_ref4' });
@@ -786,15 +771,12 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
     orderId: 'ORD_pro_ref4', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
     currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
   }), { now: Date.parse('2027-01-12T09:00:00Z') });
-  const cancelsBeforePro4 = cancelCalls.length;
   const p4Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro4_p1', {
     orderId: 'ORD_pro_ref4', paymentId: 'PAY_pro4_p1', periodNumber: 1,
     currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
-  }), { fetch: fakeCancel(200) })).json();
+  }), { fetch: unexpectedFetch })).json();
   assert.equal(p4Ref.historicalPeriod, true);
   assert.equal(p4Ref.subscriptionTerminated, false);
-  assert.equal(p4Ref.waffoCancelled, false);
-  assert.equal(cancelCalls.length, cancelsBeforePro4);
   assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro4.code).subscription_status, 'active');
   // Full refund of historical period 1 must not block recovering the active Pro code
   const recPro4 = await (await handleCreditsRecover(new Request('https://photoanim.net/api/credits/recover', {
@@ -804,6 +786,21 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
   }), env)).json();
   assert.equal(recPro4.recovered, true);
   assert.equal(recPro4.creditCode, pro4.code);
+
+  // Renewal payment receipt arriving when order.waffo_payment_id is still NULL must not claim the initial order slot
+  const pro5 = await buyPro(env, { orderId: 'ORD_pro_ref5' });
+  await webhook(env, evt('subscription.payment_succeeded', 'PAY_pro5_p2', {
+    orderId: 'ORD_pro_ref5', paymentId: 'PAY_pro5_p2', periodNumber: 2,
+    currency: 'USD', amount: '9.99', chargedAmount: '9.99',
+  }));
+  assert.equal(env.DB._db.prepare('SELECT waffo_payment_id FROM orders WHERE id = ?').get(pro5.co.body.orderId).waffo_payment_id, null);
+  const p5Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro5_p2', {
+    orderId: 'ORD_pro_ref5', paymentId: 'PAY_pro5_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p5Ref.refunded, true);
+  assert.equal(p5Ref.subscriptionTerminated, true);
+  assert.equal(env.DB._db.prepare('SELECT refunded_amount_cents FROM orders WHERE id = ?').get(pro5.co.body.orderId).refunded_amount_cents, 0);
 });
 
 test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {
