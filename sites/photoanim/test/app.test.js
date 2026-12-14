@@ -241,6 +241,27 @@ it.each(checkoutDrawers)('%s aligns checkout copy with /api/health mode and re-c
   expect(raceSession.elements.get(submitId).disabled).toBe(false);
 });
 
+it.each(checkoutDrawers)('%s does not redirect to payment when the order token cannot be saved', async (_, script, selector, noteId, drawerId, emailId, submitId, msgId) => {
+  for (const set of [() => { throw new Error('Storage blocked'); }, () => {}]) {
+    const storage = new Map();
+    storage.set = set;
+    const checkout = await openCheckoutInScript(
+      script, selector, noteId, drawerId,
+      () => Promise.resolve(Response.json({ mode: 'test' })),
+      undefined,
+      storage
+    );
+    checkout.elements.get(emailId).value = 'buyer@example.com';
+    checkout.elements.get(submitId).click();
+    await checkout.flush();
+
+    expect(checkout.checkoutCalls).toHaveLength(1);
+    expect(checkout.win.location.href).toBe('');
+    expect(checkout.elements.get(msgId).textContent).toBe('Enable browser storage to continue to payment and receive your credit code.');
+    expect(checkout.elements.get(submitId).disabled).toBe(false);
+  }
+});
+
 it.each(checkoutDrawers)('%s lets a guest start checkout and check the matching order on return', async (_, script, selector, noteId, drawerId, emailId, submitId) => {
   const origin = 'https://photoanim.net';
   const env = { ...waffoEnv(), SITE_ORIGIN: origin, DB: d1() };

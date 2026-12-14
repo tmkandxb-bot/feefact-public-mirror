@@ -1155,11 +1155,15 @@
             if (!res.ok || !res.data || !res.data.checkoutUrl) {
               throw new Error((res.data && res.data.error) || 'Could not start Waffo checkout.');
             }
+            var saved = false;
             try {
               var orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
               orders.unshift({ orderId: res.data.orderId || '', plan: plan, at: Date.now(), token: token });
-              localStorage.setItem(STORAGE_ORDERS, JSON.stringify(orders.slice(0, 10)));
+              var orderHistory = JSON.stringify(orders.slice(0, 10));
+              localStorage.setItem(STORAGE_ORDERS, orderHistory);
+              saved = localStorage.getItem(STORAGE_ORDERS) === orderHistory;
             } catch (e) {}
+            if (!saved) throw new Error('Enable browser storage to continue to payment and receive your credit code.');
             window.location.href = res.data.checkoutUrl;
           });
       })
