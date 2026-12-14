@@ -835,6 +835,86 @@ test('Waffo refund.succeeded revokes Pro Monthly per refunded period without aut
   }));
   const sp3 = env.DB._db.prepare('SELECT amount_cents, currency, status FROM subscription_payments WHERE dodo_payment_id = ?').get('waffo:PAY_pro5_p3');
   assert.deepEqual({ ...sp3 }, { amount_cents: 999, currency: 'USD', status: 'paid' });
+
+  // Interleaving concurrency test 1: Period 2 renewal replay reads 'active', pauses before UPDATE credit_codes,
+  // Period 2 full refund commits in between, then replay resumes -> atomic WHERE guard blocks reopening Pro.
+  const pro6 = await buyPro(env, { orderId: 'ORD_pro_ref6' });
+  const p6RenewEvt = evt('subscription.renewed', 'ORD_pro_ref6-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref6', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  });
+  await webhook(env, p6RenewEvt, { now: Date.parse('2027-01-12T09:00:00Z') });
+  let releaseReplayUpdate;
+  let replayPaused;
+  const replayPausedPromise = new Promise(r => { replayPaused = r; });
+  const replayGate = new Promise(r => { releaseReplayUpdate = r; });
+  const pausedReplayDb = {
+    _db: env.DB._db,
+    batch: stmts => env.DB.batch(stmts),
+    prepare(sql) {
+      const stmt = env.DB.prepare(sql);
+      if (/UPDATE credit_codes\s+SET subscription_status = 'active'/i.test(sql)) {
+        const origBind = stmt.bind.bind(stmt);
+        stmt.bind = (...args) => {
+          const bound = origBind(...args);
+          const origRun = bound.run.bind(bound);
+          bound.run = async () => { replayPaused(); await replayGate; return origRun(); };
+          return bound;
+        };
+      }
+      return stmt;
+    },
+  };
+  const replayPromise = webhook({ ...env, DB: pausedReplayDb }, p6RenewEvt, { now: Date.parse('2027-01-12T09:01:00Z') });
+  await replayPausedPromise;
+  const p6Ref = await (await webhook(env, evt('refund.succeeded', 'REF_pro6_p2', {
+    orderId: 'ORD_pro_ref6', paymentId: 'PAY_pro6_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch })).json();
+  assert.equal(p6Ref.subscriptionTerminated, true);
+  releaseReplayUpdate();
+  const replayRes = await (await replayPromise).json();
+  assert.equal(replayRes.ignored, 'period_already_refunded');
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro6.code).subscription_status, 'refunded');
+
+  // Interleaving concurrency test 2: Period 2 refund evaluates as current period, pauses before DB.batch,
+  // Period 3 renewal commits in between, then Period 2 refund resumes -> atomic WHERE guard preserves Period 3 Pro.
+  const pro7 = await buyPro(env, { orderId: 'ORD_pro_ref7' });
+  await webhook(env, evt('subscription.renewed', 'ORD_pro_ref7-renewed-2027-02-12', {
+    orderId: 'ORD_pro_ref7', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 2,
+    currentPeriodStart: '2027-01-12', currentPeriodEnd: '2027-02-12',
+  }), { now: Date.parse('2027-01-12T09:00:00Z') });
+  let releaseRefundBatch;
+  let refundPaused;
+  const refundPausedPromise = new Promise(r => { refundPaused = r; });
+  const refundGate = new Promise(r => { releaseRefundBatch = r; });
+  const pausedRefundDb = {
+    _db: env.DB._db,
+    prepare: sql => env.DB.prepare(sql),
+    async batch(stmts) {
+      refundPaused();
+      await refundGate;
+      return env.DB.batch(stmts);
+    },
+  };
+  const p7RefPromise = webhook({ ...env, DB: pausedRefundDb }, evt('refund.succeeded', 'REF_pro7_p2', {
+    orderId: 'ORD_pro_ref7', paymentId: 'PAY_pro7_p2', periodNumber: 2,
+    currency: 'USD', refundedAmount: '9.99', originalChargedAmount: '9.99',
+  }), { fetch: unexpectedFetch });
+  await refundPausedPromise;
+  const p7Renew3 = await (await webhook(env, evt('subscription.renewed', 'ORD_pro_ref7-renewed-2027-03-12', {
+    orderId: 'ORD_pro_ref7', orderStatus: 'active', currency: 'USD', amount: '9.99', periodNumber: 3,
+    currentPeriodStart: '2027-02-12', currentPeriodEnd: '2027-03-12',
+  }), { now: Date.parse('2027-02-12T09:00:00Z') })).json();
+  assert.equal(p7Renew3.renewed, true);
+  releaseRefundBatch();
+  const p7RefRes = await (await p7RefPromise).json();
+  assert.equal(p7RefRes.refunded, true);
+  assert.equal(p7RefRes.subscriptionTerminated, false);
+  assert.equal(p7RefRes.historicalPeriod, true);
+  const p7Row = env.DB._db.prepare('SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE code = ?').get(pro7.code);
+  assert.equal(p7Row.subscription_status, 'active');
+  assert.equal(p7Row.subscription_expires_at, '2027-03-13T00:00:00.000Z');
 });
 
 test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitlements in shared D1', async () => {

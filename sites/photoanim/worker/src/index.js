@@ -1723,13 +1723,36 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         return json({ received: true, duplicate, ignored: 'period_already_refunded' });
       }
     }
-    await env.DB.prepare(
+    const r = await env.DB.prepare(
       `UPDATE credit_codes
        SET subscription_status = 'active',
            ${proPeriodSetSql({ end: '?2', start: '?5' })},
            updated_at = ?3
-       WHERE subscription_id = ?1 AND mode = ?4`
-    ).bind(subscriptionId, periodEnd, nowIso, mode, periodStart).run();
+       WHERE subscription_id = ?1 AND mode = ?4
+         AND NOT (
+           subscription_status = 'refunded'
+           AND usage_period_start IS NOT NULL
+           AND ?5 <= usage_period_start
+         )
+         AND (
+           ?6 IS NULL
+           OR NOT EXISTS (
+             SELECT 1 FROM waffo_payments wp
+             JOIN subscription_payments sp ON sp.dodo_payment_id = 'waffo:' || wp.payment_id
+             WHERE wp.waffo_order_id = ?7 AND wp.period_number = ?6 AND sp.status = 'refunded'
+               AND ((?4 = 'live' AND wp.payment_id LIKE 'live:%') OR (?4 = 'test' AND wp.payment_id NOT LIKE 'live:%'))
+           )
+         )`
+    ).bind(subscriptionId, periodEnd, nowIso, mode, periodStart, renewalPeriod, waffoOrderId).run();
+    if (!r.meta || r.meta.changes === 0) {
+      const checkSub = await env.DB.prepare(
+        'SELECT subscription_status FROM credit_codes WHERE subscription_id = ?1 AND mode = ?2'
+      ).bind(subscriptionId, mode).first();
+      if (checkSub) {
+        return json({ received: true, duplicate, ignored: 'period_already_refunded' });
+      }
+      return json({ error: 'Subscription not known yet; retry.' }, 409);
+    }
     return json({ received: true, duplicate, renewed: true });
   }
 
@@ -2019,7 +2042,11 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           ];
         }
         const shouldRevokePeriod = Boolean(!isHistoricalPeriod && !isPartial && (subscriptionId || targetCodeId));
+        let revokeStmtIdx = -1;
         if (shouldRevokePeriod) {
+          const observedUsageStart = (subCreditCode && subCreditCode.usage_period_start) || '';
+          const observedExpiresAt = (subCreditCode && subCreditCode.subscription_expires_at) || '';
+          revokeStmtIdx = stmts.length;
           stmts.push(
             env.DB.prepare(
               `UPDATE credit_codes
@@ -2029,20 +2056,40 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                WHERE mode = ?2 AND (
                  (?3 IS NOT NULL AND subscription_id = ?3)
                  OR (?4 IS NOT NULL AND id = ?4)
-               ) AND changes() > 0`
-            ).bind(nowIso, mode, subscriptionId || null, targetCodeId)
+               )
+                 AND COALESCE(usage_period_start, '') = ?5
+                 AND COALESCE(subscription_expires_at, '') = ?6
+                 AND (
+                   ?7 IS NULL OR ?8 = ''
+                   OR NOT EXISTS (
+                     SELECT 1 FROM waffo_payments wp
+                     WHERE wp.waffo_order_id = ?8 AND wp.period_number > ?7
+                       AND ((?2 = 'live' AND wp.payment_id LIKE 'live:%') OR (?2 = 'test' AND wp.payment_id NOT LIKE 'live:%'))
+                   )
+                 )
+                 AND changes() > 0`
+            ).bind(
+              nowIso, mode, subscriptionId || null, targetCodeId,
+              observedUsageStart, observedExpiresAt,
+              Number.isInteger(refundPeriod) ? refundPeriod : null,
+              rawWaffoOrderId || ''
+            )
           );
         }
         const batchRes = await env.DB.batch(stmts);
         const updated = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
         if (updated) {
+          const actuallyTerminated = revokeStmtIdx >= 0 && Boolean(
+            batchRes[revokeStmtIdx] && batchRes[revokeStmtIdx].meta && batchRes[revokeStmtIdx].meta.changes > 0
+          );
+          const effectiveHistorical = isHistoricalPeriod || (shouldRevokePeriod && !actuallyTerminated);
           return json({
             received: true,
             duplicate: false,
             refunded: true,
             partial: isPartial,
-            subscriptionTerminated: shouldRevokePeriod,
-            historicalPeriod: isHistoricalPeriod,
+            subscriptionTerminated: actuallyTerminated,
+            historicalPeriod: effectiveHistorical,
           });
         }
         const racedReceipt = await env.DB.prepare(
