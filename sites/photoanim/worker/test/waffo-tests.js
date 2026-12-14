@@ -71,13 +71,13 @@ async function checkout(env, plan, now = T0, mode = 'test') {
   return { res, body: await res.json(), seen };
 }
 
-function webhook(env, event, { now = T0, raw, sig } = {}) {
+function webhook(env, event, { now = T0, raw, sig, fetch: fetchFn } = {}) {
   const body = raw ?? JSON.stringify(event);
   return handleWaffoWebhook(new Request('https://photoanim.net/api/waffo-webhook', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Waffo-Signature': sig ?? signWaffoWebhook(body, now), 'X-Waffo-Event': event.eventType },
     body,
-  }), env, { now: () => now });
+  }), env, { now: () => now, ...(fetchFn ? { fetch: fetchFn } : {}) });
 }
 
 function evt(eventType, eventId, data, extra = {}) {
@@ -623,24 +623,47 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
   // Pro works before refund
   assert.equal((await convert(env, { code, images: 1, sift: fakeSift() })).status, 200);
 
-  // Refund revokes Pro immediately (matched by orderId even without orderMerchantExternalId)
+  // Refund revokes Pro immediately and cancels recurring billing at Waffo
+  const cancelCalls = [];
+  const fakeCancel = (status = 200, body = null) => async (url, init) => {
+    cancelCalls.push({ url, body: JSON.parse(init.body), headers: init.headers });
+    return new Response(JSON.stringify(body ?? { data: { orderId: JSON.parse(init.body).orderId, status: 'canceling' } }), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
   const refEvent = evt('refund.succeeded', 'REF_pro_1', {
     orderId: 'ORD_pro_ref1', orderStatus: 'active', buyerEmail: 'buyer@example.com', currency: 'USD',
     paymentId: 'PAY_pro_ref1', periodNumber: 1,
     refundedAmount: '9.99', amount: '9.99', originalChargedAmount: '9.99', total: '9.99',
     refundStatus: 'succeeded',
   });
-  const refRes = await webhook(env, refEvent);
+  // When Waffo cancel fails, local access is still revoked immediately and 502 asks Waffo to retry
+  const failRes = await webhook(env, refEvent, { fetch: fakeCancel(502, { errors: [{ message: 'Failed to cancel subscription' }] }) });
+  assert.equal(failRes.status, 502);
+  const failBody = await failRes.json();
+  assert.equal(failBody.code, 'WAFFO_SUB_CANCEL_FAILED');
+  assert.equal(failBody.localTerminated, true);
+  assert.equal(failBody.waffoCancelled, false);
+  assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(code).subscription_status, 'refunded');
+
+  // Retry succeeds once Waffo cancel succeeds (or converges as already canceling/canceled)
+  const refRes = await webhook(env, refEvent, { fetch: fakeCancel(200) });
   assert.equal(refRes.status, 200);
   const refBody = await refRes.json();
   assert.equal(refBody.refunded, true);
   assert.equal(refBody.subscriptionTerminated, true);
+  assert.equal(refBody.waffoCancelled, true);
   assert.equal(refBody.partial, false);
+  assert.equal(cancelCalls.at(-1).url, 'https://api.waffo.ai/v1/actions/subscription-order/cancel-order');
+  assert.equal(cancelCalls.at(-1).body.orderId, 'ORD_pro_ref1');
 
-  // Idempotent on duplicate delivery
-  const dup = await (await webhook(env, refEvent)).json();
+  // Idempotent on duplicate delivery (no extra Waffo cancel call)
+  const cancelCountBeforeDup = cancelCalls.length;
+  const dup = await (await webhook(env, refEvent, { fetch: fakeCancel(200) })).json();
   assert.equal(dup.duplicate, true);
   assert.equal(dup.refunded, true);
+  assert.equal(cancelCalls.length, cancelCountBeforeDup);
 
   // Access revoked immediately
   const st = await (await handleCreditsStatus(
@@ -662,14 +685,15 @@ test('Waffo refund.succeeded revokes Pro Monthly immediately, stays refunded on 
   const ccAfter = env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(code);
   assert.equal(ccAfter.subscription_status, 'refunded');
 
-  // Incomplete refund payload on another Pro subscription still revokes access immediately and returns 422
+  // Incomplete refund payload on another Pro subscription still revokes access + cancels at Waffo (already-canceling 400 converges cleanly) and returns 422
   const pro2 = await buyPro(env, { orderId: 'ORD_pro_ref2' });
   const incRes = await webhook(env, evt('refund.succeeded', 'REF_pro_2_inc', {
     orderId: 'ORD_pro_ref2', buyerEmail: 'buyer@example.com', currency: 'USD',
-  }));
+  }), { fetch: fakeCancel(400, { errors: [{ message: 'Subscription cannot be canceled, current status: canceling' }] }) });
   assert.equal(incRes.status, 422);
   const incBody = await incRes.json();
   assert.equal(incBody.localTerminated, true);
+  assert.equal(incBody.waffoCancelled, true);
   assert.equal(incBody.accountingPending, true);
   assert.equal(env.DB._db.prepare('SELECT subscription_status FROM credit_codes WHERE code = ?').get(pro2.code).subscription_status, 'refunded');
 });

@@ -6,8 +6,8 @@
 import { CURRENCY, PLANS, QUOTAS, DISCLAIMER, getPlan, productIdForPlan, waffoProductIdForPlan, planForProductId } from './pricing.js';
 import { isDodoTestMode, dodoMode, createCheckoutSession, cancelSubscription, verifyDodoWebhook } from './dodo.js';
 import {
-  resolveWaffoMode, waffoConfig, isWaffoApiConfigured, scanPrompt, createWaffoCheckoutSession, verifyWaffoWebhook,
-  SCAN_PROMPT_MAX_CHARS,
+  resolveWaffoMode, waffoConfig, isWaffoApiConfigured, scanPrompt, createWaffoCheckoutSession,
+  cancelWaffoSubscription, verifyWaffoWebhook, SCAN_PROMPT_MAX_CHARS,
 } from './waffo.js';
 import { convertImageToPrompts } from './gemini.js';
 import { isEmailConfigured, sendVerificationEmail } from './email.js';
@@ -1744,11 +1744,37 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           ).bind(nowIso, mode, subscriptionId || null, targetCodeId).run();
         }
 
+        // Step 2: Stop future renewals at Waffo (refunding a payment leaves Waffo subscription
+        // status and willRenew unchanged). If cancellation fails, return 502 without recording
+        // financial refund totals or idempotency receipts so Waffo retries cleanly.
+        const rawWaffoOrderId = waffoOrderId ||
+          (order && order.waffo_order_id) ||
+          (subCreditCode && subCreditCode.subscription_id
+            ? subCreditCode.subscription_id.replace(/^live:/, '')
+            : '');
+        if (rawWaffoOrderId) {
+          try {
+            await cancelWaffoSubscription(env, rawWaffoOrderId, deps.fetch);
+          } catch (cancelErr) {
+            console.error('Waffo subscription cancel error:', {
+              code: (cancelErr && cancelErr.code) || 'WAFFO_SUB_CANCEL_ERROR',
+              status: (cancelErr && cancelErr.status) || null,
+            });
+            return json({
+              error: 'Local subscription terminated, but Waffo cancellation failed; retry webhook.',
+              code: 'WAFFO_SUB_CANCEL_FAILED',
+              localTerminated: true,
+              waffoCancelled: false,
+            }, 502);
+          }
+        }
+
         if (rawRefund === null || rawRefund <= 0 || !currency) {
           return json({
             error: 'Subscription terminated, but refund amount/currency is incomplete; financial accounting left pending.',
             code: 'REFUND_INCOMPLETE_DATA',
             localTerminated: true,
+            waffoCancelled: Boolean(rawWaffoOrderId),
             accountingPending: true,
           }, 422);
         }
@@ -1759,6 +1785,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             error: 'Subscription terminated, but refund currency does not match order currency.',
             code: 'REFUND_CURRENCY_MISMATCH',
             localTerminated: true,
+            waffoCancelled: Boolean(rawWaffoOrderId),
             accountingPending: true,
           }, 422);
         }
@@ -1820,6 +1847,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             refunded: true,
             partial: isPartial,
             subscriptionTerminated: true,
+            waffoCancelled: Boolean(rawWaffoOrderId),
           });
         }
         const racedReceipt = await env.DB.prepare(

@@ -12,6 +12,7 @@ const RSA = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
 export const WAFFO_API_BASE = 'https://api.waffo.ai';
 export const SCAN_PROMPT_PATH = '/v1/actions/verification/scan-prompt';
 export const CHECKOUT_PATH = '/v1/actions/checkout/create-session';
+export const CANCEL_SUBSCRIPTION_PATH = '/v1/actions/subscription-order/cancel-order';
 export const SCAN_PROMPT_MAX_CHARS = 10000;
 export const SCAN_ACTIONS = Object.freeze(['allow', 'review', 'block']);
 // Retries replay the original `t`, and the last retry lands 31+ minutes after the first delivery.
@@ -131,7 +132,7 @@ async function callWaffoApi(env, path, payload, fetchFn = fetch, nowMs = Date.no
   const headers = await signWaffoRequest(env, 'POST', path, body, nowMs);
   const res = await fetchFn(WAFFO_API_BASE + path, { method: 'POST', headers, body });
   const parsed = await res.json().catch(() => null);
-  return { res, data: parsed && parsed.data };
+  return { res, data: parsed && parsed.data, errors: parsed && parsed.errors };
 }
 
 // Prompt Sift: returns { action, reasonCode, requestId }. Only `allow` may be delivered; any
@@ -174,6 +175,24 @@ export async function createWaffoCheckoutSession(env, params, fetchFn = fetch, n
   const url = new URL(data.checkoutUrl);
   if (resolveWaffoMode(env) === 'test') url.searchParams.set('test', 'true');
   return { sessionId: data.sessionId, checkoutUrl: url.toString() };
+}
+
+// Cancel a Waffo subscription so future renewals stop after a refund.
+// Docs (read 2026-12-13): https://docs.waffo.ai/api-reference/endpoints/subscriptions/cancel-subscription
+export async function cancelWaffoSubscription(env, orderId, fetchFn = fetch, nowMs = Date.now()) {
+  if (!orderId || typeof orderId !== 'string') throw waffoError('WAFFO_SUB_CANCEL_INVALID_ID');
+  const { res, data, errors } = await callWaffoApi(env, CANCEL_SUBSCRIPTION_PATH, { orderId }, fetchFn, nowMs);
+  if (res.ok && data && typeof data.status === 'string') {
+    return { orderId: data.orderId || orderId, status: data.status };
+  }
+  if (res.status === 400) {
+    const msg = String((Array.isArray(errors) && errors[0] && errors[0].message) || '');
+    const match = msg.match(/current status:\s*(canceling|canceled|closed|expired)\b/i);
+    if (match) {
+      return { orderId, status: match[1].toLowerCase(), alreadyCancelled: true };
+    }
+  }
+  throw waffoError('WAFFO_SUB_CANCEL_ERROR', res.status);
 }
 
 export function parseSignatureHeader(header) {
