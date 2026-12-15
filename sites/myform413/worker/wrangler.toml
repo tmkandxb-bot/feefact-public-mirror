@@ -15,8 +15,8 @@ routes = [
 [vars]
 WAFFO_ENVIRONMENT = "test"
 SITE_ORIGIN = "https://myform413.com"
-# Public Test storefront slug (not an API credential).
-WAFFO_STORE_SLUG = "myform413"
+# Public Waffo storefront slug (not an API credential).
+WAFFO_STORE_SLUG = "myform413-iihk7of0"
 WAFFO_STORE_ID = "STO_6n40qgVHyLy3PDF7uuLpNn"
 # Test Mode one-time products (PROD_xxx): $29.00 USD and $19.00 USD. Not secret.
 WAFFO_PRODUCT_ID_STANDARD = "PROD_5nWo6wfcTuGYKzHrMtKBZt"
@@ -25,7 +25,7 @@ WAFFO_PRODUCT_ID_FIRST = "PROD_1Dug2IaDfUYKVaQLJwDaO2"
 [[d1_databases]]
 binding = "DB"
 database_name = "myform413"
-database_id = ""                      # from `wrangler d1 create myform413`
+database_id = "1ca53fc7-abe9-48d7-84a0-d89168f06c2c"
 
 # Runtime verification config (never committed):
 #   WAFFO_WEBHOOK_PUBLIC_KEY  Test Mode webhook public key (PEM)

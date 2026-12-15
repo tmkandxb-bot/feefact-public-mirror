@@ -8,8 +8,9 @@ Live: production callback configuration, cutover and small real-payment
 acceptance remain with the requester and account owner.
 
 See the [payment Worker README](worker/README.md#live-cutover-owner-only) for the
-Live checklist. Leave the D1 database ID and real store slug pending until the
-requester provides the exact values.
+Live checklist. `worker/wrangler.toml` is aligned with the owner-confirmed
+Waffo store slug (`myform413-iihk7of0`) and D1 `database_id`
+(`1ca53fc7-abe9-48d7-84a0-d89168f06c2c`).
 
 ## Static legal routes
 
