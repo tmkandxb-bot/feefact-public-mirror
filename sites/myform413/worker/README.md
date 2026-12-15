@@ -67,10 +67,11 @@ EXISTS` cannot upgrade a pre-Store-Slug orders table.
 Do not deploy or switch modes from this PR. The requester and account owner
 handle the following after QA, Fee Watcher, and final approval:
 
-1. Confirm the actual MyForm413 store slug and Cloudflare D1 database ID with
-   the requester before filling `wrangler.toml`; do not infer them from the
-   URL, the Test values, or another store. Keep the existing $19/$29 prices
-   and product IDs unchanged in this PR.
+1. `wrangler.toml` uses the owner-confirmed Waffo store slug
+   (`myform413-iihk7of0`) and Cloudflare D1 `database_id`
+   (`1ca53fc7-abe9-48d7-84a0-d89168f06c2c`), with the existing $19/$29 prices
+   and product IDs unchanged. Verify these match the target Cloudflare binding
+   before any owner-run deployment.
 2. Review the Live-capable Worker and static paywall separately. Flipping
    `WAFFO_ENVIRONMENT` alone will fail: the checkout header, webhook mode
    check, D1 schema and queries, and download-mode gate must support an explicit
