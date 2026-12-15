@@ -16,6 +16,7 @@ export type RatePreset = {
 };
 
 const US_TABLE = tiktokShopUsReferral.source;
+const US_UPDATES = tiktokShopRefund.source;
 const UK_SHEET = "https://seller-uk.tiktok.com/university/essay?knowledge_id=3315312175236897";
 const EU_POLICY = "https://seller-it.tiktok.com/university/essay?knowledge_id=1743723416618774";
 
@@ -42,16 +43,18 @@ export const ratePresets: Record<Region, RatePreset[]> = {
     { v: 5, k: "5po4500", over: tiktokShopUsReferral.preOwned.threshold, overRate: usHighValuePromo.rate, label: "5% — Pre-Owned Collectible Trading Cards, Watches, Luggage & Bags, Refurbished Phones & Electronics, Footwear excl. Sneakers (2.9% on the portion over $4,500, promotion through Dec 31, 2026)", source: US_TABLE },
     { v: 5, k: "5sn", over: 3000, overRate: usHighValuePromo.rate, label: "5% — Pre-Owned Sneakers (2.9% on the portion over $3,000, promotion through Dec 31, 2026)", source: US_TABLE },
     { v: 5, k: "5flat", label: "5% — other Pre-Owned categories (no high-value promotion)", source: US_TABLE },
+    { v: 3, label: "3% — US new seller promo (30 days after first order placed within 60 days of onboarding; no published end date)", source: US_UPDATES },
   ],
   UK: [
     { v: 9, label: "9% — UK standard", source: UK_SHEET },
     { v: 5, label: "5% — listed Electronics / Beauty & Personal Care device categories", source: UK_SHEET },
   ],
   EU: [
-    { v: 9, label: "9% — EU standard", source: EU_POLICY },
-    { v: 7, label: "7% — listed Electronics categories", source: EU_POLICY },
-    { v: 4, label: "4% — new seller promo (60 days: FR, DE, ES, IT, IE)", source: EU_POLICY },
-    { v: 2, label: "2% — new seller promo (90 days: PL, NL, BE, CZ, AT, GR, PT, HU)", source: EU_POLICY },
+    { v: 9, label: "9% — EU standard (VAT included)", source: EU_POLICY },
+    { v: 7, label: "7% — listed Electronics (incl. Beauty & Personal Care Electronics) when properly categorized (Poland: 5% from Oct 1, 2026)", source: EU_POLICY },
+    { v: 5, label: "5% — Poland ONLY: listed Electronics (incl. Beauty & Personal Care Electronics) from Oct 1, 2026", source: EU_POLICY },
+    { v: 4, label: "4% — EU new seller promo (60 days: FR, DE, ES, IT, IE; first-time EU sellers since Jun 15, 2026 after accepting Seller Center mission & listing 5+ in-stock products within 15 days)", source: EU_POLICY },
+    { v: 2, label: "2% — EU new seller promo (90 days: PL, NL, BE, CZ, AT, GR, PT, HU; first-time EU sellers since Jun 15, 2026 after accepting Seller Center mission & listing 5+ in-stock products within 15 days)", source: EU_POLICY },
   ],
 };
 

@@ -65,7 +65,7 @@ describe("static fee page handoff", () => {
       }
       expect(html).toContain("One entry currently carries this label.");
     }
-    expect(officialHtml).not.toMatch(/\/_next\/|(?<![\d.])8%|\b3% (?:promo|[·—] new seller)/i);
+    expect(officialHtml).not.toMatch(/\/_next\/|(?<![\d.])8%/i);
     for (const figure of figures) expect(html).toContain(figure);
   });
 
@@ -88,5 +88,18 @@ describe("static fee page handoff", () => {
     expect(html).toContain(`${question}</h3><p class="mt-2 leading-relaxed text-slate-600">${answer}</p>`);
     expect(json.mainEntity.find(({ name }: { name: string }) => name === question).acceptedAnswer.text).toBe(answer);
     expect(html).not.toMatch(/5[–-]20%/);
+  });
+
+  it("documents the US 3% new-seller promo conditions and Poland electronics exception", () => {
+    for (const route of ["tiktok-shop-new-seller-referral-fee", "tiktok-shop-referral-fee", "tiktok-shop-fee-changes"] as const) {
+      const html = readFileSync(join(root, "site", route, "index.html"), "utf8");
+      expect(html).toContain("no published end date");
+      expect(html).toContain("Poland");
+      expect(html).toContain("October 1, 2026");
+      expect(html).not.toContain("has no new-seller rate");
+    }
+    const feeChangesHtml = readFileSync(join(root, "site/tiktok-shop-fee-changes/index.html"), "utf8");
+    expect(feeChangesHtml).not.toContain("because they affect what you are paid");
+    expect(feeChangesHtml).toContain("strictly as an unconfirmed scenario");
   });
 });

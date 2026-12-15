@@ -26,10 +26,11 @@ describe("TikTok Shop calculator rate presets", () => {
     expect(RATES).toEqual(withoutSource);
   });
 
-  it("drops the unverified US 3% / 30-day new-seller preset (#46)", () => {
-    expect(ratePresets.US.map(p => p.v)).toEqual([6, 6, 6, 5, 5, 5, 5]);
-    expect(JSON.stringify(ratePresets.US)).not.toMatch(/new seller/i);
-    expect(loadLive("home", "US").script).not.toMatch(/presetNew/);
+  it("includes the US 3% new-seller promo preset with eligibility conditions", () => {
+    expect(ratePresets.US.map(p => p.v)).toEqual([6, 6, 6, 5, 5, 5, 5, 3]);
+    const promo = ratePresets.US.find(p => p.v === 3)!;
+    expect(promo.label).toContain("30 days after first order placed within 60 days of onboarding");
+    expect(promo.label).toContain("no published end date");
   });
 
   it("keeps the five listed jewelry sub-categories on the US 5% preset (#3)", () => {
@@ -39,7 +40,7 @@ describe("TikTok Shop calculator rate presets", () => {
   it("uses the published 2.9% high-value tiers and no 3% / $10,000 tier (#89, #90, #91)", () => {
     expect(ratePresets.US.map(p => [p.k ?? String(p.v), p.over ?? 0, p.overRate ?? 0])).toEqual([
       ["6", 0, 0], ["6t3000", 3000, 2.9], ["6t4500", 4500, 2.9],
-      ["5", 4500, 2.9], ["5po4500", 4500, 2.9], ["5sn", 3000, 2.9], ["5flat", 0, 0],
+      ["5", 4500, 2.9], ["5po4500", 4500, 2.9], ["5sn", 3000, 2.9], ["5flat", 0, 0], ["3", 0, 0],
     ]);
     for (const p of ratePresets.US) {
       expect(p.label).not.toMatch(/10,000|\b3% on/);
@@ -59,8 +60,8 @@ describe("TikTok Shop calculator rate presets", () => {
     expect(usHighValuePromo).toEqual({ rate: 2.9, from: "October 30, 2026", through: "December 31, 2026" });
   });
 
-  it("splits the EU new-seller promo by country and adds category rates (#6, #47)", () => {
-    expect(ratePresets.EU.map(p => p.v)).toEqual([9, 7, 4, 2]);
+  it("splits the EU new-seller promo by country and adds category rates incl. Poland electronics (#6, #47)", () => {
+    expect(ratePresets.EU.map(p => p.v)).toEqual([9, 7, 5, 4, 2]);
     expect(ratePresets.UK.map(p => p.v)).toEqual([9, 5]);
   });
 

@@ -9,7 +9,23 @@ export const extraSources = {
   usSignUp: { title: "TikTok Shop US seller sign-up page", url: "https://business.tiktokshop.com/us/seller" },
 } as const;
 
-const { eu } = rates;
+const { eu, us } = rates;
+
+export const usNewSellerPromo = {
+  rate: 0.03,
+  standardRate: us.standard,
+  days: 30,
+  firstOrderWindowDays: 60,
+  endDate: null as string | null,
+  eligibility: "30 days after your first order, if that first order is placed within 60 days of onboarding (no published end date)",
+} as const;
+
+export const euNewSellerRule = {
+  since: "June 15, 2026",
+  mission: "accept the Seller Center mission and list at least 5 in-stock products within 15 days",
+  polandElectronicsRate: 0.05,
+  polandElectronicsSince: "October 1, 2026",
+} as const;
 
 export const euTiers = [
   { rate: eu.newSellerTierOne, days: eu.newSellerTierOneDays, countries: ["France", "Germany", "Spain", "Italy", "Ireland"] },
