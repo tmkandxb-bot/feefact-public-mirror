@@ -6,7 +6,7 @@ export { verifiedOn } from "./feeChanges";
 
 export const extraSources = {
   usReferralUpdates: { title: "TikTok Shop US: Referral Fee Updates", url: "https://seller-us.tiktok.com/university/essay?knowledge_id=5982454398175018&lang=en" },
-  usSignUp: { title: "TikTok Shop US seller sign-up page", url: "https://business.tiktokshop.com/us/seller" },
+  usSignUp: { title: "TikTok Shop US seller sign-up page", url: "https://seller-us.tiktok.com/account/register" },
 } as const;
 
 const { eu, us } = rates;
