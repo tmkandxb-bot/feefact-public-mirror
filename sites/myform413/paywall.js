@@ -2,12 +2,13 @@
 (function () {
   'use strict';
   var DRAFT_KEY = 'mf413.applicantDraft';
+  var DRAFT_CLEAR_KEY = 'mf413.draftCleared';
   var ORDER_PREFIX = 'mf413.applicantOrders.';
   var PREPARED_PREFIX = 'mf413.preparedCheckout.';
   var CHECKOUT_DRAFT_KEY = 'mf413.checkoutDraft';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
   var DRAFT_FIELDS = '[data-g][data-k], [data-arr][data-k]';
-  var draftTimer, draftStatus;
+  var draftTimer, draftStatus, draftGeneration;
   var startBlank = /[?&]new-statement=1(?:&|$)/.test(location.search);
   var btn, panel, unlockedApplicant = '', preparedApplicant = '';
   var forwardingDownload = false;
@@ -47,6 +48,10 @@
     clearTimeout(draftTimer);
     draftTimer = undefined;
     try {
+      if (localStorage.getItem(DRAFT_CLEAR_KEY) !== draftGeneration) {
+        resetDraft();
+        return false;
+      }
       localStorage.setItem(DRAFT_KEY, serializeDraft());
       if (draftStatus) draftStatus.textContent = 'Autosaved in this browser on this device only — never uploaded.';
     } catch (e) {
@@ -101,7 +106,7 @@
     }
   }
 
-  function clearDraft() {
+  function resetDraft() {
     applyDraft({});
     var nameField = document.querySelector('[data-g="personal"][data-k="name"]');
     if (nameField) nameField.dispatchEvent(new Event('input', {bubbles: true}));
@@ -109,13 +114,19 @@
     draftTimer = undefined;
     discardCheckoutDraft();
     try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
+    showStep(1);
+  }
+
+  function clearDraft() {
+    resetDraft();
     try {
+      localStorage.setItem(DRAFT_CLEAR_KEY, randomId(16));
       localStorage.removeItem(DRAFT_KEY);
+      draftGeneration = localStorage.getItem(DRAFT_CLEAR_KEY);
       if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
     } catch (e) {
       if (draftStatus) draftStatus.textContent = 'The form was cleared, but the saved draft could not be removed. Clear this site’s data in your browser settings.';
     }
-    showStep(1);
   }
 
   function discardCheckoutDraft() {
@@ -307,6 +318,14 @@
     draftStatus = document.getElementById('draftStatus');
     var clear = document.getElementById('clearDraft');
     if (clear) clear.addEventListener('click', clearDraft);
+    try { draftGeneration = localStorage.getItem(DRAFT_CLEAR_KEY); } catch (e) {}
+    window.addEventListener('storage', function (e) {
+      if (e.storageArea === localStorage && (e.key === DRAFT_CLEAR_KEY || e.key === null)) {
+        resetDraft();
+        draftGeneration = localStorage.getItem(DRAFT_CLEAR_KEY);
+        if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
+      }
+    });
     var returning = false;
     if (btn.dataset.downloadMode === 'test-checkout') {
       try { returning = sessionStorage.getItem(WAIT_KEY) === '1'; sessionStorage.removeItem(WAIT_KEY); } catch (e) {}

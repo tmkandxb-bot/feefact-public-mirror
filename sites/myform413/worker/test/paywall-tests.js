@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 const paywall = readFileSync(new URL('../../paywall.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 const DRAFT = 'mf413.applicantDraft';
+const DRAFT_CLEAR = 'mf413.draftCleared';
 const CHECKOUT_DRAFT = 'mf413.checkoutDraft';
 const ORDER_PREFIX = 'mf413.applicantOrders.';
 
@@ -67,6 +68,7 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
     const group = dataset.arr ? state[dataset.arr][dataset.idx] : state[dataset.g];
     group[dataset.k] = value;
   });
+  const localStorage = { getItem: k => orders.get(k), setItem: (k, v) => orders.set(k, v), removeItem: k => orders.delete(k) };
   runInNewContext(paywall, {
     document, state, location, crypto, fetch, TextEncoder, Date: { now }, Event, URL,
     window: { location, addEventListener(type, handler) { windowListeners[type] = handler; } },
@@ -74,7 +76,7 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
     setTimeout(handler) { timers.set(++nextTimer, handler); return nextTimer; },
     clearTimeout: id => timers.delete(id),
     sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
-    localStorage: { getItem: k => orders.get(k), setItem: (k, v) => orders.set(k, v), removeItem: k => orders.delete(k) },
+    localStorage,
     refreshTotals() {}, showStep(n) { step = n; },
   });
   dispatch('DOMContentLoaded');
@@ -84,6 +86,7 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
     step: () => step,
     flushTimers() { for (const handler of [...timers.values()]) handler(); },
     close() { windowListeners.pagehide(); },
+    storageChanged(key) { windowListeners.storage({ key, storageArea: localStorage }); },
     edit(value, key = 'name') { fields[key].value = value; dispatch('input', fields[key]); },
   };
 }
@@ -290,6 +293,27 @@ test('a new statement starts blank without clearing the existing draft before ed
   page.flushTimers();
   assert.equal(page.location.search, '');
   assert.equal(JSON.parse(local.get(DRAFT)).personal.name, 'New Applicant');
+});
+
+test('clearing a draft in one tab prevents another tab from rewriting old answers', () => {
+  const local = new Map();
+  const open = () => loadPage(new Map(), local, () => {}, 'free-launch');
+  const first = open();
+  first.edit('Old Applicant');
+  first.flushTimers();
+  const second = open();
+  const third = open();
+  second.edit('100', 'cash');
+  first.clearDraft.click();
+  second.close();
+  assert.equal(local.has(DRAFT), false);
+  assert.equal(second.fields.name.value, '');
+
+  third.storageChanged(DRAFT_CLEAR);
+  third.edit('200', 'cash');
+  third.flushTimers();
+  assert.equal(open().fields.name.value, '');
+  assert.equal(open().fields.cash.value, '200');
 });
 
 test('a legacy checkout draft moves to local storage without the SSN', () => {
