@@ -5,6 +5,10 @@ name = "feefact-events"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
 
+routes = [
+  { pattern = "feefact.com/api/event", zone_name = "feefact.com" },
+]
+
 [vars]
 SITE_ORIGIN = "https://feefact.com"
 
