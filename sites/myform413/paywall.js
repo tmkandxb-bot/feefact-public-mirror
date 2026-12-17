@@ -240,6 +240,7 @@
   }
 
   async function startCheckout() {
+    saveDraft();
     var name = applicantName();
     if (!name) { setMsg('Enter the applicant’s full name before checkout.', true); return; }
     var email = panel.querySelector('.pw-email').value.trim();
