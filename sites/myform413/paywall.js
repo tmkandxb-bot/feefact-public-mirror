@@ -25,6 +25,26 @@
     return null;
   }
 
+  function referrerOrigin(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    try {
+      var u = new URL(raw);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin.slice(0, 256);
+    } catch (e) {}
+    return null;
+  }
+
+  function cleanLandingPage(pathname, search) {
+    var keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+    var kept = [];
+    for (var i = 0; i < keys.length; i++) {
+      var val = parseQueryParam(search, keys[i]);
+      if (val) kept.push(keys[i] + '=' + encodeURIComponent(val.slice(0, 128)));
+    }
+    var p = (pathname || '/').split('?')[0].split('#')[0];
+    return (kept.length ? (p + '?' + kept.join('&')) : p).slice(0, 512);
+  }
+
   function getFirstTouchSource() {
     var existing = null;
     try { existing = JSON.parse(localStorage.getItem(SOURCE_KEY) || 'null'); } catch (e) {}
@@ -32,13 +52,13 @@
     var search = typeof loc.search === 'string' ? loc.search : '';
     var pathname = typeof loc.pathname === 'string' ? loc.pathname : '/';
     var current = {
-      referrer: (typeof document !== 'undefined' && document.referrer) ? String(document.referrer).slice(0, 512) : null,
+      referrer: referrerOrigin(typeof document !== 'undefined' ? document.referrer : ''),
       utm_source: parseQueryParam(search, 'utm_source'),
       utm_medium: parseQueryParam(search, 'utm_medium'),
       utm_campaign: parseQueryParam(search, 'utm_campaign'),
       utm_content: parseQueryParam(search, 'utm_content'),
       utm_term: parseQueryParam(search, 'utm_term'),
-      landing_page: String(pathname + search).slice(0, 512)
+      landing_page: cleanLandingPage(pathname, search)
     };
     if (!existing || typeof existing !== 'object') {
       existing = current;

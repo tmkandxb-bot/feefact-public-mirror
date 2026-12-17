@@ -18,11 +18,11 @@ describe("feefact client funnel helper", () => {
       configurable: true,
     });
     Object.defineProperty(globalThis, "window", {
-      value: { location: { pathname: "/tiktok-shop-refund-fee", search: "?utm_source=reddit&utm_campaign=launch" } },
+      value: { location: { pathname: "/tiktok-shop-refund-fee", search: "?utm_source=reddit&utm_campaign=launch&email=secret@example.com&token=xyz" } },
       configurable: true,
     });
     Object.defineProperty(globalThis, "document", {
-      value: { referrer: "https://reddit.com/r/tiktokshop" },
+      value: { referrer: "https://reddit.com/r/tiktokshop?user=alice" },
       configurable: true,
     });
   });
@@ -34,10 +34,10 @@ describe("feefact client funnel helper", () => {
     globalThis.fetch = origFetch;
   });
 
-  it("captures and preserves first-touch referrer, UTM, and landing_page", () => {
+  it("captures only referrer origin and whitelisted UTM params, stripping non-UTM query params", () => {
     const first = getFirstTouchSource();
     expect(first).toEqual({
-      referrer: "https://reddit.com/r/tiktokshop",
+      referrer: "https://reddit.com",
       utm_source: "reddit",
       utm_medium: null,
       utm_campaign: "launch",

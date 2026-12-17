@@ -411,7 +411,7 @@ test('self-hosted funnel events (/api/event) and orders.source persisted on paym
   ).bind(orderId).first();
   assert.ok(paidEv);
   assert.equal(paidEv.site, 'myform413');
-  assert.equal(paidEv.referrer, 'https://google.com/');
+  assert.equal(paidEv.referrer, 'https://google.com');
   assert.equal(paidEv.utm_source, 'google');
   assert.equal(paidEv.utm_campaign, 'sba413');
   assert.equal(paidEv.landing_page, '/?utm_source=google');

@@ -4516,7 +4516,7 @@ test('self-hosted funnel events (/api/event) and orders.source persisted on paym
   const orderBefore = await env.DB.prepare('SELECT status, source FROM orders WHERE id = ?1').bind(orderId).first();
   assert.equal(orderBefore.status, 'pending');
   assert.equal(JSON.parse(orderBefore.source).utm_source, 'reddit');
-  assert.equal(JSON.parse(orderBefore.source).referrer, 'https://reddit.com/r/SideProject');
+  assert.equal(JSON.parse(orderBefore.source).referrer, 'https://reddit.com');
 
   const whRes = await sendSignedWebhook(env, {
     type: 'payment.succeeded',
@@ -4538,7 +4538,7 @@ test('self-hosted funnel events (/api/event) and orders.source persisted on paym
   ).bind(orderId).first();
   assert.ok(paidEvent);
   assert.equal(paidEvent.site, 'photoanim');
-  assert.equal(paidEvent.referrer, 'https://reddit.com/r/SideProject');
+  assert.equal(paidEvent.referrer, 'https://reddit.com');
   assert.equal(paidEvent.utm_source, 'reddit');
   assert.equal(paidEvent.utm_campaign, 'p0_launch');
   assert.equal(paidEvent.landing_page, '/pricing/?utm_source=reddit');

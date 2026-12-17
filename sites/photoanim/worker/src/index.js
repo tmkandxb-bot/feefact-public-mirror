@@ -1268,6 +1268,8 @@ function activePaymentMode(env) {
 
 const FUNNEL_SITE = 'photoanim';
 const FUNNEL_CLIENT_EVENTS = new Set(['visit', 'tool_use', 'checkout_click']);
+const FUNNEL_UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+const FUNNEL_META_KEYS = new Set(['tool', 'mode', 'plan', 'count', 'provider']);
 
 function cleanFunnelStr(val, maxLen) {
   if (typeof val !== 'string') return null;
@@ -1276,16 +1278,72 @@ function cleanFunnelStr(val, maxLen) {
   return trimmed.slice(0, maxLen);
 }
 
+function cleanReferrerOrigin(val) {
+  if (typeof val !== 'string') return null;
+  try {
+    const u = new URL(val.trim());
+    if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin.slice(0, 256);
+  } catch {}
+  return null;
+}
+
+function cleanLandingPage(val) {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  try {
+    const u = new URL(trimmed, 'https://example.invalid');
+    const kept = new URLSearchParams();
+    for (const k of FUNNEL_UTM_KEYS) {
+      const v = cleanFunnelStr(u.searchParams.get(k), 128);
+      if (v) kept.set(k, v);
+    }
+    const qs = kept.toString();
+    return (qs ? `${u.pathname}?${qs}` : u.pathname).slice(0, 512);
+  } catch {
+    return null;
+  }
+}
+
+function cleanPagePath(val) {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  try {
+    return new URL(trimmed, 'https://example.invalid').pathname.slice(0, 512);
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeFunnelMeta(meta) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+  const out = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(meta)) {
+    if (!FUNNEL_META_KEYS.has(k) || count >= 5) continue;
+    if (typeof v === 'string') {
+      const s = v.trim().slice(0, 64);
+      if (s) { out[k] = s; count++; }
+    } else if (typeof v === 'number' && Number.isFinite(v)) {
+      out[k] = v; count++;
+    } else if (typeof v === 'boolean') {
+      out[k] = v; count++;
+    }
+  }
+  return count > 0 ? JSON.stringify(out) : null;
+}
+
 export function sanitizeAttributionSource(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const src = {
-    referrer: cleanFunnelStr(raw.referrer, 512),
+    referrer: cleanReferrerOrigin(raw.referrer),
     utm_source: cleanFunnelStr(raw.utm_source, 128),
     utm_medium: cleanFunnelStr(raw.utm_medium, 128),
     utm_campaign: cleanFunnelStr(raw.utm_campaign, 128),
     utm_content: cleanFunnelStr(raw.utm_content, 128),
     utm_term: cleanFunnelStr(raw.utm_term, 128),
-    landing_page: cleanFunnelStr(raw.landing_page, 512),
+    landing_page: cleanLandingPage(raw.landing_page),
   };
   const hasAny = Object.values(src).some(v => v !== null);
   return hasAny ? src : null;
@@ -1319,13 +1377,7 @@ async function recordFunnelEvent(env, {
   if (!env.DB) return null;
   const id = `ev_${randomHex(12)}`;
   const src = sanitizeAttributionSource(source) || {};
-  let metaJson = null;
-  if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
-    try {
-      const encoded = JSON.stringify(meta);
-      if (encoded.length <= 2048) metaJson = encoded;
-    } catch {}
-  }
+  const metaJson = sanitizeFunnelMeta(meta);
   await env.DB.prepare(
     `INSERT INTO funnel_events (
        id, site, event, referrer, utm_source, utm_medium, utm_campaign,
@@ -1343,7 +1395,7 @@ async function recordFunnelEvent(env, {
     src.utm_content || null,
     src.utm_term || null,
     src.landing_page || null,
-    cleanFunnelStr(pagePath, 512),
+    cleanPagePath(pagePath),
     cleanFunnelStr(orderId, 128),
     Number.isFinite(amountCents) ? Math.trunc(amountCents) : null,
     cleanFunnelStr(currency, 16),

@@ -30,6 +30,27 @@ function parseParam(search: string, key: string): string | null {
   return null;
 }
 
+const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"] as const;
+
+function referrerOrigin(raw: string): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    if (u.protocol === "http:" || u.protocol === "https:") return u.origin.slice(0, 256);
+  } catch {}
+  return null;
+}
+
+function cleanLandingPage(pathname: string, search: string): string {
+  const kept: string[] = [];
+  for (const k of UTM_KEYS) {
+    const v = parseParam(search, k);
+    if (v) kept.push(`${k}=${encodeURIComponent(v.slice(0, 128))}`);
+  }
+  const p = (pathname || "/").split("?")[0].split("#")[0];
+  return (kept.length ? `${p}?${kept.join("&")}` : p).slice(0, 512);
+}
+
 export function getFirstTouchSource(): AttributionSource {
   let existing: AttributionSource | null = null;
   try {
@@ -44,13 +65,13 @@ export function getFirstTouchSource(): AttributionSource {
   const search = loc && typeof loc.search === "string" ? loc.search : "";
   const pathname = loc && typeof loc.pathname === "string" ? loc.pathname : "/";
   const current: AttributionSource = {
-    referrer: typeof document !== "undefined" && document.referrer ? document.referrer.slice(0, 512) : null,
+    referrer: typeof document !== "undefined" ? referrerOrigin(document.referrer || "") : null,
     utm_source: parseParam(search, "utm_source"),
     utm_medium: parseParam(search, "utm_medium"),
     utm_campaign: parseParam(search, "utm_campaign"),
     utm_content: parseParam(search, "utm_content"),
     utm_term: parseParam(search, "utm_term"),
-    landing_page: `${pathname}${search}`.slice(0, 512),
+    landing_page: cleanLandingPage(pathname, search),
   };
 
   if (!existing || typeof existing !== "object") {

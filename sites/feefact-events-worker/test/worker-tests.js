@@ -28,24 +28,30 @@ function makeDb() {
 test('feefact-events worker accepts visit/tool_use/checkout_click, rejects client paid, and supports server-side paid', async () => {
   const env = { DB: makeDb(), SITE_ORIGIN: 'https://feefact.com' };
   const source = {
-    referrer: 'https://x.com/feefact',
+    referrer: 'https://x.com/feefact?user=alice',
     utm_source: 'x',
     utm_medium: 'social',
     utm_campaign: 'tiktok_fees',
-    landing_page: '/tiktok-shop-refund-fee?utm_source=x',
+    landing_page: '/tiktok-shop-refund-fee?utm_source=x&email=secret@example.com',
   };
 
   for (const ev of ['visit', 'tool_use', 'checkout_click']) {
     const res = await worker.fetch(new Request('https://feefact.com/api/event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: 'https://feefact.com' },
-      body: JSON.stringify({ event: ev, page_path: '/tiktok-shop-refund-fee', source }),
+      body: JSON.stringify({ event: ev, page_path: '/tiktok-shop-refund-fee?token=secret', source, meta: { tool: 'calculator', email: 'drop@me.com' } }),
     }), env);
     assert.equal(res.status, 202);
     const body = await res.json();
     assert.equal(body.ok, true);
     assert.match(body.id, /^ev_[a-f0-9]{24}$/);
   }
+
+  const visitRow = await env.DB.prepare("SELECT referrer, landing_page, page_path, meta_json FROM funnel_events WHERE event = 'visit'").first();
+  assert.equal(visitRow.referrer, 'https://x.com');
+  assert.equal(visitRow.landing_page, '/tiktok-shop-refund-fee?utm_source=x');
+  assert.equal(visitRow.page_path, '/tiktok-shop-refund-fee');
+  assert.deepEqual(JSON.parse(visitRow.meta_json), { tool: 'calculator' });
 
   const badPaid = await worker.fetch(new Request('https://feefact.com/api/event', {
     method: 'POST',
