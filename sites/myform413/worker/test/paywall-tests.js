@@ -248,6 +248,33 @@ test('a returning checkout uses its tab snapshot rather than another applicantâ€
   assert.equal(checkoutTab.has(CHECKOUT_DRAFT), false);
 });
 
+test('a failed autosave write does not block preparing or continuing checkout', async () => {
+  const session = new Map();
+  const local = new Map();
+  let writesRejected = 0;
+  local.set = (key, value) => {
+    if (key === DRAFT) {
+      writesRejected++;
+      throw new Error('Storage quota exceeded');
+    }
+    return Map.prototype.set.call(local, key, value);
+  };
+  const checkoutUrl = 'https://checkout.example/path';
+  const page = loadPage(session, local, async (path) => {
+    assert.equal(path, '/api/checkout');
+    return { ok: true, json: async () => ({ orderId: 'order', checkoutUrl, expiresAt: Date.now() + 60_000 }) };
+  });
+  page.edit('Checkout Applicant');
+  page.flushTimers();
+  assert.equal(writesRejected, 1);
+  await page.btn.click();
+  await page.pay.click();
+  assert.equal(page.next.hidden, false);
+  page.continueButton.onclick();
+  assert.equal(page.location.href, checkoutUrl);
+  assert.equal(JSON.parse(session.get(CHECKOUT_DRAFT)).personal.name, 'Checkout Applicant');
+});
+
 test('the launch wizard autosaves answers and schedules, excludes SSN, and clears the draft', () => {
   assert.match(html, /id="draftStatus"[^>]*>Autosaved in this browser on this device only â€” never uploaded\./);
   assert.match(html, /id="clearDraft">Clear saved data/);

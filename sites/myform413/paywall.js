@@ -179,8 +179,8 @@
     panel.querySelector('.pw-email').value = checkout.email;
     panel.querySelector('.pw-issued-code').value = checkout.token;
     panel.querySelector('.pw-continue').onclick = function () {
-      if (name !== applicantName() || !saveDraft()) {
-        setMsg('Return to the original applicant name and allow browser storage to continue.', true);
+      if (name !== applicantName()) {
+        setMsg('Return to the original applicant name to continue.', true);
         return;
       }
       if (checkout.expiresAt <= Date.now()) {
@@ -255,7 +255,6 @@
       }
       if (name !== applicantName()) return;
       if (resumePrepared(name, hash)) { ready = true; return; }
-      if (!saveDraft()) throw new Error('Allow browser storage before starting checkout.');
       var r = await fetch('/api/checkout', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({email: email, token: token, applicantHash: hash})
