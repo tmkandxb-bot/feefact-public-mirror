@@ -18,7 +18,9 @@ The browser keeps tokens by applicant hash for re-downloads. Before payment, the
 is shown as a private recovery code. Save it for use with the original email and
 applicant name on a new browser. The server stores only its hash; order-status
 checks send it in an Authorization header rather than the URL.
-After Prepare, the tab also keeps the checkout email, link, recovery code and
+When continuing to checkout, the tab keeps a snapshot of the same answers,
+excluding the Social Security number, so another tab's draft cannot change
+the returning applicant. After Prepare, the tab also keeps the checkout email, link, recovery code and
 expiry in `sessionStorage`. After refreshing, use Download to continue the same
 applicant's unexpired checkout. The Worker does not disclose that link on a
 duplicate request; losing the tab storage may require waiting for expiry.

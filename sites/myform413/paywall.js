@@ -77,7 +77,7 @@
     refreshTotals();
   }
 
-  function restoreDraft() {
+  function restoreDraft(returning) {
     var checkoutDraft, legacy;
     try {
       if (btn.dataset.downloadMode === 'test-checkout') checkoutDraft = sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
@@ -85,12 +85,13 @@
     } catch (e) {}
     if (startBlank) return false;
     try {
-      var raw = checkoutDraft || legacy || localStorage.getItem(DRAFT_KEY);
+      var shared = checkoutDraft ? null : localStorage.getItem(DRAFT_KEY);
+      var raw = checkoutDraft || (returning && legacy) || shared || legacy;
       if (!raw) return false;
       var saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return false;
       applyDraft(saved);
-      if (raw === legacy && saveDraft()) {
+      if (!checkoutDraft && !shared && raw === legacy && saveDraft()) {
         try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
       }
       return true;
@@ -306,7 +307,11 @@
     draftStatus = document.getElementById('draftStatus');
     var clear = document.getElementById('clearDraft');
     if (clear) clear.addEventListener('click', clearDraft);
-    var hadDraft = restoreDraft();
+    var returning = false;
+    if (btn.dataset.downloadMode === 'test-checkout') {
+      try { returning = sessionStorage.getItem(WAIT_KEY) === '1'; sessionStorage.removeItem(WAIT_KEY); } catch (e) {}
+    }
+    var hadDraft = restoreDraft(returning);
     document.addEventListener('input', function (e) {
       if (!e.target.matches(DRAFT_FIELDS) || (e.target.dataset.g === 'personal' && e.target.dataset.k === 'ssn')) return;
       discardCheckoutDraft();
@@ -351,9 +356,7 @@
         panel.hidden = true;
       }
     });
-    var returning = false;
-    try { returning = hadDraft && sessionStorage.getItem(WAIT_KEY) === '1'; sessionStorage.removeItem(WAIT_KEY); } catch (e) {}
-    if (returning) {
+    if (returning && hadDraft) {
       showStep(6);
       panel.hidden = false; setMsg('Checking your payment…'); panel.querySelector('.pw-pay').disabled = true;
       waitForPayment(applicantName(), 30);

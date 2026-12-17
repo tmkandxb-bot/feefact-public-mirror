@@ -313,6 +313,22 @@ test('a legacy draft is retained if the browser rejects the migration write', ()
   assert.equal(session.get(DRAFT), raw);
 });
 
+test('a legacy draft does not overwrite an existing shared draft on reload', () => {
+  const legacy = JSON.stringify({ personal: { name: 'Legacy Applicant' } });
+  const shared = JSON.stringify({ personal: { name: 'Shared Applicant' } });
+  const session = new Map([[DRAFT, legacy]]);
+  const local = new Map([[DRAFT, shared]]);
+  const page = loadPage(session, local, () => {});
+  assert.equal(page.fields.name.value, 'Shared Applicant');
+  assert.equal(local.get(DRAFT), shared);
+
+  session.set('mf413.waiting', '1');
+  const returned = loadPage(session, local, () => {});
+  assert.equal(returned.fields.name.value, 'Legacy Applicant');
+  assert.equal(returned.step(), 6);
+  assert.equal(local.get(DRAFT), shared);
+});
+
 test('a new browser can restore the paid download with the original email, applicant and private code', async () => {
   const applicantHash = createHash('sha256').update('first applicant').digest('hex');
   const recoveryCode = 'a'.repeat(64);
