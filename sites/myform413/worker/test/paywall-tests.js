@@ -213,7 +213,7 @@ test('the published launch setting bypasses the paywall and makes no payment req
   assert.equal(page.pay.click, undefined);
 });
 
-test('a returning checkout uses its tab snapshot rather than another applicant’s shared draft', async () => {
+test('a returning checkout does not load another applicant’s shared draft or overwrite it with a stale snapshot', async () => {
   const checkoutTab = new Map();
   const local = new Map();
   const applicant = createHash('sha256').update('checkout applicant').digest('hex');
@@ -238,17 +238,21 @@ test('a returning checkout uses its tab snapshot rather than another applicant�
   otherTab.edit('Other Applicant');
   otherTab.flushTimers();
   const returned = loadPage(checkoutTab, local, fetch);
-  assert.equal(returned.fields.name.value, 'Checkout Applicant');
-  assert.equal(returned.step(), 6);
+  assert.equal(returned.fields.name.value, '');
+  assert.equal(returned.step(), 1);
+  assert.deepEqual(checkedApplicants, []);
+  returned.edit('Checkout Applicant');
   await returned.btn.click();
-  assert.deepEqual(checkedApplicants, [applicant, applicant]);
+  assert.deepEqual(checkedApplicants, [applicant]);
+  assert.equal(returned.downloads(), 1);
+  returned.flushTimers();
   assert.equal(JSON.parse(local.get(DRAFT)).personal.name, 'Other Applicant');
-  assert.equal(loadPage(checkoutTab, local, fetch).fields.name.value, 'Checkout Applicant');
+  assert.equal(loadPage(checkoutTab, local, fetch).fields.name.value, 'Other Applicant');
   returned.clearDraft.click();
   assert.equal(checkoutTab.has(CHECKOUT_DRAFT), false);
 });
 
-test('clearing a different statement during checkout preserves the returning snapshot', async () => {
+test('a returning snapshot is discarded when its observed revision has been replaced and cleared', async () => {
   const session = new Map();
   const local = new Map();
   const fetch = async (path) => ({
@@ -272,9 +276,10 @@ test('clearing a different statement during checkout preserves the returning sna
   assert.equal(local.has(DRAFT), false);
 
   const returned = loadPage(session, local, fetch);
-  assert.equal(returned.fields.name.value, 'Checkout Applicant');
-  assert.equal(returned.fields.cash.value, '100');
-  assert.equal(returned.step(), 6);
+  assert.equal(returned.fields.name.value, '');
+  assert.equal(returned.fields.cash.value, '');
+  assert.equal(returned.step(), 1);
+  returned.edit('Checkout Applicant');
   await returned.btn.click();
   assert.equal(returned.downloads(), 1);
 });
@@ -488,8 +493,65 @@ test('a quota error writing the clear marker cannot resurrect the deleted draft'
   returned.edit('200', 'cash');
   returned.flushTimers();
   assert.equal(open().fields.name.value, '');
-  assert.equal(open().fields.cash.value, '200');
+  assert.equal(open().fields.cash.value, '100');
 });
+
+for (const markerFails of [false, true]) {
+  for (const action of ['save another revision', 'clear and save a replacement']) {
+    test(`${action} with marker writes ${markerFails ? 'rejected' : 'allowed'} blocks stale edits and checkout snapshots`, async () => {
+      const session = new Map();
+      const local = new Map();
+      let markerAttempts = 0;
+      local.set = (key, value) => {
+        if (key === DRAFT_CLEAR) {
+          markerAttempts++;
+          if (markerFails) throw new Error('Storage quota exceeded');
+        }
+        return Map.prototype.set.call(local, key, value);
+      };
+      const fetch = async (path) => ({
+        ok: true,
+        json: async () => path === '/api/checkout'
+          ? { orderId: 'order', checkoutUrl: 'https://checkout.example/path', expiresAt: Date.now() + 60_000 }
+          : { paid: true },
+      });
+      const checkout = loadPage(session, local, fetch);
+      checkout.edit('Checkout Applicant');
+      await checkout.btn.click();
+      await checkout.pay.click();
+      checkout.continueButton.onclick();
+      assert.equal(checkout.location.href, 'https://checkout.example/path');
+
+      const open = () => loadPage(new Map(), local, fetch, 'free-launch');
+      const writer = open();
+      const stale = open();
+      const before = JSON.parse(local.get(DRAFT));
+      if (action.startsWith('clear')) writer.clearDraft.click();
+      writer.edit('New Applicant');
+      writer.flushTimers();
+      const latest = local.get(DRAFT);
+      const after = JSON.parse(latest);
+      assert.equal(after.personal.name, 'New Applicant');
+      assert.notEqual(after.draftRevision, before.draftRevision);
+      assert.equal(after.statementId === before.statementId, action === 'save another revision');
+      assert.equal(markerAttempts, action.startsWith('clear') ? 1 : 0);
+
+      stale.edit('100', 'cash');
+      stale.flushTimers();
+      assert.equal(local.get(DRAFT), latest);
+
+      const returning = loadPage(session, local, fetch);
+      assert.equal(session.has(CHECKOUT_DRAFT), false);
+      assert.equal(returning.fields.name.value, '');
+      returning.edit('200', 'cash');
+      returning.flushTimers();
+      assert.equal(local.get(DRAFT), latest);
+      returning.edit('Checkout Applicant');
+      await returning.btn.click();
+      assert.equal(returning.downloads(), 1);
+    });
+  }
+}
 
 test('clearing the shared draft preserves an independent new statement without saving it again', () => {
   const local = new Map();

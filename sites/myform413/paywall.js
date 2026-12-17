@@ -8,8 +8,7 @@
   var CHECKOUT_DRAFT_KEY = 'mf413.checkoutDraft';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
   var DRAFT_FIELDS = '[data-g][data-k], [data-arr][data-k]';
-  var draftTimer, draftStatus, draftGeneration, statementId;
-  var hasSharedDraft = false;
+  var draftTimer, draftStatus, draftGeneration, statementId, draftRevision, sharedStatementId;
   var openedNewStatement = /[?&]new-statement=1(?:&|$)/.test(location.search);
   var startBlank = openedNewStatement;
   var btn, panel, unlockedApplicant = '', preparedApplicant = '';
@@ -40,10 +39,19 @@
     localStorage.setItem(ORDER_PREFIX + hash, JSON.stringify([order].concat(loadOrders(hash))));
   }
 
-  function serializeDraft(id, generation, sharedDraft) {
+  function serializeDraft(id, revision, checkoutBase) {
     var personal = Object.assign({}, state.personal);
     delete personal.ssn;
-    return JSON.stringify(Object.assign({}, state, {personal: personal, statementId: id, draftGeneration: generation, sharedDraft: sharedDraft}));
+    return JSON.stringify(Object.assign({}, state, {personal: personal, statementId: id, draftRevision: revision, checkoutBase: checkoutBase}));
+  }
+
+  function readSharedDraft() {
+    var raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return {revision: null};
+    var saved;
+    try { saved = JSON.parse(raw); } catch (e) {}
+    // Pre-revision drafts still participate in conflict detection until first saved.
+    return {raw: raw, id: saved && saved.statementId, revision: (saved && saved.draftRevision) || raw};
   }
 
   function saveDraft() {
@@ -55,14 +63,17 @@
         invalidateDraft(currentGeneration);
         return false;
       }
-      if (hasSharedDraft && !localStorage.getItem(DRAFT_KEY)) {
-        resetDraft();
-        if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
+      var shared = readSharedDraft();
+      if (shared.id !== sharedStatementId || shared.revision !== draftRevision) {
+        if (!shared.raw) invalidateDraft(currentGeneration, statementId);
+        else if (draftStatus) draftStatus.textContent = 'Another tab saved a newer draft. Reopen the form to edit it.';
         return false;
       }
       if (!statementId) statementId = randomId(16);
-      localStorage.setItem(DRAFT_KEY, serializeDraft(statementId));
-      hasSharedDraft = true;
+      var revision = randomId(16);
+      localStorage.setItem(DRAFT_KEY, serializeDraft(statementId, revision));
+      draftRevision = revision;
+      sharedStatementId = statementId;
       if (draftStatus) draftStatus.textContent = 'Autosaved in this browser on this device only — never uploaded.';
     } catch (e) {
       if (draftStatus) draftStatus.textContent = 'This browser could not save your draft. Form answers are never uploaded.';
@@ -113,7 +124,7 @@
   }
 
   function restoreDraft(returning) {
-    var checkoutDraft, checkoutSaved, shared;
+    var checkoutDraft, checkoutSaved, shared, stored = {};
     var legacy = readLegacyDraft();
     try {
       if (btn.dataset.downloadMode === 'test-checkout') {
@@ -121,29 +132,28 @@
         if (checkoutDraft) checkoutSaved = JSON.parse(checkoutDraft);
       }
     } catch (e) {}
-    if (startBlank) return false;
-    var clearedStatement = draftGeneration && draftGeneration.split(':')[1];
-    var generationChanged = checkoutSaved && (checkoutSaved.draftGeneration || null) !== (draftGeneration || null);
-    var sharedDraftMissing = false;
     try {
-      shared = localStorage.getItem(DRAFT_KEY);
-      sharedDraftMissing = !shared;
+      stored = readSharedDraft();
+      shared = stored.raw;
     } catch (e) {}
-    if (checkoutSaved && (generationChanged
-      ? !clearedStatement || clearedStatement === checkoutSaved.statementId
-      : checkoutSaved.sharedDraft && sharedDraftMissing)) {
+    var base = checkoutSaved && checkoutSaved.checkoutBase;
+    if (checkoutSaved && (!base || (base.id || undefined) !== stored.id || base.revision !== stored.revision ||
+        base.generation !== (draftGeneration || null))) {
       discardCheckoutDraft();
       try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
-      if (draftStatus) draftStatus.textContent = 'Saved form data was cleared. Re-enter the original applicant name to access a paid download.';
+      if (stored.revision === null) draftRevision = null;
+      if (draftStatus) draftStatus.textContent = 'Saved form data changed in another tab. Re-enter the original applicant name to access a paid download.';
       return false;
     }
+    draftRevision = stored.revision;
+    sharedStatementId = stored.id;
+    if (startBlank) return false;
     try {
       var raw = checkoutDraft || (returning && legacy) || shared || legacy;
       if (!raw) return false;
       var saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return false;
       if (raw === shared || raw === checkoutDraft) statementId = saved.statementId;
-      hasSharedDraft = raw === shared || (raw === checkoutDraft && !!saved.sharedDraft && !!shared);
       applyDraft(saved);
       if (!checkoutDraft && !shared && raw === legacy && saveDraft()) {
         try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
@@ -157,7 +167,6 @@
 
   function resetDraft() {
     statementId = undefined;
-    hasSharedDraft = false;
     applyDraft({});
     var nameField = document.querySelector('[data-g="personal"][data-k="name"]');
     if (nameField) nameField.dispatchEvent(new Event('input', {bubbles: true}));
@@ -173,6 +182,8 @@
     resetDraft();
     try {
       localStorage.removeItem(DRAFT_KEY);
+      draftRevision = null;
+      sharedStatementId = undefined;
       if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
     } catch (e) {
       if (draftStatus) draftStatus.textContent = 'The form was cleared, but the saved draft could not be removed. Clear this site’s data in your browser settings.';
@@ -184,11 +195,14 @@
     } catch (e) {}
   }
 
-  function invalidateDraft(generation) {
+  function invalidateDraft(generation, clearedStatement) {
     clearTimeout(draftTimer);
     draftTimer = undefined;
-    if (!openedNewStatement || (statementId && generation && generation.split(':')[1] === statementId)) resetDraft();
-    else hasSharedDraft = false;
+    if (!openedNewStatement || (statementId && clearedStatement === statementId)) resetDraft();
+    if (!localStorage.getItem(DRAFT_KEY)) {
+      draftRevision = null;
+      sharedStatementId = undefined;
+    }
     draftGeneration = generation;
     if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
   }
@@ -232,7 +246,13 @@
         return;
       }
       try {
-        sessionStorage.setItem(CHECKOUT_DRAFT_KEY, serializeDraft(statementId, draftGeneration || null, hasSharedDraft));
+        if (draftTimer !== undefined) saveDraft();
+        if (name !== applicantName()) return;
+        sessionStorage.setItem(CHECKOUT_DRAFT_KEY, serializeDraft(statementId, undefined, {
+          id: sharedStatementId,
+          revision: draftRevision === null || /^[a-f0-9]{32}$/.test(draftRevision) ? draftRevision : undefined,
+          generation: draftGeneration || null
+        }));
         sessionStorage.setItem(WAIT_KEY, '1');
       } catch (e) {
         setMsg('Allow browser storage to continue.', true);
@@ -387,15 +407,12 @@
       if (e.storageArea === localStorage &&
           (e.key === DRAFT_CLEAR_KEY || e.key === null || (e.key === DRAFT_KEY && e.newValue === null))) {
         var generation = localStorage.getItem(DRAFT_CLEAR_KEY);
-        if (generation !== draftGeneration) invalidateDraft(generation);
-        else if (hasSharedDraft && (e.key === DRAFT_KEY || e.key === null)) {
+        if (generation !== draftGeneration) invalidateDraft(generation, generation && generation.split(':')[1]);
+        else if (draftRevision && (e.key === DRAFT_KEY || e.key === null)) {
           var removed;
           try { removed = JSON.parse(e.oldValue); } catch (err) {}
-          if (e.key === null || (removed && (removed.statementId || !openedNewStatement) &&
-              removed.statementId === statementId)) {
-            resetDraft();
-            if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
-          }
+          if (e.key === null || (removed && ((removed.draftRevision || e.oldValue) === draftRevision ||
+              (statementId && removed.statementId === statementId)))) invalidateDraft(generation, statementId);
         }
       }
     });
