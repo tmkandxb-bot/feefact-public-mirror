@@ -379,6 +379,28 @@ test('clearing the shared draft preserves an independent new statement without s
   assert.equal(local.has(DRAFT), false);
 });
 
+test('clearing a restored new statement prevents its originating tab from saving old answers again', () => {
+  const local = new Map();
+  const open = (search = '') => loadPage(new Map(), local, () => {}, 'free-launch', Date.now, search);
+  const original = open('?new-statement=1');
+  original.edit('Old Applicant');
+  original.edit('100', 'cash');
+  original.flushTimers();
+  const restored = open();
+  assert.equal(restored.fields.name.value, 'Old Applicant');
+  assert.equal(restored.fields.cash.value, '100');
+
+  original.edit('Unsaved Name');
+  restored.clearDraft.click();
+  original.storageChanged(DRAFT_CLEAR);
+  original.edit('200', 'cash');
+  original.flushTimers();
+
+  const reopened = open();
+  assert.equal(reopened.fields.name.value, '');
+  assert.equal(reopened.fields.cash.value, '200');
+});
+
 test('a legacy checkout draft moves to local storage without the SSN', () => {
   const session = new Map([[DRAFT, JSON.stringify({ personal: { name: 'Legacy Applicant', ssn: 'test-ssn' } })]]);
   const local = new Map();

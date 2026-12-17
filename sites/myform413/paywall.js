@@ -8,7 +8,7 @@
   var CHECKOUT_DRAFT_KEY = 'mf413.checkoutDraft';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
   var DRAFT_FIELDS = '[data-g][data-k], [data-arr][data-k]';
-  var draftTimer, draftStatus, draftGeneration;
+  var draftTimer, draftStatus, draftGeneration, statementId;
   var openedNewStatement = /[?&]new-statement=1(?:&|$)/.test(location.search);
   var startBlank = openedNewStatement;
   var btn, panel, unlockedApplicant = '', preparedApplicant = '';
@@ -39,10 +39,10 @@
     localStorage.setItem(ORDER_PREFIX + hash, JSON.stringify([order].concat(loadOrders(hash))));
   }
 
-  function serializeDraft() {
+  function serializeDraft(id) {
     var personal = Object.assign({}, state.personal);
     delete personal.ssn;
-    return JSON.stringify(Object.assign({}, state, {personal: personal}));
+    return JSON.stringify(Object.assign({}, state, {personal: personal, statementId: id}));
   }
 
   function saveDraft() {
@@ -54,7 +54,8 @@
         invalidateDraft(currentGeneration);
         return false;
       }
-      localStorage.setItem(DRAFT_KEY, serializeDraft());
+      if (openedNewStatement && !statementId) statementId = randomId(16);
+      localStorage.setItem(DRAFT_KEY, serializeDraft(statementId));
       if (draftStatus) draftStatus.textContent = 'Autosaved in this browser on this device only — never uploaded.';
     } catch (e) {
       if (draftStatus) draftStatus.textContent = 'This browser could not save your draft. Form answers are never uploaded.';
@@ -119,6 +120,7 @@
       if (!raw) return false;
       var saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return false;
+      if (raw === shared) statementId = saved.statementId;
       applyDraft(saved);
       if (!checkoutDraft && !shared && raw === legacy && saveDraft()) {
         try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
@@ -131,6 +133,7 @@
   }
 
   function resetDraft() {
+    statementId = undefined;
     applyDraft({});
     var nameField = document.querySelector('[data-g="personal"][data-k="name"]');
     if (nameField) nameField.dispatchEvent(new Event('input', {bubbles: true}));
@@ -142,9 +145,10 @@
   }
 
   function clearDraft() {
+    var clearedStatement = statementId;
     resetDraft();
     try {
-      localStorage.setItem(DRAFT_CLEAR_KEY, randomId(16));
+      localStorage.setItem(DRAFT_CLEAR_KEY, randomId(16) + ':' + (clearedStatement || ''));
       localStorage.removeItem(DRAFT_KEY);
       draftGeneration = localStorage.getItem(DRAFT_CLEAR_KEY);
       if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
@@ -156,7 +160,7 @@
   function invalidateDraft(generation) {
     clearTimeout(draftTimer);
     draftTimer = undefined;
-    if (!openedNewStatement) resetDraft();
+    if (!openedNewStatement || (statementId && generation && generation.split(':')[1] === statementId)) resetDraft();
     draftGeneration = generation;
     if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
   }
