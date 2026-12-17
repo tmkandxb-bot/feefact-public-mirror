@@ -4693,7 +4693,10 @@ test('credit_ledger records reason for purchase, deduct, generation failure refu
   entries = await ledgerOf();
   const revokeEntry = entries.find(e => e.reason === 'payment_refund_revoke');
   assert.ok(revokeEntry);
-  assert.equal(revokeEntry.delta, -200);
+  assert.equal(revokeEntry.delta, -197);
   assert.equal(revokeEntry.balance_after, 0);
   assert.equal(revokeEntry.ref_id, 'ref_led_full_1');
+  // Ledger deltas reconcile exactly to the current credits_balance.
+  const ledgerSum = entries.reduce((sum, e) => sum + e.delta, 0);
+  assert.equal(ledgerSum, 0);
 });

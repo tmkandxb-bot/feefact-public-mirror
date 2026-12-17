@@ -465,23 +465,26 @@ async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_ref
     const ledgerId = `pa_led_${randomHex(12)}`;
     const res = await env.DB.batch([
       env.DB.prepare(
+        `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+         SELECT ?1, c.id, c.mode,
+                CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                c.credits_balance + CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                ?3, ?4, ?5
+         FROM credit_codes c
+         WHERE c.id = ?6
+           AND NOT EXISTS (SELECT 1 FROM orders WHERE credit_code_id = ?6 AND status = 'refunded')
+           AND (?4 IS NULL OR NOT EXISTS (
+             SELECT 1 FROM credit_ledger
+             WHERE ref_id = ?4 AND credit_code_id = ?6 AND reason LIKE 'convert_refund%'
+           ))`
+      ).bind(ledgerId, count, reason, conversionId, nowIso, caller.creditCodeRow.id),
+      env.DB.prepare(
         `UPDATE credit_codes
          SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
              credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
              updated_at = ?2
-         WHERE id = ?3
-           AND NOT EXISTS (SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded')
-           AND (?4 IS NULL OR NOT EXISTS (
-             SELECT 1 FROM credit_ledger
-             WHERE ref_id = ?4 AND credit_code_id = ?3 AND reason LIKE 'convert_refund%'
-           ))`
-      ).bind(count, nowIso, caller.creditCodeRow.id, conversionId),
-      env.DB.prepare(
-        `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
-         SELECT ?1, c.id, c.mode, ?2, c.credits_balance, ?3, ?4, ?5
-         FROM credit_codes c
-         WHERE c.id = ?6 AND changes() > 0`
-      ).bind(ledgerId, count, reason, conversionId, nowIso, caller.creditCodeRow.id),
+         WHERE id = ?3 AND changes() > 0`
+      ).bind(count, nowIso, caller.creditCodeRow.id),
     ]);
     if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
       return { ok: true, returned: true, verified: true };
@@ -592,18 +595,21 @@ export async function processPendingQuotaRollbacks(env, nowMs = Date.now()) {
                )`
           ).bind(nowIso, row.id, row.credit_code_id, refId),
           env.DB.prepare(
+            `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+             SELECT ?1, c.id, c.mode,
+                    CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                    c.credits_balance + CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                    'convert_refund_compensation', ?3, ?4
+             FROM credit_codes c
+             WHERE c.id = ?5 AND changes() > 0`
+          ).bind(ledgerId, row.count, refId, nowIso, row.credit_code_id),
+          env.DB.prepare(
             `UPDATE credit_codes
              SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
                  credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
                  updated_at = ?2
              WHERE id = ?3 AND changes() > 0`
           ).bind(row.count, nowIso, row.credit_code_id),
-          env.DB.prepare(
-            `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
-             SELECT ?1, c.id, c.mode, ?2, c.credits_balance, 'convert_refund_compensation', ?3, ?4
-             FROM credit_codes c
-             WHERE c.id = ?5 AND changes() > 0`
-          ).bind(ledgerId, row.count, refId, nowIso, row.credit_code_id),
         ]);
         if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
           resolved++;
@@ -2560,6 +2566,22 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         stmts.push(
           isPartial
             ? env.DB.prepare(
+              `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+               SELECT ?1, c.id, c.mode,
+                      -(CASE WHEN c.credits_balance > ?2 THEN ?2 ELSE c.credits_balance END),
+                      CASE WHEN c.credits_balance > ?2 THEN c.credits_balance - ?2 ELSE 0 END,
+                      'payment_refund_revoke', ?3, ?4
+               FROM credit_codes c
+               WHERE c.id = ?5 AND c.mode = ?6 AND changes() > 0`
+            ).bind(`pa_led_${randomHex(12)}`, creditsToRevoke, refundKey, nowIso, order.credit_code_id, mode)
+            : env.DB.prepare(
+              `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+               SELECT ?1, c.id, c.mode, -c.credits_balance, 0, 'payment_refund_revoke', ?2, ?3
+               FROM credit_codes c
+               WHERE c.id = ?4 AND c.mode = ?5 AND changes() > 0`
+            ).bind(`pa_led_${randomHex(12)}`, refundKey, nowIso, order.credit_code_id, mode),
+          isPartial
+            ? env.DB.prepare(
               `UPDATE credit_codes
                SET credits_debt = credits_debt + CASE WHEN ?1 > credits_balance THEN ?1 - credits_balance ELSE 0 END,
                    credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
@@ -2572,13 +2594,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                    credits_debt = 0,
                    updated_at = ?1
                WHERE id = ?2 AND mode = ?3 AND changes() > 0`
-            ).bind(nowIso, order.credit_code_id, mode),
-          env.DB.prepare(
-            `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
-             SELECT ?1, c.id, c.mode, -?2, c.credits_balance, 'payment_refund_revoke', ?3, ?4
-             FROM credit_codes c
-             WHERE c.id = ?5 AND c.mode = ?6 AND changes() > 0`
-          ).bind(`pa_led_${randomHex(12)}`, creditsToRevoke, refundKey, nowIso, order.credit_code_id, mode)
+            ).bind(nowIso, order.credit_code_id, mode)
         );
       }
 
@@ -3600,6 +3616,22 @@ export async function handleDodoWebhook(request, env, deps = {}) {
         stmts.push(
           isPartial
             ? env.DB.prepare(
+              `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+               SELECT ?1, c.id, c.mode,
+                      -(CASE WHEN c.credits_balance > ?2 THEN ?2 ELSE c.credits_balance END),
+                      CASE WHEN c.credits_balance > ?2 THEN c.credits_balance - ?2 ELSE 0 END,
+                      'payment_refund_revoke', ?3, ?4
+               FROM credit_codes c
+               WHERE c.id = ?5 AND changes() > 0`
+            ).bind(`pa_led_${randomHex(12)}`, creditsToRevoke, refundId, nowIso, order.credit_code_id)
+            : env.DB.prepare(
+              `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+               SELECT ?1, c.id, c.mode, -c.credits_balance, 0, 'payment_refund_revoke', ?2, ?3
+               FROM credit_codes c
+               WHERE c.id = ?4 AND changes() > 0`
+            ).bind(`pa_led_${randomHex(12)}`, refundId, nowIso, order.credit_code_id),
+          isPartial
+            ? env.DB.prepare(
               `UPDATE credit_codes
                SET credits_debt = credits_debt + CASE WHEN ?1 > credits_balance THEN ?1 - credits_balance ELSE 0 END,
                    credits_balance = CASE WHEN credits_balance > ?1 THEN credits_balance - ?1 ELSE 0 END,
@@ -3612,13 +3644,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                    credits_debt = 0,
                    updated_at = ?1
                WHERE id = ?2 AND changes() > 0`
-            ).bind(nowIso, order.credit_code_id),
-          env.DB.prepare(
-            `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
-             SELECT ?1, c.id, c.mode, -?2, c.credits_balance, 'payment_refund_revoke', ?3, ?4
-             FROM credit_codes c
-             WHERE c.id = ?5 AND changes() > 0`
-          ).bind(`pa_led_${randomHex(12)}`, creditsToRevoke, refundId, nowIso, order.credit_code_id)
+            ).bind(nowIso, order.credit_code_id)
         );
       }
 
