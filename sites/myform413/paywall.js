@@ -250,11 +250,11 @@
   }
 
   async function startCheckout() {
-    saveDraft();
     var name = applicantName();
     if (!name) { setMsg('Enter the applicant’s full name before checkout.', true); return; }
     var email = panel.querySelector('.pw-email').value.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setMsg('Enter a valid email address.', true); return; }
+    saveDraft();
     var pay = panel.querySelector('.pw-pay'); pay.disabled = true; setMsg('Opening checkout…');
     var token = randomId(32);
     var ready = false;

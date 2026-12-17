@@ -275,6 +275,18 @@ test('a failed autosave write does not block preparing or continuing checkout', 
   assert.equal(JSON.parse(session.get(CHECKOUT_DRAFT)).personal.name, 'Checkout Applicant');
 });
 
+test('rejecting an invalid checkout email does not overwrite the shared draft', async () => {
+  const local = new Map([[DRAFT, JSON.stringify({ personal: { name: 'Checkout Applicant' } })]]);
+  const page = loadPage(new Map(), local, () => assert.fail('invalid email must not start checkout'));
+  const newer = JSON.stringify({ personal: { name: 'Another Applicant' } });
+  local.set(DRAFT, newer);
+  await page.btn.click();
+  page.email.value = 'invalid';
+  await page.pay.click();
+  assert.equal(local.get(DRAFT), newer);
+  assert.equal(page.next.hidden, true);
+});
+
 test('the launch wizard autosaves answers and schedules, excludes SSN, and clears the draft', () => {
   assert.match(html, /id="draftStatus"[^>]*>Autosaved in this browser on this device only — never uploaded\./);
   assert.match(html, /id="clearDraft">Clear saved data/);
