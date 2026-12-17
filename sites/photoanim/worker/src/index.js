@@ -12,6 +12,7 @@ import {
 import { convertImageToPrompts } from './gemini.js';
 import { isEmailConfigured, sendVerificationEmail } from './email.js';
 import { canonicalEmail, emailDomainRefusal } from './email-domains.js';
+import { notifyOrderEvent } from './notify.js';
 
 const enc = new TextEncoder();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -1557,6 +1558,20 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       await env.DB.prepare(
         'DELETE FROM credit_codes WHERE id = ?1 AND credits_total_granted = 0 AND subscription_id IS NULL'
       ).bind(cc.id).run();
+    } else {
+      try {
+        await notifyOrderEvent(env, {
+          site: 'photoanim',
+          siteLabel: 'PhotoAnim',
+          eventType: 'payment_succeeded',
+          mode,
+          orderId: order.id,
+          amountCents: paidCents,
+          currency,
+          source: order.source || null,
+          details: { provider: 'waffo', plan: order.plan },
+        }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
+      } catch {}
     }
     return json({ received: true, duplicate, fulfilled });
   }
@@ -1619,6 +1634,19 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       console.error('Waffo subscription activation failed:', { code: 'WAFFO_ACTIVATION_FAILED' });
       return json({ error: 'Could not record activation; retry.' }, 503);
     }
+    try {
+      await notifyOrderEvent(env, {
+        site: 'photoanim',
+        siteLabel: 'PhotoAnim',
+        eventType: 'payment_succeeded',
+        mode,
+        orderId: order.id,
+        amountCents: priceCents,
+        currency,
+        source: order.source || null,
+        details: { provider: 'waffo', plan: order.plan, event: 'subscription.activated' },
+      }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
+    } catch {}
     return json({ received: true, duplicate, fulfilled: true });
   }
 
@@ -2320,6 +2348,19 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       const batchRes = await env.DB.batch(stmts);
       const updated = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
       if (updated) {
+        try {
+          await notifyOrderEvent(env, {
+            site: 'photoanim',
+            siteLabel: 'PhotoAnim',
+            eventType: 'refund_succeeded',
+            mode,
+            orderId: order.id,
+            amountCents: rawRefund,
+            currency,
+            source: order.source || null,
+            details: { provider: 'waffo', partial: isPartial, creditsRevoked: creditsToRevoke },
+          }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
+        } catch {}
         return json({ received: true, duplicate: false, refunded: true, partial: isPartial, creditsRevoked: creditsToRevoke });
       }
 
@@ -2335,6 +2376,25 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
     }
 
     return json({ error: 'Concurrent refund conflict; please retry.' }, 409);
+  }
+
+  if (eventType === 'payment.failed' || eventType === 'order.failed' || eventType === 'subscription.payment_failed') {
+    const order = await findOrder();
+    const failedCents = displayAmountToCents(data.amount ?? data.chargedAmount ?? data.orderAmount) ?? (order ? order.amount_cents : null);
+    try {
+      await notifyOrderEvent(env, {
+        site: 'photoanim',
+        siteLabel: 'PhotoAnim',
+        eventType: 'payment_failed',
+        mode,
+        orderId: (order && order.id) || orderRef || waffoOrderId || null,
+        amountCents: failedCents,
+        currency: currency || (order && order.currency) || CURRENCY,
+        source: (order && order.source) || null,
+        details: { provider: 'waffo', rawEvent: eventType },
+      }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
+    } catch {}
+    return json({ received: true, duplicate, notified: true });
   }
 
   return json({ received: true, duplicate, ignored: 'unhandled_event_type' });
@@ -2529,6 +2589,21 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       ).bind(plan.credits, nowIso, cc.id, order.id),
     ]);
     const claimed = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
+    if (claimed) {
+      try {
+        await notifyOrderEvent(env, {
+          site: 'photoanim',
+          siteLabel: 'PhotoAnim',
+          eventType: 'payment_succeeded',
+          mode,
+          orderId: order.id,
+          amountCents: recordedAmount,
+          currency: recordedCurrency,
+          source: order.source || null,
+          details: { provider: 'dodo', plan: order.plan },
+        }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
+      } catch {}
+    }
     return json({ received: true, duplicate, fulfilled: claimed });
   }
 
@@ -3346,6 +3421,19 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       const batchRes = await env.DB.batch(stmts);
       const updated = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
       if (updated) {
+        try {
+          await notifyOrderEvent(env, {
+            site: 'photoanim',
+            siteLabel: 'PhotoAnim',
+            eventType: 'refund_succeeded',
+            mode,
+            orderId: order.id,
+            amountCents: rawRefund ?? Math.max(0, nextRefundedAmount - prevRefunded),
+            currency: refundCurrency || activeRefundCurrency,
+            source: order.source || null,
+            details: { provider: 'dodo', partial: isPartial, creditsRevoked: creditsToRevoke },
+          }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
+        } catch {}
         return json({ received: true, duplicate: false, refunded: true, partial: isPartial, creditsRevoked: creditsToRevoke });
       }
 

@@ -2,6 +2,7 @@
 // Filling the form stays free and local; only the export (PDF download) is paid.
 import { createCheckoutSession, verifyWebhookSignature } from './waffo.js';
 import { CURRENCY, PRICES, tierFor, productIdFor, webhookProductId, toCents } from './pricing.js';
+import { notifyOrderEvent } from './notify.js';
 
 const enc = new TextEncoder();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -163,13 +164,48 @@ export async function handleWebhook(request, env, deps = {}) {
   const data = event.data || {};
   const isRefund = event.eventType === 'refund.succeeded' && data.refundStatus === 'succeeded';
   const isPayment = event.eventType === 'order.completed' && data.paymentStatus === 'succeeded';
-  if (!isRefund && !isPayment) {
+  const isPaymentFailed = event.eventType === 'order.failed' || event.eventType === 'payment.failed';
+  if (!isRefund && !isPayment && !isPaymentFailed) {
     return json({ received: true, ignored: 'type or status' });
+  }
+  if (isPaymentFailed) {
+    const failedCents = toCents(data.amount ?? (data.listPrice && data.listPrice.subtotal));
+    try {
+      await notifyOrderEvent(env, {
+        site: 'myform413',
+        siteLabel: 'MyForm413',
+        eventType: 'payment_failed',
+        mode: event.mode,
+        orderId: typeof data.orderId === 'string' ? data.orderId : null,
+        amountCents: failedCents,
+        currency: typeof data.currency === 'string' ? data.currency : CURRENCY,
+        details: { provider: 'waffo', rawEvent: event.eventType },
+      }, { fetch: deps.fetch, notifier: deps.notifier });
+    } catch {}
+    return json({ received: true, notified: true });
   }
   if (typeof event.eventId !== 'string' || !event.eventId || typeof data.orderId !== 'string' || !data.orderId) {
     return json({ error: 'Missing Waffo event or order ID.' }, 400);
   }
-  if (isRefund) return recordRefund(env.DB, event.eventId, data.orderId);
+  if (isRefund) {
+    const res = await recordRefund(env.DB, event.eventId, data.orderId);
+    try {
+      const ord = await env.DB.prepare('SELECT id, amount_cents, currency FROM orders WHERE waffo_order_id = ?1')
+        .bind(data.orderId).first();
+      const refundCents = toCents(data.refundAmount ?? (data.listPrice && data.listPrice.subtotal)) ?? (ord ? ord.amount_cents : null);
+      await notifyOrderEvent(env, {
+        site: 'myform413',
+        siteLabel: 'MyForm413',
+        eventType: 'refund_succeeded',
+        mode: event.mode,
+        orderId: (ord && ord.id) || data.orderId,
+        amountCents: refundCents,
+        currency: typeof data.currency === 'string' ? data.currency : ((ord && ord.currency) || CURRENCY),
+        details: { provider: 'waffo', waffoOrderId: data.orderId },
+      }, { fetch: deps.fetch, notifier: deps.notifier });
+    } catch {}
+    return res;
+  }
 
   const now = new Date().toISOString();
   const paidCents = toCents(data.listPrice && data.listPrice.subtotal);
@@ -203,6 +239,20 @@ export async function handleWebhook(request, env, deps = {}) {
     ).bind(...(match.criteria || [null, null, null, null, null]), data.orderId, now, match.orderId, event.eventId), insert]);
   } else {
     inserted = await insert.run();
+  }
+  if (match.orderId && inserted.meta.changes > 0) {
+    try {
+      await notifyOrderEvent(env, {
+        site: 'myform413',
+        siteLabel: 'MyForm413',
+        eventType: 'payment_succeeded',
+        mode: event.mode,
+        orderId: match.orderId,
+        amountCents: paidCents,
+        currency: currency || CURRENCY,
+        details: { provider: 'waffo', waffoOrderId: data.orderId },
+      }, { fetch: deps.fetch, notifier: deps.notifier, nowIso: now });
+    } catch {}
   }
   return json({ received: true, duplicate: inserted.meta.changes === 0 });
 }

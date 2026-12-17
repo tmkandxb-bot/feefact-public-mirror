@@ -358,3 +358,36 @@ test('refund for an unknown order is idempotent and prevents a later completion 
   assert.equal((await status(env, orderId)).paid, false);
   assert.equal((await env.DB.prepare('SELECT status FROM orders WHERE id = ?1').bind(orderId).first()).status, 'refunded');
 });
+
+test('order_notifications records payment/refund/failed events in D1 and suppresses outbound email in test mode', async () => {
+  const { notifyOrderEvent, DEFAULT_ALERT_EMAIL } = await import('../src/notify.js');
+  const env = makeEnv();
+  const { orderId } = (await checkout(env, 'a@example.com')).body;
+  await handleWebhook(signedWebhook(completed('19.00')), env);
+  await handleWebhook(signedWebhook(refund()), env);
+
+  const paidRow = await env.DB.prepare(
+    "SELECT site, event_type, mode, recipient, subject, status FROM order_notifications WHERE event_type = 'payment_succeeded'"
+  ).first();
+  const refundRow = await env.DB.prepare(
+    "SELECT site, event_type, mode, recipient, subject, status FROM order_notifications WHERE event_type = 'refund_succeeded'"
+  ).first();
+  assert.ok(paidRow);
+  assert.equal(paidRow.site, 'myform413');
+  assert.equal(paidRow.recipient, DEFAULT_ALERT_EMAIL);
+  assert.equal(paidRow.subject, '[MyForm413] Payment succeeded $19.00 USD');
+  assert.equal(paidRow.status, 'skipped_test_mode');
+  assert.ok(refundRow);
+  assert.equal(refundRow.subject, '[MyForm413] Refund succeeded $19.00 USD');
+
+  const sent = [];
+  const liveRes = await notifyOrderEvent(
+    { ...env, RESEND_API_KEY: 're_key', ORDER_ALERT_EMAIL_FROM: 'alerts@myform413.com' },
+    { site: 'myform413', siteLabel: 'MyForm413', eventType: 'payment_failed', mode: 'live', orderId, amountCents: 2900, currency: 'USD' },
+    { fetch: async (_url, init) => { sent.push(JSON.parse(init.body)); return new Response('{}', { status: 200 }); } }
+  );
+  assert.equal(liveRes.status, 'sent');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to[0], DEFAULT_ALERT_EMAIL);
+  assert.equal(sent[0].subject, '[MyForm413] Payment failed $29.00 USD');
+});
