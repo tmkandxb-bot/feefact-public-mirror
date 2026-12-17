@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 const paywall = readFileSync(new URL('../../paywall.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 const DRAFT = 'mf413.applicantDraft';
+const CHECKOUT_DRAFT = 'mf413.checkoutDraft';
 const ORDER_PREFIX = 'mf413.applicantOrders.';
 
 function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = Date.now, search = '') {
@@ -207,6 +208,41 @@ test('the published launch setting bypasses the paywall and makes no payment req
   await page.btn.click();
   assert.equal(page.downloads(), 1);
   assert.equal(page.pay.click, undefined);
+});
+
+test('a returning checkout uses its tab snapshot rather than another applicant’s shared draft', async () => {
+  const checkoutTab = new Map();
+  const local = new Map();
+  const applicant = createHash('sha256').update('checkout applicant').digest('hex');
+  const checkedApplicants = [];
+  const fetch = async (path) => {
+    if (path === '/api/checkout') return { ok: true, json: async () => ({
+      orderId: 'order', checkoutUrl: 'https://checkout.example/path', expiresAt: Date.now() + 60_000,
+    }) };
+    checkedApplicants.push(new URL(path, 'https://myform413.com').searchParams.get('applicant'));
+    return { json: async () => ({ paid: true }) };
+  };
+  const original = loadPage(checkoutTab, local, fetch);
+  original.edit('Checkout Applicant');
+  original.edit('test-ssn', 'ssn');
+  await original.btn.click();
+  await original.pay.click();
+  original.continueButton.onclick();
+  assert.equal(original.location.href, 'https://checkout.example/path');
+  assert.equal(JSON.parse(checkoutTab.get(CHECKOUT_DRAFT)).personal.ssn, undefined);
+
+  const otherTab = loadPage(new Map(), local, fetch, 'free-launch');
+  otherTab.edit('Other Applicant');
+  otherTab.flushTimers();
+  const returned = loadPage(checkoutTab, local, fetch);
+  assert.equal(returned.fields.name.value, 'Checkout Applicant');
+  assert.equal(returned.step(), 6);
+  await returned.btn.click();
+  assert.deepEqual(checkedApplicants, [applicant, applicant]);
+  assert.equal(JSON.parse(local.get(DRAFT)).personal.name, 'Other Applicant');
+  assert.equal(loadPage(checkoutTab, local, fetch).fields.name.value, 'Checkout Applicant');
+  returned.clearDraft.click();
+  assert.equal(checkoutTab.has(CHECKOUT_DRAFT), false);
 });
 
 test('the launch wizard autosaves answers and schedules, excludes SSN, and clears the draft', () => {

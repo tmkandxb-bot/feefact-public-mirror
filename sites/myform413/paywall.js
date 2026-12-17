@@ -4,6 +4,7 @@
   var DRAFT_KEY = 'mf413.applicantDraft';
   var ORDER_PREFIX = 'mf413.applicantOrders.';
   var PREPARED_PREFIX = 'mf413.preparedCheckout.';
+  var CHECKOUT_DRAFT_KEY = 'mf413.checkoutDraft';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
   var DRAFT_FIELDS = '[data-g][data-k], [data-arr][data-k]';
   var draftTimer, draftStatus;
@@ -36,13 +37,17 @@
     localStorage.setItem(ORDER_PREFIX + hash, JSON.stringify([order].concat(loadOrders(hash))));
   }
 
+  function serializeDraft() {
+    var personal = Object.assign({}, state.personal);
+    delete personal.ssn;
+    return JSON.stringify(Object.assign({}, state, {personal: personal}));
+  }
+
   function saveDraft() {
     clearTimeout(draftTimer);
     draftTimer = undefined;
     try {
-      var personal = Object.assign({}, state.personal);
-      delete personal.ssn;
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(Object.assign({}, state, {personal: personal})));
+      localStorage.setItem(DRAFT_KEY, serializeDraft());
       if (draftStatus) draftStatus.textContent = 'Autosaved in this browser on this device only — never uploaded.';
     } catch (e) {
       if (draftStatus) draftStatus.textContent = 'This browser could not save your draft. Form answers are never uploaded.';
@@ -73,14 +78,15 @@
   }
 
   function restoreDraft() {
-    var legacy;
+    var checkoutDraft, legacy;
     try {
+      if (btn.dataset.downloadMode === 'test-checkout') checkoutDraft = sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
       legacy = sessionStorage.getItem(DRAFT_KEY);
       sessionStorage.removeItem(DRAFT_KEY);
     } catch (e) {}
     if (startBlank) return false;
     try {
-      var raw = legacy || localStorage.getItem(DRAFT_KEY);
+      var raw = checkoutDraft || legacy || localStorage.getItem(DRAFT_KEY);
       if (!raw) return false;
       var saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return false;
@@ -99,6 +105,7 @@
     if (nameField) nameField.dispatchEvent(new Event('input', {bubbles: true}));
     clearTimeout(draftTimer);
     draftTimer = undefined;
+    discardCheckoutDraft();
     try {
       localStorage.removeItem(DRAFT_KEY);
       if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
@@ -106,6 +113,10 @@
       if (draftStatus) draftStatus.textContent = 'The form was cleared, but the saved draft could not be removed. Clear this site’s data in your browser settings.';
     }
     showStep(1);
+  }
+
+  function discardCheckoutDraft() {
+    try { sessionStorage.removeItem(CHECKOUT_DRAFT_KEY); } catch (e) {}
   }
 
   function checkOrderStatus(order, hash) {
@@ -142,7 +153,13 @@
         setMsg('This checkout has expired. Prepare a new checkout to continue.', true);
         return;
       }
-      sessionStorage.setItem(WAIT_KEY, '1');
+      try {
+        sessionStorage.setItem(CHECKOUT_DRAFT_KEY, serializeDraft());
+        sessionStorage.setItem(WAIT_KEY, '1');
+      } catch (e) {
+        setMsg('Allow browser storage to continue.', true);
+        return;
+      }
       window.location.href = checkout.checkoutUrl;
     };
     panel.querySelector('.pw-next').hidden = false;
@@ -290,6 +307,7 @@
     var hadDraft = restoreDraft();
     document.addEventListener('input', function (e) {
       if (!e.target.matches(DRAFT_FIELDS) || (e.target.dataset.g === 'personal' && e.target.dataset.k === 'ssn')) return;
+      discardCheckoutDraft();
       clearTimeout(draftTimer);
       draftTimer = setTimeout(saveDraft, 300);
     });
