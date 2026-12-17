@@ -346,7 +346,7 @@ const ROLLBACK_MAX_ATTEMPTS = 3;
 async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
   if (caller.tier === 'credits') {
     const ledgerId = `pa_led_${randomHex(12)}`;
-    const res = await env.DB.batch([
+    const stmts = [
       env.DB.prepare(
         `UPDATE credit_codes
          SET credits_balance = credits_balance - ?1, updated_at = ?2
@@ -358,7 +358,20 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
          FROM credit_codes c
          WHERE c.id = ?5 AND changes() > 0`
       ).bind(ledgerId, count, conversionId, nowIso, caller.creditCodeRow.id),
-    ]);
+    ];
+    if (conversionId) {
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO credit_conversions (conversion_id, credit_code_id, count, status, created_at, updated_at)
+           SELECT ?1, ?2, ?3, 'in_flight', ?4, ?4
+           WHERE EXISTS (
+             SELECT 1 FROM credit_ledger
+             WHERE id = ?5 AND credit_code_id = ?2 AND reason = 'convert_deduct'
+           )`
+        ).bind(conversionId, caller.creditCodeRow.id, count, nowIso, ledgerId)
+      );
+    }
+    const res = await env.DB.batch(stmts);
     if (!res || !res[0] || !res[0].meta || res[0].meta.changes === 0) {
       return { ok: false, code: 'INSUFFICIENT_CREDITS' };
     }
@@ -379,6 +392,7 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
     // period whose allowance it was checked against.
     const cc = caller.creditCodeRow;
     const reservationId = crypto.randomUUID();
+    caller.proReservationId = reservationId;
     const ins = await env.DB.prepare(
       `INSERT INTO pro_usage (id, credit_code_id, used_at, count)
        SELECT ?1, ?2,
@@ -400,9 +414,9 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
          ) + ?4 <= ?5`
     ).bind(reservationId, cc.id, nowIso, count, caller.limit).run();
     if (ins.meta && ins.meta.changes > 0) {
-      caller.proReservationId = reservationId;
       return { ok: true };
     }
+    caller.proReservationId = null;
     const current = await env.DB.prepare(
       'SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1'
     ).bind(cc.id).first();
@@ -418,13 +432,56 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
   const reserved = [];
   const rollbackReserved = async () => {
+    const failedKeys = [];
     for (const prevKey of reserved) {
-      await env.DB.prepare(
-        `UPDATE quota_usage
-         SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
-             updated_at = ?2
-         WHERE subject_key = ?3 AND bucket = ?4`
-      ).bind(count, nowIso, prevKey, caller.bucket).run().catch(() => {});
+      try {
+        const r = await env.DB.prepare(
+          `UPDATE quota_usage
+           SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+               updated_at = ?2
+           WHERE subject_key = ?3 AND bucket = ?4`
+        ).bind(count, nowIso, prevKey, caller.bucket).run();
+        if (!r || !r.meta || r.meta.changes === 0) failedKeys.push(prevKey);
+      } catch {
+        failedKeys.push(prevKey);
+      }
+    }
+    if (failedKeys.length > 0) {
+      const partialConvId = conversionId || `pa_part_${randomHex(10)}`;
+      try {
+        await env.DB.prepare(
+          `INSERT OR IGNORE INTO quota_reservations (
+             conversion_id, subject_key, ip_subject_key, bucket, count, status, created_at, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?6)`
+        ).bind(
+          partialConvId,
+          failedKeys[0],
+          failedKeys[1] || null,
+          caller.bucket,
+          count,
+          nowIso
+        ).run();
+      } catch {}
+      const compensationId = await enqueuePendingQuotaRollback(
+        env,
+        {
+          tier: caller.tier,
+          subjectKey: failedKeys[0],
+          ipSubjectKey: failedKeys[1] || null,
+          bucket: caller.bucket,
+        },
+        count,
+        'convert_refund_partial_reserve',
+        partialConvId,
+        1,
+        nowIso
+      );
+      console.error('Partial quota reservation rollback failed:', {
+        code: 'QUOTA_PARTIAL_ROLLBACK_FAILED',
+        tier: caller.tier,
+        count,
+        compensationId,
+      });
     }
   };
   try {
@@ -449,6 +506,20 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
       }
       reserved.push(key);
     }
+    if (conversionId) {
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO quota_reservations (
+           conversion_id, subject_key, ip_subject_key, bucket, count, status, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?6)`
+      ).bind(
+        conversionId,
+        caller.subjectKey,
+        caller.ipSubjectKey || null,
+        caller.bucket,
+        count,
+        nowIso
+      ).run();
+    }
   } catch (err) {
     await rollbackReserved();
     throw err;
@@ -463,7 +534,7 @@ async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_ref
     // Guarded per conversionId via credit_ledger so retrying after a lost D1 ack cannot
     // refund the same conversion twice.
     const ledgerId = `pa_led_${randomHex(12)}`;
-    const res = await env.DB.batch([
+    const stmts = [
       env.DB.prepare(
         `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
          SELECT ?1, c.id, c.mode,
@@ -473,6 +544,10 @@ async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_ref
          FROM credit_codes c
          WHERE c.id = ?6
            AND NOT EXISTS (SELECT 1 FROM orders WHERE credit_code_id = ?6 AND status = 'refunded')
+           AND (?4 IS NULL OR EXISTS (
+             SELECT 1 FROM credit_ledger
+             WHERE ref_id = ?4 AND credit_code_id = ?6 AND reason = 'convert_deduct'
+           ))
            AND (?4 IS NULL OR NOT EXISTS (
              SELECT 1 FROM credit_ledger
              WHERE ref_id = ?4 AND credit_code_id = ?6 AND reason LIKE 'convert_refund%'
@@ -485,7 +560,21 @@ async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_ref
              updated_at = ?2
          WHERE id = ?3 AND changes() > 0`
       ).bind(count, nowIso, caller.creditCodeRow.id),
-    ]);
+    ];
+    if (conversionId) {
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE credit_conversions
+           SET status = 'refunded', updated_at = ?1
+           WHERE conversion_id = ?2
+             AND EXISTS (
+               SELECT 1 FROM credit_ledger
+               WHERE ref_id = ?2 AND credit_code_id = ?3 AND reason LIKE 'convert_refund%'
+             )`
+        ).bind(nowIso, conversionId, caller.creditCodeRow.id)
+      );
+    }
+    const res = await env.DB.batch(stmts);
     if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
       return { ok: true, returned: true, verified: true };
     }
@@ -497,6 +586,14 @@ async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_ref
       ).bind(conversionId, caller.creditCodeRow.id).first();
       if (alreadyRefunded) {
         return { ok: true, returned: true, verified: true, alreadyReturned: true };
+      }
+      const deducted = await env.DB.prepare(
+        `SELECT 1 FROM credit_ledger
+         WHERE ref_id = ?1 AND credit_code_id = ?2 AND reason = 'convert_deduct'
+         LIMIT 1`
+      ).bind(conversionId, caller.creditCodeRow.id).first();
+      if (!deducted) {
+        return { ok: true, returned: true, verified: true, skippedReason: 'not_deducted' };
       }
     }
     const refundedOrder = await env.DB.prepare(
@@ -518,6 +615,35 @@ async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_ref
     return { ok: true, returned: true, verified: true };
   }
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
+  if (conversionId) {
+    const res = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE quota_reservations
+         SET status = 'rolled_back', updated_at = ?1
+         WHERE conversion_id = ?2 AND status = 'reserved'`
+      ).bind(nowIso, conversionId),
+      ...keys.map(key => env.DB.prepare(
+        `UPDATE quota_usage
+         SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+             updated_at = ?2
+         WHERE subject_key = ?3 AND bucket = ?4
+           AND EXISTS (
+             SELECT 1 FROM quota_reservations
+             WHERE conversion_id = ?5 AND status = 'rolled_back' AND updated_at = ?2
+           )`
+      ).bind(count, nowIso, key, caller.bucket, conversionId)),
+    ]);
+    if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+      return { ok: true, returned: true, verified: true };
+    }
+    const existing = await env.DB.prepare(
+      'SELECT status FROM quota_reservations WHERE conversion_id = ?1'
+    ).bind(conversionId).first();
+    if (existing && existing.status === 'rolled_back') {
+      return { ok: true, returned: true, verified: true, alreadyReturned: true };
+    }
+    return { ok: false, returned: false, verifyFailed: true };
+  }
   const res = await env.DB.batch(
     keys.map(key => env.DB.prepare(
       `UPDATE quota_usage
@@ -563,7 +689,7 @@ async function enqueuePendingQuotaRollback(env, caller, count, reason, conversio
   }
 }
 
-export async function processPendingQuotaRollbacks(env, nowMs = Date.now()) {
+export async function processPendingQuotaRollbacks(env, nowMs = Date.now(), { staleInFlightMs = 5 * 60 * 1000 } = {}) {
   if (!env.DB) return { processed: 0, resolved: 0, skipped: 0, failed: 0 };
   const nowIso = new Date(nowMs).toISOString();
   const pending = await env.DB.prepare(
@@ -582,18 +708,22 @@ export async function processPendingQuotaRollbacks(env, nowMs = Date.now()) {
       if (row.tier === 'credits' && row.credit_code_id) {
         const ledgerId = `pa_led_${randomHex(12)}`;
         const refId = row.conversion_id || row.id;
-        const res = await env.DB.batch([
+        const stmts = [
           env.DB.prepare(
             `UPDATE pending_quota_rollbacks
              SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
              WHERE id = ?2 AND status = 'pending'
                AND EXISTS (SELECT 1 FROM credit_codes WHERE id = ?3)
                AND NOT EXISTS (SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded')
+               AND (?5 IS NULL OR EXISTS (
+                 SELECT 1 FROM credit_ledger
+                 WHERE ref_id = ?5 AND credit_code_id = ?3 AND reason = 'convert_deduct'
+               ))
                AND NOT EXISTS (
                  SELECT 1 FROM credit_ledger
                  WHERE ref_id = ?4 AND credit_code_id = ?3 AND reason LIKE 'convert_refund%'
                )`
-          ).bind(nowIso, row.id, row.credit_code_id, refId),
+          ).bind(nowIso, row.id, row.credit_code_id, refId, row.conversion_id || null),
           env.DB.prepare(
             `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
              SELECT ?1, c.id, c.mode,
@@ -610,7 +740,21 @@ export async function processPendingQuotaRollbacks(env, nowMs = Date.now()) {
                  updated_at = ?2
              WHERE id = ?3 AND changes() > 0`
           ).bind(row.count, nowIso, row.credit_code_id),
-        ]);
+        ];
+        if (row.conversion_id) {
+          stmts.push(
+            env.DB.prepare(
+              `UPDATE credit_conversions
+               SET status = 'refunded', updated_at = ?1
+               WHERE conversion_id = ?2
+                 AND EXISTS (
+                   SELECT 1 FROM credit_ledger
+                   WHERE ref_id = ?2 AND credit_code_id = ?3 AND reason LIKE 'convert_refund%'
+                 )`
+            ).bind(nowIso, row.conversion_id, row.credit_code_id)
+          );
+        }
+        const res = await env.DB.batch(stmts);
         if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
           resolved++;
           continue;
@@ -628,6 +772,22 @@ export async function processPendingQuotaRollbacks(env, nowMs = Date.now()) {
           ).bind(nowIso, row.id).run();
           resolved++;
           continue;
+        }
+        if (row.conversion_id) {
+          const deducted = await env.DB.prepare(
+            `SELECT 1 FROM credit_ledger
+             WHERE ref_id = ?1 AND credit_code_id = ?2 AND reason = 'convert_deduct'
+             LIMIT 1`
+          ).bind(row.conversion_id, row.credit_code_id).first();
+          if (!deducted) {
+            await env.DB.prepare(
+              `UPDATE pending_quota_rollbacks
+               SET status = 'skipped', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+               WHERE id = ?2 AND status = 'pending'`
+            ).bind(nowIso, row.id).run();
+            skipped++;
+            continue;
+          }
         }
         const refundedOrder = await env.DB.prepare(
           "SELECT 1 FROM orders WHERE credit_code_id = ?1 AND status = 'refunded' LIMIT 1"
@@ -663,26 +823,54 @@ export async function processPendingQuotaRollbacks(env, nowMs = Date.now()) {
         }
       } else if (row.subject_key && row.bucket) {
         const keys = row.ip_subject_key ? [row.subject_key, row.ip_subject_key] : [row.subject_key];
-        const stmts = [
-          env.DB.prepare(
-            `UPDATE pending_quota_rollbacks
-             SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
-             WHERE id = ?2 AND status = 'pending'`
-          ).bind(nowIso, row.id),
-          ...keys.map(key => env.DB.prepare(
-            `UPDATE quota_usage
-             SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
-                 updated_at = ?2
-             WHERE subject_key = ?3 AND bucket = ?4
-               AND EXISTS (
-                 SELECT 1 FROM pending_quota_rollbacks
-                 WHERE id = ?5 AND status = 'resolved' AND resolved_at = ?2
-               )`
-          ).bind(row.count, nowIso, key, row.bucket, row.id)),
-        ];
-        const res = await env.DB.batch(stmts);
-        if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
-          resolved++;
+        if (row.conversion_id) {
+          const res = await env.DB.batch([
+            env.DB.prepare(
+              `UPDATE quota_reservations
+               SET status = 'rolled_back', updated_at = ?1
+               WHERE conversion_id = ?2 AND status = 'reserved'`
+            ).bind(nowIso, row.conversion_id),
+            ...keys.map(key => env.DB.prepare(
+              `UPDATE quota_usage
+               SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+                   updated_at = ?2
+               WHERE subject_key = ?3 AND bucket = ?4
+                 AND EXISTS (
+                   SELECT 1 FROM quota_reservations
+                   WHERE conversion_id = ?5 AND status = 'rolled_back' AND updated_at = ?2
+                 )`
+            ).bind(row.count, nowIso, key, row.bucket, row.conversion_id)),
+            env.DB.prepare(
+              `UPDATE pending_quota_rollbacks
+               SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+               WHERE id = ?2 AND status = 'pending'`
+            ).bind(nowIso, row.id),
+          ]);
+          if (res && res[res.length - 1] && res[res.length - 1].meta && res[res.length - 1].meta.changes > 0) {
+            resolved++;
+          }
+        } else {
+          const stmts = [
+            env.DB.prepare(
+              `UPDATE pending_quota_rollbacks
+               SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+               WHERE id = ?2 AND status = 'pending'`
+            ).bind(nowIso, row.id),
+            ...keys.map(key => env.DB.prepare(
+              `UPDATE quota_usage
+               SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+                   updated_at = ?2
+               WHERE subject_key = ?3 AND bucket = ?4
+                 AND EXISTS (
+                   SELECT 1 FROM pending_quota_rollbacks
+                   WHERE id = ?5 AND status = 'resolved' AND resolved_at = ?2
+                 )`
+            ).bind(row.count, nowIso, key, row.bucket, row.id)),
+          ];
+          const res = await env.DB.batch(stmts);
+          if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+            resolved++;
+          }
         }
       } else {
         await env.DB.prepare(
@@ -696,7 +884,91 @@ export async function processPendingQuotaRollbacks(env, nowMs = Date.now()) {
       failed++;
     }
   }
-  return { processed: rows.length, resolved, skipped, failed };
+
+  // Reconcile stale in-flight credit_conversions (covers the case where both inline rollback
+  // AND pending_quota_rollbacks enqueue failed while D1 was temporarily unreachable).
+  let staleCount = 0;
+  try {
+    const staleCutoff = new Date(nowMs - staleInFlightMs).toISOString();
+    const stale = await env.DB.prepare(
+      `SELECT conversion_id, credit_code_id, count
+       FROM credit_conversions
+       WHERE status = 'in_flight' AND created_at <= ?1
+       ORDER BY created_at ASC
+       LIMIT 50`
+    ).bind(staleCutoff).all();
+    const staleRows = (stale && stale.results) || [];
+    staleCount = staleRows.length;
+    for (const srow of staleRows) {
+      try {
+        const ledgerId = `pa_led_${randomHex(12)}`;
+        const res = await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE credit_conversions
+             SET status = 'refunded', updated_at = ?1
+             WHERE conversion_id = ?2 AND status = 'in_flight'
+               AND EXISTS (SELECT 1 FROM credit_codes WHERE id = ?3)
+               AND NOT EXISTS (SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded')
+               AND EXISTS (
+                 SELECT 1 FROM credit_ledger
+                 WHERE ref_id = ?2 AND credit_code_id = ?3 AND reason = 'convert_deduct'
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM credit_ledger
+                 WHERE ref_id = ?2 AND credit_code_id = ?3 AND reason LIKE 'convert_refund%'
+               )`
+          ).bind(nowIso, srow.conversion_id, srow.credit_code_id),
+          env.DB.prepare(
+            `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+             SELECT ?1, c.id, c.mode,
+                    CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                    c.credits_balance + CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                    'convert_refund_compensation', ?3, ?4
+             FROM credit_codes c
+             WHERE c.id = ?5 AND changes() > 0`
+          ).bind(ledgerId, srow.count, srow.conversion_id, nowIso, srow.credit_code_id),
+          env.DB.prepare(
+            `UPDATE credit_codes
+             SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
+                 credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
+                 updated_at = ?2
+             WHERE id = ?3 AND changes() > 0`
+          ).bind(srow.count, nowIso, srow.credit_code_id),
+        ]);
+        if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+          resolved++;
+          continue;
+        }
+        const alreadyRefunded = await env.DB.prepare(
+          `SELECT 1 FROM credit_ledger
+           WHERE ref_id = ?1 AND credit_code_id = ?2 AND reason LIKE 'convert_refund%'
+           LIMIT 1`
+        ).bind(srow.conversion_id, srow.credit_code_id).first();
+        if (alreadyRefunded) {
+          await env.DB.prepare(
+            "UPDATE credit_conversions SET status = 'refunded', updated_at = ?1 WHERE conversion_id = ?2 AND status = 'in_flight'"
+          ).bind(nowIso, srow.conversion_id).run();
+          resolved++;
+          continue;
+        }
+        const refundedOrder = await env.DB.prepare(
+          "SELECT 1 FROM orders WHERE credit_code_id = ?1 AND status = 'refunded' LIMIT 1"
+        ).bind(srow.credit_code_id).first();
+        if (refundedOrder) {
+          await env.DB.prepare(
+            "UPDATE credit_conversions SET status = 'skipped', updated_at = ?1 WHERE conversion_id = ?2 AND status = 'in_flight'"
+          ).bind(nowIso, srow.conversion_id).run();
+          skipped++;
+        }
+      } catch {
+        failed++;
+      }
+    }
+  } catch {
+    // Table may not exist on un-migrated test DBs; skip quietly.
+  }
+
+  return { processed: rows.length + staleCount, resolved, skipped, failed };
 }
 
 async function readBodyWithLimit(request, maxBytes) {
@@ -1282,7 +1554,40 @@ export async function handleConvert(request, env, deps = {}) {
   // Deferred by one microtask so that waitUntil below is registered before any of it runs.
   const settle = Promise.resolve().then(async () => {
     if (signal && signal.aborted) return { ok: false, aborted: true, returned: true };
-    const reservation = await reserveQuota(env, caller, images.length, nowIso, conversionId);
+    let reservation;
+    try {
+      reservation = await reserveQuota(env, caller, images.length, nowIso, conversionId);
+    } catch (reserveErr) {
+      // Lost D1 ack after commit: verify whether deduction actually landed (or enqueue idempotent
+      // compensation if D1 is degraded). rollbackQuota/cron only refunds when convert_deduct exists.
+      let returned = false;
+      if (caller.tier === 'credits' && caller.creditCodeRow) {
+        let shouldGiveBack = true;
+        try {
+          const deducted = await env.DB.prepare(
+            `SELECT 1 FROM credit_ledger
+             WHERE ref_id = ?1 AND credit_code_id = ?2 AND reason = 'convert_deduct'
+             LIMIT 1`
+          ).bind(conversionId, caller.creditCodeRow.id).first();
+          if (!deducted) {
+            shouldGiveBack = false;
+            returned = true;
+          }
+        } catch {
+          shouldGiveBack = true;
+        }
+        if (shouldGiveBack) {
+          returned = await giveBack('convert_refund_unexpected_error');
+        }
+      } else if (caller.tier === 'pro_monthly' && caller.proReservationId) {
+        returned = await giveBack('convert_refund_unexpected_error');
+      }
+      console.error('Quota reservation failed:', {
+        code: (reserveErr && reserveErr.code) || 'QUOTA_RESERVE_FAILED',
+        tier: caller.tier,
+      });
+      return { ok: false, aborted: false, returned };
+    }
     // Pro: report the count as it stands after the reservation attempt, never the value read
     // before it. If that read fails the count is unknown: `remaining` is null and no number
     // is quoted, while the reservation, the conversion and its rollback carry on unchanged.
@@ -1410,6 +1715,13 @@ export async function handleConvert(request, env, deps = {}) {
         const returned = await giveBack('convert_refund_client_disconnected');
         console.error('Convert abandoned by client:', { code: 'CLIENT_DISCONNECTED', status: null });
         return { ok: false, aborted: true, returned };
+      }
+      if (caller.tier === 'credits' && conversionId) {
+        try {
+          await env.DB.prepare(
+            "UPDATE credit_conversions SET status = 'completed', updated_at = ?1 WHERE conversion_id = ?2 AND status = 'in_flight'"
+          ).bind(new Date().toISOString(), conversionId).run();
+        } catch {}
       }
       return { ok: true, results, modelUsed, historyId, historySaved, conversionId, requestIds };
     } catch (unexpectedErr) {

@@ -250,3 +250,29 @@ CREATE TABLE IF NOT EXISTS pending_quota_rollbacks (
   resolved_at TEXT
 );
 CREATE INDEX IF NOT EXISTS pending_quota_rollbacks_status ON pending_quota_rollbacks (status, created_at);
+
+-- Durable in-flight conversion tracking for credit packs so cron reconciliation can
+-- automatically recover credits even if both inline rollback and compensation enqueue fail.
+CREATE TABLE IF NOT EXISTS credit_conversions (
+  conversion_id TEXT PRIMARY KEY,
+  credit_code_id TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'in_flight', -- 'in_flight' | 'completed' | 'refunded' | 'skipped'
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS credit_conversions_status_created ON credit_conversions (status, created_at);
+
+-- Per-conversion idempotency marker for guest/free quota_usage reservations so retries
+-- after a lost D1 ack cannot decrement quota_usage twice.
+CREATE TABLE IF NOT EXISTS quota_reservations (
+  conversion_id TEXT PRIMARY KEY,
+  subject_key TEXT NOT NULL,
+  ip_subject_key TEXT,
+  bucket TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'reserved', -- 'reserved' | 'rolled_back'
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS quota_reservations_status ON quota_reservations (status, created_at);

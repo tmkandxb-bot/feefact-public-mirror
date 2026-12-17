@@ -4700,3 +4700,150 @@ test('credit_ledger records reason for purchase, deduct, generation failure refu
   const ledgerSum = entries.reduce((sum, e) => sum + e.delta, 0);
   assert.equal(ledgerSum, 0);
 });
+
+test('QA #127 regressions: reserve lost-ack recovery, free-tier rollback idempotency, and stale in-flight reconciliation', async () => {
+  const env = makeEnv();
+  const baseDb = env.DB;
+  const hashHex = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), b => b.toString(16).padStart(2, '0')).join('');
+
+  // Seed a credit code with balance = 1
+  const ccId = 'cc_qa127_1';
+  const ccCode = 'PA-QA12-7001-AAAA';
+  const nowIso = new Date().toISOString();
+  await baseDb.prepare(
+    `INSERT INTO credit_codes (id, code, code_hash, email, credits_balance, credits_total_granted, credits_debt, mode, created_at, updated_at)
+     VALUES (?1, ?2, ?3, 'qa127@example.com', 1, 1, 0, 'test', ?4, ?4)`
+  ).bind(ccId, ccCode, await hashHex(ccCode), nowIso).run();
+
+  // QA #1: reserveQuota commits batch (balance 1 -> 0 + convert_deduct) then ack is lost (throws).
+  // handleConvert must catch, verify convert_deduct, and return the credit automatically.
+  let droppedReserveAck = false;
+  const lostReserveAckEnv = {
+    ...env,
+    DB: {
+      prepare: (sql) => baseDb.prepare(sql),
+      batch: async (stmts) => {
+        const res = await baseDb.batch(stmts);
+        if (!droppedReserveAck && stmts.length >= 2) {
+          droppedReserveAck = true;
+          throw new Error('D1 ack lost after reserve commit');
+        }
+        return res;
+      },
+    },
+  };
+  const r1 = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': ccCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }], formats: ['general'] }),
+    }),
+    lostReserveAckEnv,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(r1.status, 502);
+  const b1 = await r1.json();
+  assert.equal(b1.quotaReturned, true);
+  assert.equal((await baseDb.prepare('SELECT credits_balance FROM credit_codes WHERE id = ?1').bind(ccId).first()).credits_balance, 1);
+
+  // QA #3: Both inline rollback AND enqueuePendingQuotaRollback fail -> stale credit_conversions
+  // reconciliation in processPendingQuotaRollbacks still automatically returns the credit!
+  let r3BatchCalls = 0;
+  const failAllRollbackEnv = {
+    ...env,
+    DB: {
+      prepare: (sql) => {
+        const stmt = baseDb.prepare(sql);
+        if (sql.includes('INSERT INTO pending_quota_rollbacks')) {
+          return {
+            bind: () => ({
+              run: async () => { throw new Error('D1 enqueue down'); },
+            }),
+          };
+        }
+        return stmt;
+      },
+      batch: async (stmts) => {
+        r3BatchCalls++;
+        // Call 1 is reserveQuota; calls 2+ are rollbackQuota retries.
+        if (r3BatchCalls >= 2) {
+          throw new Error('D1 rollback down');
+        }
+        return baseDb.batch(stmts);
+      },
+    },
+  };
+  const r3 = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': ccCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }], formats: ['general'] }),
+    }),
+    failAllRollbackEnv,
+    { fetch: async () => new Response('gemini down', { status: 500 }) }
+  );
+  assert.equal(r3.status, 502);
+  const b3 = await r3.json();
+  assert.equal(b3.quotaReturned, false);
+  assert.equal((await baseDb.prepare('SELECT credits_balance FROM credit_codes WHERE id = ?1').bind(ccId).first()).credits_balance, 0);
+  assert.equal((await baseDb.prepare("SELECT COUNT(*) AS n FROM pending_quota_rollbacks WHERE status = 'pending'").first()).n, 0);
+  assert.equal((await baseDb.prepare("SELECT COUNT(*) AS n FROM credit_conversions WHERE status = 'in_flight'").first()).n, 1);
+
+  // Cron reconciliation after stale window automatically returns the credit.
+  const recon = await processPendingQuotaRollbacks(env, Date.now() + 10 * 60 * 1000);
+  assert.equal(recon.resolved, 1);
+  assert.equal((await baseDb.prepare('SELECT credits_balance FROM credit_codes WHERE id = ?1').bind(ccId).first()).credits_balance, 1);
+  assert.equal((await baseDb.prepare("SELECT COUNT(*) AS n FROM credit_conversions WHERE status = 'in_flight'").first()).n, 0);
+
+  // QA #2: Free-tier rollback lost ack on first attempt -> retry must NOT double-decrement quota_usage!
+  const freeEmail = 'freerollback@gmail.com';
+  const bucket = new Date().toISOString().slice(0, 10);
+  const emailKey = `email:${freeEmail}`;
+  const ipKey = 'ip:203.0.113.55';
+  const freeToken = 'tok_qa127_free_1';
+  await baseDb.prepare(
+    `INSERT INTO free_passes (token_hash, email, created_at, verified_at)
+     VALUES (?1, ?2, ?3, ?3)`
+  ).bind(await hashHex(freeToken), freeEmail, nowIso).run();
+  await baseDb.prepare(
+    `INSERT INTO quota_usage (subject_key, bucket, used_count, updated_at) VALUES (?1, ?2, 2, ?3), (?4, ?2, 2, ?3)`
+  ).bind(emailKey, bucket, nowIso, ipKey).run();
+
+  let droppedFreeRollbackAck = false;
+  const lostFreeRollbackAckEnv = {
+    ...env,
+    DB: {
+      prepare: (sql) => baseDb.prepare(sql),
+      batch: async (stmts) => {
+        const res = await baseDb.batch(stmts);
+        if (!droppedFreeRollbackAck) {
+          droppedFreeRollbackAck = true;
+          throw new Error('D1 ack lost after free rollback commit');
+        }
+        return res;
+      },
+    },
+  };
+  const r2 = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Free-Token': freeToken,
+        'CF-Connecting-IP': '203.0.113.55',
+      },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }], formats: ['general'] }),
+    }),
+    lostFreeRollbackAckEnv,
+    { fetch: async () => new Response('gemini down', { status: 500 }) }
+  );
+  assert.equal(r2.status, 502);
+  const b2 = await r2.json();
+  assert.equal(b2.quotaReturned, true);
+  assert.equal(droppedFreeRollbackAck, true);
+  // Used counts must be restored to [2, 2], NOT double-decremented to [1, 1]!
+  const emailAfter = await baseDb.prepare('SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2').bind(emailKey, bucket).first();
+  const ipAfter = await baseDb.prepare('SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2').bind(ipKey, bucket).first();
+  assert.equal(emailAfter.used_count, 2);
+  assert.equal(ipAfter.used_count, 2);
+});
