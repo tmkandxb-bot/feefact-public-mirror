@@ -53,7 +53,7 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
   });
   listeners.DOMContentLoaded();
   return {
-    btn, pay, location, state, code, issued, continueButton, restore, email, next,
+    btn, pay, location, state, code, issued, continueButton, restore, email, next, panel,
     downloads: () => downloads,
     edit(name) { state.personal.name = name; listeners.input({ target: nameField }); },
   };
@@ -178,6 +178,12 @@ test('the published launch setting bypasses the paywall and makes no payment req
   await page.btn.click();
   assert.equal(page.downloads(), 1);
   assert.equal(page.pay.click, undefined);
+});
+
+test('pricing and the gated checkout panel disclose wallet acceptance', () => {
+  assert.match(html, /<div class="pricecard">[\s\S]*?When paid checkout is enabled:[^<]+Apple Pay \/ Google Pay accepted/);
+  const page = loadPage(new Map(), new Map(), () => assert.fail('rendering makes no payment requests'));
+  assert.match(page.panel.innerHTML, /Apple Pay \/ Google Pay accepted/);
 });
 
 test('a new browser can restore the paid download with the original email, applicant and private code', async () => {

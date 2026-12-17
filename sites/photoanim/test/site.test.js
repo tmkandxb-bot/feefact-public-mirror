@@ -34,6 +34,11 @@ it('states Pro auto-renewal and end-of-period cancellation on the pricing card',
   expect(pricing).toContain('Cancel anytime; Pro stays active until the end of the paid month');
 });
 
+it('shows wallet acceptance alongside paid plans before the checkout drawer opens', () => {
+  expect(pages['../pricing/index.html']).toMatch(/data-pricing-plan="pro_monthly"[\s\S]*?Apple Pay \/ Google Pay accepted[^<]*<\/p>\s*<!-- Inline Checkout Drawer -->/);
+  expect(pages['../index.html']).toMatch(/data-checkout-plan="pro_monthly"[\s\S]*?Apple Pay \/ Google Pay accepted[^<]*<\/p>\s*<!-- Inline Checkout Email Drawer -->/);
+});
+
 it('discloses server-side paid prompt history in D1 and how to delete it', () => {
   const privacy = pages['../privacy/index.html'];
   expect(privacy).toContain('Cloudflare D1 (<code>prompt_history</code>)');
