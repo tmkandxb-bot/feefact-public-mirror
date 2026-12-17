@@ -302,6 +302,17 @@ test('a legacy checkout draft moves to local storage without the SSN', () => {
   assert.deepEqual(JSON.parse(local.get(DRAFT)).personal, { name: 'Legacy Applicant' });
 });
 
+test('a legacy draft is retained if the browser rejects the migration write', () => {
+  const raw = JSON.stringify({ personal: { name: 'Legacy Applicant' } });
+  const session = new Map([[DRAFT, raw]]);
+  const local = new Map();
+  local.set = () => { throw new Error('Storage quota exceeded'); };
+  const page = loadPage(session, local, () => {});
+  assert.equal(page.fields.name.value, 'Legacy Applicant');
+  assert.equal(local.has(DRAFT), false);
+  assert.equal(session.get(DRAFT), raw);
+});
+
 test('a new browser can restore the paid download with the original email, applicant and private code', async () => {
   const applicantHash = createHash('sha256').update('first applicant').digest('hex');
   const recoveryCode = 'a'.repeat(64);

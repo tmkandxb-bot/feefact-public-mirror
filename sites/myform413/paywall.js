@@ -82,7 +82,6 @@
     try {
       if (btn.dataset.downloadMode === 'test-checkout') checkoutDraft = sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
       legacy = sessionStorage.getItem(DRAFT_KEY);
-      sessionStorage.removeItem(DRAFT_KEY);
     } catch (e) {}
     if (startBlank) return false;
     try {
@@ -91,7 +90,9 @@
       var saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return false;
       applyDraft(saved);
-      if (raw === legacy) saveDraft();
+      if (raw === legacy && saveDraft()) {
+        try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
+      }
       return true;
     } catch (e) {
       if (draftStatus) draftStatus.textContent = 'This browser could not restore your draft. Form answers are never uploaded.';
@@ -106,6 +107,7 @@
     clearTimeout(draftTimer);
     draftTimer = undefined;
     discardCheckoutDraft();
+    try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
     try {
       localStorage.removeItem(DRAFT_KEY);
       if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
