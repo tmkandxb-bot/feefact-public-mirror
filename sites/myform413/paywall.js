@@ -82,15 +82,37 @@
     refreshTotals();
   }
 
+  function readLegacyDraft() {
+    try {
+      var raw = sessionStorage.getItem(DRAFT_KEY);
+      if (!raw) return null;
+      var saved;
+      try { saved = JSON.parse(raw); } catch (e) {}
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+        sessionStorage.removeItem(DRAFT_KEY);
+        return null;
+      }
+      if (saved.personal && Object.prototype.hasOwnProperty.call(saved.personal, 'ssn')) {
+        delete saved.personal.ssn;
+        raw = JSON.stringify(saved);
+        sessionStorage.removeItem(DRAFT_KEY);
+        try { sessionStorage.setItem(DRAFT_KEY, raw); } catch (e) {}
+      }
+      return raw;
+    } catch (e) { return null; }
+  }
+
   function restoreDraft(returning) {
-    var checkoutDraft, legacy;
+    var checkoutDraft, shared;
+    var legacy = readLegacyDraft();
     try {
       if (btn.dataset.downloadMode === 'test-checkout') checkoutDraft = sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
-      legacy = sessionStorage.getItem(DRAFT_KEY);
     } catch (e) {}
     if (startBlank) return false;
     try {
-      var shared = checkoutDraft ? null : localStorage.getItem(DRAFT_KEY);
+      if (!checkoutDraft) {
+        try { shared = localStorage.getItem(DRAFT_KEY); } catch (e) {}
+      }
       var raw = checkoutDraft || (returning && legacy) || shared || legacy;
       if (!raw) return false;
       var saved = JSON.parse(raw);

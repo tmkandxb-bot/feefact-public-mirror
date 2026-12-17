@@ -327,24 +327,25 @@ test('a legacy checkout draft moves to local storage without the SSN', () => {
 });
 
 test('a legacy draft is retained if the browser rejects the migration write', () => {
-  const raw = JSON.stringify({ personal: { name: 'Legacy Applicant' } });
+  const raw = JSON.stringify({ personal: { name: 'Legacy Applicant', ssn: 'test-ssn' } });
   const session = new Map([[DRAFT, raw]]);
   const local = new Map();
   local.set = () => { throw new Error('Storage quota exceeded'); };
   const page = loadPage(session, local, () => {});
   assert.equal(page.fields.name.value, 'Legacy Applicant');
   assert.equal(local.has(DRAFT), false);
-  assert.equal(session.get(DRAFT), raw);
+  assert.deepEqual(JSON.parse(session.get(DRAFT)), { personal: { name: 'Legacy Applicant' } });
 });
 
 test('a legacy draft does not overwrite an existing shared draft on reload', () => {
-  const legacy = JSON.stringify({ personal: { name: 'Legacy Applicant' } });
+  const legacy = JSON.stringify({ personal: { name: 'Legacy Applicant', ssn: 'test-ssn' } });
   const shared = JSON.stringify({ personal: { name: 'Shared Applicant' } });
   const session = new Map([[DRAFT, legacy]]);
   const local = new Map([[DRAFT, shared]]);
   const page = loadPage(session, local, () => {});
   assert.equal(page.fields.name.value, 'Shared Applicant');
   assert.equal(local.get(DRAFT), shared);
+  assert.deepEqual(JSON.parse(session.get(DRAFT)), { personal: { name: 'Legacy Applicant' } });
 
   session.set('mf413.waiting', '1');
   const returned = loadPage(session, local, () => {});
