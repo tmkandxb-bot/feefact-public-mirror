@@ -515,6 +515,30 @@ test('clearing the shared draft preserves an independent new statement without s
   assert.equal(local.has(DRAFT), false);
 });
 
+test('an independent new statement can autosave its next edit after another statement is cleared', () => {
+  const local = new Map();
+  const open = (search = '') => loadPage(new Map(), local, () => {}, 'free-launch', Date.now, search);
+  const original = open();
+  original.edit('Old Applicant');
+  original.flushTimers();
+
+  const independent = open('?new-statement=1');
+  independent.edit('New Applicant');
+  independent.flushTimers();
+
+  original.clearDraft.click();
+  independent.storageChanged(DRAFT_CLEAR);
+  assert.equal(independent.fields.name.value, 'New Applicant');
+  assert.equal(local.has(DRAFT), false);
+
+  independent.edit('200', 'cash');
+  independent.flushTimers();
+  assert.equal(independent.fields.name.value, 'New Applicant');
+  const reopened = open();
+  assert.equal(reopened.fields.name.value, 'New Applicant');
+  assert.equal(reopened.fields.cash.value, '200');
+});
+
 test('clearing a restored new statement prevents its originating tab from saving old answers again', () => {
   const local = new Map();
   const open = (search = '') => loadPage(new Map(), local, () => {}, 'free-launch', Date.now, search);

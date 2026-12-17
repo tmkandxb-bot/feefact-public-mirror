@@ -188,6 +188,7 @@
     clearTimeout(draftTimer);
     draftTimer = undefined;
     if (!openedNewStatement || (statementId && generation && generation.split(':')[1] === statementId)) resetDraft();
+    else hasSharedDraft = false;
     draftGeneration = generation;
     if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
   }
