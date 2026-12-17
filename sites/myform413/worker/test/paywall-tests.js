@@ -9,9 +9,13 @@ const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 const DRAFT = 'mf413.applicantDraft';
 const ORDER_PREFIX = 'mf413.applicantOrders.';
 
-function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = Date.now) {
+function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = Date.now, search = '') {
   const listeners = {};
-  const state = { personal: {} };
+  const windowListeners = {};
+  const timers = new Map();
+  let nextTimer = 0;
+  let step = 1;
+  const state = { personal: {}, assets: {}, notes: [{}] };
   const pay = { addEventListener(type, handler) { this.click = handler; } };
   const restore = { addEventListener(type, handler) { this.click = handler; } };
   const code = {};
@@ -24,7 +28,20 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
     return { '.pw-pay': pay, '.pw-email': email, '.pw-msg': msg, '.pw-recovery': code,
       '.pw-restore': restore, '.pw-issued-code': issued, '.pw-continue': continueButton, '.pw-next': next }[s];
   } };
-  const nameField = { matches: () => true };
+  function field(dataset) {
+    return { dataset, value: '', matches: () => true, dispatchEvent(event) { dispatch(event.type, this); } };
+  }
+  const fields = {
+    name: field({ g: 'personal', k: 'name' }),
+    ssn: field({ g: 'personal', k: 'ssn' }),
+    cash: field({ g: 'assets', k: 'cash' }),
+    holder: field({ arr: 'notes', idx: '0', k: 'holder' }),
+  };
+  function dispatch(type, target) {
+    for (const handler of listeners[type] || []) handler({ target });
+  }
+  const draftStatus = {};
+  const clearDraft = { addEventListener(type, handler) { this.click = handler; } };
   let downloads = 0;
   const btn = {
     dataset: { downloadMode },
@@ -37,30 +54,41 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
       return result;
     },
   };
-  const location = { search: '' };
+  const location = { search, href: search ? 'https://myform413.com/' + search + '#start' : undefined };
   const document = {
-    getElementById: () => btn,
+    getElementById: id => ({ downloadBtn: btn, draftStatus, clearDraft }[id]),
     createElement: () => panel,
-    querySelector: () => nameField,
-    querySelectorAll: () => [],
-    addEventListener(type, handler) { listeners[type] = handler; },
+    querySelector: () => fields.name,
+    querySelectorAll: () => Object.values(fields),
+    addEventListener(type, handler) { (listeners[type] ||= []).push(handler); },
   };
-  runInNewContext(paywall, {
-    document, state, location, window: { location }, crypto, fetch, TextEncoder, Date: { now },
-    sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
-    localStorage: { getItem: k => orders.get(k), setItem: (k, v) => orders.set(k, v) },
-    refreshTotals() {}, showStep() {},
+  document.addEventListener('input', ({ target: { dataset, value } }) => {
+    const group = dataset.arr ? state[dataset.arr][dataset.idx] : state[dataset.g];
+    group[dataset.k] = value;
   });
-  listeners.DOMContentLoaded();
+  runInNewContext(paywall, {
+    document, state, location, crypto, fetch, TextEncoder, Date: { now }, Event, URL,
+    window: { location, addEventListener(type, handler) { windowListeners[type] = handler; } },
+    history: { replaceState(_state, _title, path) { location.search = new URL(path, 'https://myform413.com').search; } },
+    setTimeout(handler) { timers.set(++nextTimer, handler); return nextTimer; },
+    clearTimeout: id => timers.delete(id),
+    sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
+    localStorage: { getItem: k => orders.get(k), setItem: (k, v) => orders.set(k, v), removeItem: k => orders.delete(k) },
+    refreshTotals() {}, showStep(n) { step = n; },
+  });
+  dispatch('DOMContentLoaded');
   return {
-    btn, pay, location, state, code, issued, continueButton, restore, email, next,
+    btn, pay, location, state, code, issued, continueButton, restore, email, next, fields, clearDraft, draftStatus,
     downloads: () => downloads,
-    edit(name) { state.personal.name = name; listeners.input({ target: nameField }); },
+    step: () => step,
+    flushTimers() { for (const handler of [...timers.values()]) handler(); },
+    close() { windowListeners.pagehide(); },
+    edit(value, key = 'name') { fields[key].value = value; dispatch('input', fields[key]); },
   };
 }
 
 test('paywall permits free re-download by the same normalized applicant name, not a different name', async () => {
-  assert.match(html, /href="\/#start" target="_blank" rel="noopener">Start a new statement/);
+  assert.match(html, /href="\/\?new-statement=1#start" target="_blank" rel="noopener">Start a new statement/);
   assert.match(html, /Launch offer: downloads are free while we launch\./);
   const storage = new Map();
   const orders = new Map();
@@ -99,7 +127,8 @@ test('paywall permits free re-download by the same normalized applicant name, no
   await returned.btn.click();
   await returned.btn.click();
   assert.equal(returned.downloads(), 2);
-  assert.equal(JSON.parse(storage.get(DRAFT)).personal.name, 'FIRST APPLICANT');
+  returned.flushTimers();
+  assert.equal(JSON.parse(orders.get(DRAFT)).personal.name, 'FIRST APPLICANT');
   assert.deepEqual(statusChecks, [paidApplicant, paidApplicant]);
 
   returned.edit('Different Applicant');
@@ -178,6 +207,63 @@ test('the published launch setting bypasses the paywall and makes no payment req
   await page.btn.click();
   assert.equal(page.downloads(), 1);
   assert.equal(page.pay.click, undefined);
+});
+
+test('the launch wizard autosaves answers and schedules, excludes SSN, and clears the draft', () => {
+  assert.match(html, /id="draftStatus"[^>]*>Autosaved in this browser on this device only — never uploaded\./);
+  assert.match(html, /id="clearDraft">Clear saved data/);
+  const local = new Map([[ORDER_PREFIX + 'existing', '[]']]);
+  const open = () => loadPage(new Map(), local, () => assert.fail('draft makes no requests'), 'free-launch');
+  const page = open();
+  page.edit('Test Applicant');
+  page.edit('100', 'cash');
+  page.edit('Test Noteholder', 'holder');
+  page.edit('test-ssn', 'ssn');
+  assert.equal(local.has(DRAFT), false);
+  page.close();
+  assert.equal(JSON.parse(local.get(DRAFT)).personal.ssn, undefined);
+
+  const reopened = open();
+  assert.equal(reopened.fields.name.value, 'Test Applicant');
+  assert.equal(reopened.fields.cash.value, '100');
+  assert.equal(reopened.state.assets.cash, '100');
+  assert.equal(reopened.fields.holder.value, 'Test Noteholder');
+  assert.equal(reopened.state.notes[0].holder, 'Test Noteholder');
+  assert.equal(reopened.fields.ssn.value, '');
+  reopened.edit('another test-ssn', 'ssn');
+  reopened.edit('200', 'cash');
+  reopened.clearDraft.click();
+  reopened.close();
+  reopened.flushTimers();
+  assert.equal(local.has(DRAFT), false);
+  assert.equal(local.get(ORDER_PREFIX + 'existing'), '[]');
+  assert.equal(reopened.step(), 1);
+  assert.ok(Object.values(reopened.fields).every(field => field.value === ''));
+  assert.equal(reopened.state.assets.cash, undefined);
+  assert.equal(reopened.state.notes[0].holder, undefined);
+  assert.equal(reopened.state.personal.ssn, undefined);
+  assert.equal(open().fields.name.value, '');
+});
+
+test('a new statement starts blank without clearing the existing draft before editing', () => {
+  const local = new Map([[DRAFT, JSON.stringify({ personal: { name: 'Existing Applicant' } })]]);
+  const page = loadPage(new Map(), local, () => {}, 'free-launch', Date.now, '?new-statement=1');
+  assert.equal(page.fields.name.value, '');
+  assert.equal(JSON.parse(local.get(DRAFT)).personal.name, 'Existing Applicant');
+  page.edit('New Applicant');
+  page.flushTimers();
+  assert.equal(page.location.search, '');
+  assert.equal(JSON.parse(local.get(DRAFT)).personal.name, 'New Applicant');
+});
+
+test('a legacy checkout draft moves to local storage without the SSN', () => {
+  const session = new Map([[DRAFT, JSON.stringify({ personal: { name: 'Legacy Applicant', ssn: 'test-ssn' } })]]);
+  const local = new Map();
+  const page = loadPage(session, local, () => {});
+  assert.equal(page.fields.name.value, 'Legacy Applicant');
+  assert.equal(page.fields.ssn.value, '');
+  assert.equal(session.has(DRAFT), false);
+  assert.deepEqual(JSON.parse(local.get(DRAFT)).personal, { name: 'Legacy Applicant' });
 });
 
 test('a new browser can restore the paid download with the original email, applicant and private code', async () => {
