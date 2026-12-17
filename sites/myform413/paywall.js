@@ -39,10 +39,10 @@
     localStorage.setItem(ORDER_PREFIX + hash, JSON.stringify([order].concat(loadOrders(hash))));
   }
 
-  function serializeDraft(id) {
+  function serializeDraft(id, generation) {
     var personal = Object.assign({}, state.personal);
     delete personal.ssn;
-    return JSON.stringify(Object.assign({}, state, {personal: personal, statementId: id}));
+    return JSON.stringify(Object.assign({}, state, {personal: personal, statementId: id, draftGeneration: generation}));
   }
 
   function saveDraft() {
@@ -106,12 +106,21 @@
   }
 
   function restoreDraft(returning) {
-    var checkoutDraft, shared;
+    var checkoutDraft, checkoutSaved, shared;
     var legacy = readLegacyDraft();
     try {
-      if (btn.dataset.downloadMode === 'test-checkout') checkoutDraft = sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
+      if (btn.dataset.downloadMode === 'test-checkout') {
+        checkoutDraft = sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
+        if (checkoutDraft) checkoutSaved = JSON.parse(checkoutDraft);
+      }
     } catch (e) {}
     if (startBlank) return false;
+    if (checkoutSaved && (checkoutSaved.draftGeneration || null) !== (draftGeneration || null)) {
+      discardCheckoutDraft();
+      try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
+      if (draftStatus) draftStatus.textContent = 'Saved form data was cleared. Re-enter the original applicant name to access a paid download.';
+      return false;
+    }
     try {
       if (!checkoutDraft) {
         try { shared = localStorage.getItem(DRAFT_KEY); } catch (e) {}
@@ -120,7 +129,7 @@
       if (!raw) return false;
       var saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return false;
-      if (raw === shared) statementId = saved.statementId;
+      if (raw === shared || raw === checkoutDraft) statementId = saved.statementId;
       applyDraft(saved);
       if (!checkoutDraft && !shared && raw === legacy && saveDraft()) {
         try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
@@ -204,7 +213,7 @@
         return;
       }
       try {
-        sessionStorage.setItem(CHECKOUT_DRAFT_KEY, serializeDraft());
+        sessionStorage.setItem(CHECKOUT_DRAFT_KEY, serializeDraft(statementId, draftGeneration || null));
         sessionStorage.setItem(WAIT_KEY, '1');
       } catch (e) {
         setMsg('Allow browser storage to continue.', true);
