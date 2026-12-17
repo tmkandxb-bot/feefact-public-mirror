@@ -296,9 +296,14 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    trackFunnelEvent('visit');
+    document.addEventListener('input', function (e) {
+      if (e.target && e.target.matches && e.target.matches('[data-g][data-k], [data-arr][data-k]')) {
+        if (!toolUseTracked) { toolUseTracked = true; trackFunnelEvent('tool_use'); }
+      }
+    });
     btn = document.getElementById('downloadBtn');
     if (!btn || btn.dataset.downloadMode !== 'test-checkout') return;
-    trackFunnelEvent('visit');
     buildPanel();
     var downloadLabel = btn.textContent;
     // Capture phase: runs before app.js's own click handler on the button.

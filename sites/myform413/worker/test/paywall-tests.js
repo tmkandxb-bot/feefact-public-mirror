@@ -175,12 +175,21 @@ test('refresh after Prepare resumes the same unexpired checkout without another 
   assert.equal(checkoutRequests.length, 2);
 });
 
-test('the published launch setting bypasses the paywall and makes no payment requests', async () => {
+test('the published launch setting bypasses the paywall, makes no payment requests, and still reports funnel events', async () => {
   const mode = html.match(/id="downloadBtn" data-download-mode="([^"]+)"/)[1];
-  const page = loadPage(new Map(), new Map(), () => assert.fail('launch requests no payment API'), mode);
+  const events = [];
+  const page = loadPage(new Map(), new Map(), async (url, init) => {
+    if (url === '/api/event') {
+      events.push(JSON.parse(init.body).event);
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
+    assert.fail('launch requests no payment API: ' + url);
+  }, mode);
+  page.edit('Free Launch User');
   await page.btn.click();
   assert.equal(page.downloads(), 1);
   assert.equal(page.pay.click, undefined);
+  assert.deepEqual(events, ['visit', 'tool_use']);
 });
 
 test('a new browser can restore the paid download with the original email, applicant and private code', async () => {
