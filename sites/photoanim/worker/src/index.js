@@ -341,14 +341,25 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
   };
 }
 
-async function reserveQuota(env, caller, count, nowIso) {
+const ROLLBACK_MAX_ATTEMPTS = 3;
+
+async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
   if (caller.tier === 'credits') {
-    const r = await env.DB.prepare(
-      `UPDATE credit_codes
-       SET credits_balance = credits_balance - ?1, updated_at = ?2
-       WHERE id = ?3 AND credits_balance >= ?1`
-    ).bind(count, nowIso, caller.creditCodeRow.id).run();
-    if (!r.meta || r.meta.changes === 0) {
+    const ledgerId = `pa_led_${randomHex(12)}`;
+    const res = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE credit_codes
+         SET credits_balance = credits_balance - ?1, updated_at = ?2
+         WHERE id = ?3 AND credits_balance >= ?1`
+      ).bind(count, nowIso, caller.creditCodeRow.id),
+      env.DB.prepare(
+        `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+         SELECT ?1, c.id, c.mode, -?2, c.credits_balance, 'convert_deduct', ?3, ?4
+         FROM credit_codes c
+         WHERE c.id = ?5 AND changes() > 0`
+      ).bind(ledgerId, count, conversionId, nowIso, caller.creditCodeRow.id),
+    ]);
+    if (!res || !res[0] || !res[0].meta || res[0].meta.changes === 0) {
       return { ok: false, code: 'INSUFFICIENT_CREDITS' };
     }
     return { ok: true };
@@ -406,68 +417,248 @@ async function reserveQuota(env, caller, count, nowIso) {
   // For free tier, also enforce a per-IP daily cap so rotating emails cannot bypass 5/day.
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
   const reserved = [];
-  for (const key of keys) {
-    await env.DB.prepare(
-      `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
-       VALUES (?1, ?2, 0, ?3)`
-    ).bind(key, caller.bucket, nowIso).run();
-
-    const upd = await env.DB.prepare(
-      `UPDATE quota_usage
-       SET used_count = used_count + ?1, updated_at = ?2
-       WHERE subject_key = ?3 AND bucket = ?4 AND used_count + ?1 <= ?5`
-    ).bind(count, nowIso, key, caller.bucket, caller.limit).run();
-
-    if (!upd.meta || upd.meta.changes === 0) {
-      for (const prevKey of reserved) {
-        await env.DB.prepare(
-          `UPDATE quota_usage
-           SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
-               updated_at = ?2
-           WHERE subject_key = ?3 AND bucket = ?4`
-        ).bind(count, nowIso, prevKey, caller.bucket).run();
-      }
-      return {
-        ok: false,
-        code: caller.tier === 'guest' ? 'GUEST_QUOTA_EXCEEDED' : 'FREE_QUOTA_EXCEEDED',
-      };
+  const rollbackReserved = async () => {
+    for (const prevKey of reserved) {
+      await env.DB.prepare(
+        `UPDATE quota_usage
+         SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+             updated_at = ?2
+         WHERE subject_key = ?3 AND bucket = ?4`
+      ).bind(count, nowIso, prevKey, caller.bucket).run().catch(() => {});
     }
-    reserved.push(key);
+  };
+  try {
+    for (const key of keys) {
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
+         VALUES (?1, ?2, 0, ?3)`
+      ).bind(key, caller.bucket, nowIso).run();
+
+      const upd = await env.DB.prepare(
+        `UPDATE quota_usage
+         SET used_count = used_count + ?1, updated_at = ?2
+         WHERE subject_key = ?3 AND bucket = ?4 AND used_count + ?1 <= ?5`
+      ).bind(count, nowIso, key, caller.bucket, caller.limit).run();
+
+      if (!upd.meta || upd.meta.changes === 0) {
+        await rollbackReserved();
+        return {
+          ok: false,
+          code: caller.tier === 'guest' ? 'GUEST_QUOTA_EXCEEDED' : 'FREE_QUOTA_EXCEEDED',
+        };
+      }
+      reserved.push(key);
+    }
+  } catch (err) {
+    await rollbackReserved();
+    throw err;
   }
   return { ok: true };
 }
 
-async function rollbackQuota(env, caller, count, nowIso) {
+async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_refund', conversionId = null } = {}) {
   if (caller.tier === 'credits') {
     // Pay down any unapplied refund revocation debt before restoring credits_balance,
     // so in-flight failures during a partial refund never exceed granted - used - revoked.
-    await env.DB.prepare(
-      `UPDATE credit_codes
-       SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
-           credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
-           updated_at = ?2
-       WHERE id = ?3 AND NOT EXISTS (
-         SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded'
-       )`
-    ).bind(count, nowIso, caller.creditCodeRow.id).run();
-    return;
+    // Record the refund in credit_ledger in the same atomic batch and verify affected rows.
+    const ledgerId = `pa_led_${randomHex(12)}`;
+    const res = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE credit_codes
+         SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
+             credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
+             updated_at = ?2
+         WHERE id = ?3 AND NOT EXISTS (
+           SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded'
+         )`
+      ).bind(count, nowIso, caller.creditCodeRow.id),
+      env.DB.prepare(
+        `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+         SELECT ?1, c.id, c.mode, ?2, c.credits_balance, ?3, ?4, ?5
+         FROM credit_codes c
+         WHERE c.id = ?6 AND changes() > 0`
+      ).bind(ledgerId, count, reason, conversionId, nowIso, caller.creditCodeRow.id),
+    ]);
+    if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+      return { ok: true, returned: true, verified: true };
+    }
+    const refundedOrder = await env.DB.prepare(
+      "SELECT 1 FROM orders WHERE credit_code_id = ?1 AND status = 'refunded' LIMIT 1"
+    ).bind(caller.creditCodeRow.id).first();
+    if (refundedOrder) {
+      return { ok: true, returned: false, skippedReason: 'order_refunded' };
+    }
+    return { ok: false, returned: false, verifyFailed: true };
   }
   if (caller.tier === 'pro_monthly') {
     // Removing the reservation's own row gives exactly its conversions back, once.
     if (caller.proReservationId) {
-      await env.DB.prepare('DELETE FROM pro_usage WHERE id = ?1').bind(caller.proReservationId).run();
+      const r = await env.DB.prepare('DELETE FROM pro_usage WHERE id = ?1').bind(caller.proReservationId).run();
+      if (!r || !r.meta || r.meta.changes === 0) {
+        return { ok: false, returned: false, verifyFailed: true };
+      }
     }
-    return;
+    return { ok: true, returned: true, verified: true };
   }
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
-  for (const key of keys) {
-    await env.DB.prepare(
+  const res = await env.DB.batch(
+    keys.map(key => env.DB.prepare(
       `UPDATE quota_usage
        SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
            updated_at = ?2
        WHERE subject_key = ?3 AND bucket = ?4`
-    ).bind(count, nowIso, key, caller.bucket).run();
+    ).bind(count, nowIso, key, caller.bucket))
+  );
+  const allUpdated = Array.isArray(res) && res.length === keys.length &&
+    res.every(r => r && r.meta && r.meta.changes > 0);
+  if (!allUpdated) {
+    return { ok: false, returned: false, verifyFailed: true };
   }
+  return { ok: true, returned: true, verified: true };
+}
+
+async function enqueuePendingQuotaRollback(env, caller, count, reason, conversionId, attempts, nowIso) {
+  const id = `pa_rbk_${randomHex(12)}`;
+  try {
+    await env.DB.prepare(
+      `INSERT INTO pending_quota_rollbacks (
+         id, conversion_id, tier, credit_code_id, pro_reservation_id,
+         subject_key, ip_subject_key, bucket, count, reason,
+         attempts, status, created_at, updated_at
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', ?12, ?12)`
+    ).bind(
+      id,
+      conversionId,
+      caller.tier,
+      caller.creditCodeRow ? caller.creditCodeRow.id : null,
+      caller.proReservationId || null,
+      caller.subjectKey || null,
+      caller.ipSubjectKey || null,
+      caller.bucket || null,
+      count,
+      reason,
+      attempts,
+      nowIso
+    ).run();
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+export async function processPendingQuotaRollbacks(env, nowMs = Date.now()) {
+  if (!env.DB) return { processed: 0, resolved: 0, skipped: 0, failed: 0 };
+  const nowIso = new Date(nowMs).toISOString();
+  const pending = await env.DB.prepare(
+    `SELECT * FROM pending_quota_rollbacks
+     WHERE status = 'pending'
+     ORDER BY created_at ASC
+     LIMIT 50`
+  ).all();
+  const rows = (pending && pending.results) || [];
+  let resolved = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const row of rows) {
+    try {
+      if (row.tier === 'credits' && row.credit_code_id) {
+        const ledgerId = `pa_led_${randomHex(12)}`;
+        const refId = row.conversion_id || row.id;
+        const res = await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+             WHERE id = ?2 AND status = 'pending'
+               AND EXISTS (SELECT 1 FROM credit_codes WHERE id = ?3)
+               AND NOT EXISTS (SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded')`
+          ).bind(nowIso, row.id, row.credit_code_id),
+          env.DB.prepare(
+            `UPDATE credit_codes
+             SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
+                 credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
+                 updated_at = ?2
+             WHERE id = ?3 AND changes() > 0`
+          ).bind(row.count, nowIso, row.credit_code_id),
+          env.DB.prepare(
+            `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+             SELECT ?1, c.id, c.mode, ?2, c.credits_balance, 'convert_refund_compensation', ?3, ?4
+             FROM credit_codes c
+             WHERE c.id = ?5 AND changes() > 0`
+          ).bind(ledgerId, row.count, refId, nowIso, row.credit_code_id),
+        ]);
+        if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+          resolved++;
+          continue;
+        }
+        const refundedOrder = await env.DB.prepare(
+          "SELECT 1 FROM orders WHERE credit_code_id = ?1 AND status = 'refunded' LIMIT 1"
+        ).bind(row.credit_code_id).first();
+        if (refundedOrder) {
+          await env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET status = 'skipped', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+             WHERE id = ?2 AND status = 'pending'`
+          ).bind(nowIso, row.id).run();
+          skipped++;
+        } else {
+          await env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET attempts = attempts + 1, updated_at = ?1
+             WHERE id = ?2 AND status = 'pending'`
+          ).bind(nowIso, row.id).run();
+          failed++;
+        }
+      } else if (row.tier === 'pro_monthly' && row.pro_reservation_id) {
+        const res = await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+             WHERE id = ?2 AND status = 'pending'`
+          ).bind(nowIso, row.id),
+          env.DB.prepare(
+            'DELETE FROM pro_usage WHERE id = ?1 AND changes() > 0'
+          ).bind(row.pro_reservation_id),
+        ]);
+        if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+          resolved++;
+        }
+      } else if (row.subject_key && row.bucket) {
+        const keys = row.ip_subject_key ? [row.subject_key, row.ip_subject_key] : [row.subject_key];
+        const stmts = [
+          env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+             WHERE id = ?2 AND status = 'pending'`
+          ).bind(nowIso, row.id),
+          ...keys.map(key => env.DB.prepare(
+            `UPDATE quota_usage
+             SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+                 updated_at = ?2
+             WHERE subject_key = ?3 AND bucket = ?4
+               AND EXISTS (
+                 SELECT 1 FROM pending_quota_rollbacks
+                 WHERE id = ?5 AND status = 'resolved' AND resolved_at = ?2
+               )`
+          ).bind(row.count, nowIso, key, row.bucket, row.id)),
+        ];
+        const res = await env.DB.batch(stmts);
+        if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+          resolved++;
+        }
+      } else {
+        await env.DB.prepare(
+          `UPDATE pending_quota_rollbacks
+           SET status = 'skipped', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+           WHERE id = ?2 AND status = 'pending'`
+        ).bind(nowIso, row.id).run();
+        skipped++;
+      }
+    } catch {
+      failed++;
+    }
+  }
+  return { processed: rows.length, resolved, skipped, failed };
 }
 
 async function readBodyWithLimit(request, maxBytes) {
@@ -1011,29 +1202,49 @@ export async function handleConvert(request, env, deps = {}) {
   // A disconnect aborts the Gemini calls and the reservation is given back.
   const isPro = caller.tier === 'pro_monthly';
   const signal = request.signal || null;
+  const conversionId = 'pa_conv_' + randomHex(12);
+  const maxRollbackAttempts = Math.max(1, Number(deps.rollbackMaxAttempts) || ROLLBACK_MAX_ATTEMPTS);
   let proRemainingAfter = null;
-  // Gives the reservation back. A failed write must not turn into an unhandled rejection of the
-  // request and of the waitUntil promise: it is logged with a fixed code and enough to reconcile
-  // by hand (tier, count, credit code id; no email, no exception text), and the caller answers
-  // with normal JSON. It is not retried here.
-  const giveBack = async () => {
-    try {
-      await rollbackQuota(env, caller, images.length, new Date().toISOString());
-      return true;
-    } catch {
-      console.error('Quota rollback failed:', {
-        code: 'QUOTA_ROLLBACK_FAILED',
-        tier: caller.tier,
-        count: images.length,
-        creditCodeId: caller.creditCodeRow ? caller.creditCodeRow.id : null,
-      });
-      return false;
+  // Gives the reservation back with inline retries and affected-row verification. If every
+  // attempt still fails, persists a compensation row in pending_quota_rollbacks for cron replay,
+  // logs a fixed code (tier, count, creditCodeId, compensationId; no email, no exception text),
+  // and returns false so the caller never falsely claims quotaReturned: true.
+  const giveBack = async (reason = 'convert_refund') => {
+    for (let attempt = 1; attempt <= maxRollbackAttempts; attempt++) {
+      try {
+        const res = await rollbackQuota(env, caller, images.length, new Date().toISOString(), {
+          reason,
+          conversionId,
+        });
+        if (res && res.ok) {
+          return Boolean(res.returned);
+        }
+      } catch {
+        // Retry transient D1 failures up to maxRollbackAttempts.
+      }
     }
+    const compensationId = await enqueuePendingQuotaRollback(
+      env,
+      caller,
+      images.length,
+      reason,
+      conversionId,
+      maxRollbackAttempts,
+      new Date().toISOString()
+    );
+    console.error('Quota rollback failed:', {
+      code: 'QUOTA_ROLLBACK_FAILED',
+      tier: caller.tier,
+      count: images.length,
+      creditCodeId: caller.creditCodeRow ? caller.creditCodeRow.id : null,
+      compensationId,
+    });
+    return false;
   };
   // Deferred by one microtask so that waitUntil below is registered before any of it runs.
   const settle = Promise.resolve().then(async () => {
     if (signal && signal.aborted) return { ok: false, aborted: true, returned: true };
-    const reservation = await reserveQuota(env, caller, images.length, nowIso);
+    const reservation = await reserveQuota(env, caller, images.length, nowIso, conversionId);
     // Pro: report the count as it stands after the reservation attempt, never the value read
     // before it. If that read fails the count is unknown: `remaining` is null and no number
     // is quoted, while the reservation, the conversion and its rollback carry on unchanged.
@@ -1046,122 +1257,130 @@ export async function handleConvert(request, env, deps = {}) {
     }
     if (!reservation.ok) return { ok: false, rejected: reservation.code };
 
-    // Process images strictly in memory via Gemini Vision with bounded concurrency
-    // to limit peak Worker memory usage, releasing each base64 buffer once converted.
-    let results;
-    let modelUsed = '';
+    // Overall safeguard: once quota/credits are reserved, any unexpected exception still triggers giveBack.
     try {
-      const out = new Array(images.length);
-      const maxConcurrency = Math.min(2, images.length);
-      let nextIdx = 0;
-      const worker = async () => {
-        while (nextIdx < images.length) {
-          if (signal && signal.aborted) throw clientAbortError();
-          const index = nextIdx++;
-          const img = images[index];
-          const res = await convertImageToPrompts(
-            env,
-            { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats, signal },
-            deps.fetch
-          );
-          img.base64Data = '';
-          modelUsed = res.model;
-          out[index] = { index, prompts: res.prompts };
-        }
-      };
-      await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
-      if (signal && signal.aborted) throw clientAbortError();
-      results = out;
-    } catch (err) {
-      const returned = await giveBack();
-      const aborted = !!(signal && signal.aborted);
-      console.error(aborted ? 'Convert abandoned by client:' : 'Gemini convert error:', {
-        code: aborted ? 'CLIENT_DISCONNECTED' : ((err && err.code) || 'GEMINI_UNKNOWN_ERROR'),
-        status: (err && err.status) || null,
-      });
-      return { ok: false, aborted, returned };
-    }
-
-    // Content safety (Waffo Prompt Sift): every generated prompt is scanned before delivery and
-    // only an `allow` verdict lets it through. PhotoAnim takes no text input from the user (an
-    // image only), so the output scan is the scan. Each verdict's requestId is recorded against
-    // this conversion for audit sampling; without that record nothing is delivered. Anything
-    // other than allow on any image (review, block, a failed or unreadable scan) withholds the
-    // whole request and gives the reservation back.
-    const conversionId = 'pa_conv_' + randomHex(12);
-    let verdicts;
-    try {
-      verdicts = await scanGeneratedPrompts(env, results, requestedFormats, deps.waffoFetch);
-    } catch (err) {
-      const returned = await giveBack();
-      console.error('Prompt Sift scan failed:', {
-        code: (err && err.code) || 'WAFFO_SCAN_ERROR',
-        status: (err && err.status) || null,
-      });
-      return { ok: false, moderationUnavailable: true, returned };
-    }
-    try {
-      await env.DB.batch(verdicts.map(v => env.DB.prepare(
-        `INSERT INTO moderation_checks (
-           id, conversion_id, stage, image_index, action, reason_code, request_id,
-           tier, credit_code_id, created_at
-         ) VALUES (?1, ?2, 'output', ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
-      ).bind(
-        'pa_mod_' + randomHex(12), conversionId, v.imageIndex, v.action, v.reasonCode, v.requestId,
-        caller.tier, caller.creditCodeRow ? caller.creditCodeRow.id : null, nowIso
-      )));
-    } catch (logErr) {
-      const returned = await giveBack();
-      console.error('Moderation record save failed:', { code: 'MODERATION_LOG_FAILED' });
-      return { ok: false, moderationUnavailable: true, returned };
-    }
-    const requestIds = verdicts.map(v => v.requestId).filter(Boolean);
-    const withheld = verdicts.filter(v => v.action !== 'allow');
-    if (withheld.length > 0) {
-      const returned = await giveBack();
-      return {
-        ok: false,
-        moderated: withheld.some(v => v.action === 'block') ? 'block' : 'review',
-        images: [...new Set(withheld.map(v => v.imageIndex + 1))].sort((a, b) => a - b),
-        conversionId,
-        requestIds,
-        returned,
-      };
-    }
-
-    // Persist text-only prompt history for paid users (NEVER image data).
-    // Best-effort: a D1 history write error must never discard prompts the user already paid for.
-    let historyId = null;
-    let historySaved = false;
-    if (caller.isPaid && caller.creditCodeRow) {
-      const candidateId = 'pa_hist_' + randomHex(12);
+      // Process images strictly in memory via Gemini Vision with bounded concurrency
+      // to limit peak Worker memory usage, releasing each base64 buffer once converted.
+      let results;
+      let modelUsed = '';
       try {
-        await env.DB.prepare(
-          `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at, conversion_id)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
-        ).bind(
-          candidateId,
-          caller.creditCodeRow.id,
-          JSON.stringify(requestedFormats),
-          JSON.stringify(results),
-          images.length,
-          nowIso,
-          conversionId
-        ).run();
-        historyId = candidateId;
-        historySaved = true;
-      } catch (histErr) {
-        console.error('Prompt history save failed:', histErr && histErr.message);
+        const out = new Array(images.length);
+        const maxConcurrency = Math.min(2, images.length);
+        let nextIdx = 0;
+        const worker = async () => {
+          while (nextIdx < images.length) {
+            if (signal && signal.aborted) throw clientAbortError();
+            const index = nextIdx++;
+            const img = images[index];
+            const res = await convertImageToPrompts(
+              env,
+              { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats, signal },
+              deps.fetch
+            );
+            img.base64Data = '';
+            modelUsed = res.model;
+            out[index] = { index, prompts: res.prompts };
+          }
+        };
+        await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
+        if (signal && signal.aborted) throw clientAbortError();
+        results = out;
+      } catch (err) {
+        const aborted = !!(signal && signal.aborted);
+        const returned = await giveBack(aborted ? 'convert_refund_client_disconnected' : 'convert_refund_gemini_error');
+        console.error(aborted ? 'Convert abandoned by client:' : 'Gemini convert error:', {
+          code: aborted ? 'CLIENT_DISCONNECTED' : ((err && err.code) || 'GEMINI_UNKNOWN_ERROR'),
+          status: (err && err.status) || null,
+        });
+        return { ok: false, aborted, returned };
       }
+
+      // Content safety (Waffo Prompt Sift): every generated prompt is scanned before delivery and
+      // only an `allow` verdict lets it through. PhotoAnim takes no text input from the user (an
+      // image only), so the output scan is the scan. Each verdict's requestId is recorded against
+      // this conversion for audit sampling; without that record nothing is delivered. Anything
+      // other than allow on any image (review, block, a failed or unreadable scan) withholds the
+      // whole request and gives the reservation back.
+      let verdicts;
+      try {
+        verdicts = await scanGeneratedPrompts(env, results, requestedFormats, deps.waffoFetch);
+      } catch (err) {
+        const returned = await giveBack('convert_refund_moderation_unavailable');
+        console.error('Prompt Sift scan failed:', {
+          code: (err && err.code) || 'WAFFO_SCAN_ERROR',
+          status: (err && err.status) || null,
+        });
+        return { ok: false, moderationUnavailable: true, returned };
+      }
+      try {
+        await env.DB.batch(verdicts.map(v => env.DB.prepare(
+          `INSERT INTO moderation_checks (
+             id, conversion_id, stage, image_index, action, reason_code, request_id,
+             tier, credit_code_id, created_at
+           ) VALUES (?1, ?2, 'output', ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+        ).bind(
+          'pa_mod_' + randomHex(12), conversionId, v.imageIndex, v.action, v.reasonCode, v.requestId,
+          caller.tier, caller.creditCodeRow ? caller.creditCodeRow.id : null, nowIso
+        )));
+      } catch (logErr) {
+        const returned = await giveBack('convert_refund_moderation_unavailable');
+        console.error('Moderation record save failed:', { code: 'MODERATION_LOG_FAILED' });
+        return { ok: false, moderationUnavailable: true, returned };
+      }
+      const requestIds = verdicts.map(v => v.requestId).filter(Boolean);
+      const withheld = verdicts.filter(v => v.action !== 'allow');
+      if (withheld.length > 0) {
+        const returned = await giveBack('convert_refund_moderation');
+        return {
+          ok: false,
+          moderated: withheld.some(v => v.action === 'block') ? 'block' : 'review',
+          images: [...new Set(withheld.map(v => v.imageIndex + 1))].sort((a, b) => a - b),
+          conversionId,
+          requestIds,
+          returned,
+        };
+      }
+
+      // Persist text-only prompt history for paid users (NEVER image data).
+      // Best-effort: a D1 history write error must never discard prompts the user already paid for.
+      let historyId = null;
+      let historySaved = false;
+      if (caller.isPaid && caller.creditCodeRow) {
+        const candidateId = 'pa_hist_' + randomHex(12);
+        try {
+          await env.DB.prepare(
+            `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at, conversion_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+          ).bind(
+            candidateId,
+            caller.creditCodeRow.id,
+            JSON.stringify(requestedFormats),
+            JSON.stringify(results),
+            images.length,
+            nowIso,
+            conversionId
+          ).run();
+          historyId = candidateId;
+          historySaved = true;
+        } catch (histErr) {
+          console.error('Prompt history save failed:', histErr && histErr.message);
+        }
+      }
+      // A request stays charged only if its result can still reach the user: the client is still
+      // connected, or the prompts are in their history. Gone and nothing saved: give it back.
+      if (signal && signal.aborted && !historySaved) {
+        const returned = await giveBack('convert_refund_client_disconnected');
+        console.error('Convert abandoned by client:', { code: 'CLIENT_DISCONNECTED', status: null });
+        return { ok: false, aborted: true, returned };
+      }
+      return { ok: true, results, modelUsed, historyId, historySaved, conversionId, requestIds };
+    } catch (unexpectedErr) {
+      const returned = await giveBack('convert_refund_unexpected_error');
+      console.error('Unexpected convert error:', {
+        code: (unexpectedErr && unexpectedErr.code) || 'CONVERT_UNEXPECTED_ERROR',
+      });
+      return { ok: false, aborted: false, returned };
     }
-    // A request stays charged only if its result can still reach the user: the client is still
-    // connected, or the prompts are in their history. Gone and nothing saved: give it back.
-    if (signal && signal.aborted && !historySaved) {
-      const returned = await giveBack();
-      console.error('Convert abandoned by client:', { code: 'CLIENT_DISCONNECTED', status: null });
-      return { ok: false, aborted: true, returned };
-    }
-    return { ok: true, results, modelUsed, historyId, historySaved, conversionId, requestIds };
   });
   if (deps.ctx && typeof deps.ctx.waitUntil === 'function') deps.ctx.waitUntil(settle);
 
@@ -1231,7 +1450,7 @@ export async function handleConvert(request, env, deps = {}) {
       quotaReturned: outcome.returned,
     }, 502, request, env);
   }
-  const { results, modelUsed, historyId, historySaved, conversionId, requestIds } = outcome;
+  const { results, modelUsed, historyId, historySaved, requestIds } = outcome;
 
   const remaining = isPro
     ? proRemainingAfter
@@ -1546,6 +1765,14 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
            SELECT 1 FROM orders WHERE id = ?4 AND status = 'paid' AND credit_code_id = ?3
          )`
       ).bind(plan.credits, nowIso, cc.id, order.id),
+      env.DB.prepare(
+        `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+         SELECT ?1, c.id, c.mode, ?2, c.credits_balance, 'purchase', ?3, ?4
+         FROM credit_codes c
+         WHERE c.id = ?5 AND EXISTS (
+           SELECT 1 FROM orders WHERE id = ?3 AND status = 'paid' AND credit_code_id = ?5
+         )`
+      ).bind(`pa_led_${randomHex(12)}`, plan.credits, order.id, nowIso, cc.id),
       env.DB.prepare(
         `INSERT INTO waffo_payments (payment_id, event_type, waffo_order_id, order_id, period_number, amount_cents, currency, created_at)
          VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7)
@@ -2313,7 +2540,13 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                    credits_debt = 0,
                    updated_at = ?1
                WHERE id = ?2 AND mode = ?3 AND changes() > 0`
-            ).bind(nowIso, order.credit_code_id, mode)
+            ).bind(nowIso, order.credit_code_id, mode),
+          env.DB.prepare(
+            `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+             SELECT ?1, c.id, c.mode, -?2, c.credits_balance, 'payment_refund_revoke', ?3, ?4
+             FROM credit_codes c
+             WHERE c.id = ?5 AND c.mode = ?6 AND changes() > 0`
+          ).bind(`pa_led_${randomHex(12)}`, creditsToRevoke, refundKey, nowIso, order.credit_code_id, mode)
         );
       }
 
@@ -2527,6 +2760,14 @@ export async function handleDodoWebhook(request, env, deps = {}) {
            SELECT 1 FROM orders WHERE id = ?4 AND status = 'paid' AND credit_code_id = ?3
          )`
       ).bind(plan.credits, nowIso, cc.id, order.id),
+      env.DB.prepare(
+        `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+         SELECT ?1, c.id, c.mode, ?2, c.credits_balance, 'purchase', ?3, ?4
+         FROM credit_codes c
+         WHERE c.id = ?5 AND EXISTS (
+           SELECT 1 FROM orders WHERE id = ?3 AND status = 'paid' AND credit_code_id = ?5
+         )`
+      ).bind(`pa_led_${randomHex(12)}`, plan.credits, order.id, nowIso, cc.id),
     ]);
     const claimed = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
     return json({ received: true, duplicate, fulfilled: claimed });
@@ -3339,7 +3580,13 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                    credits_debt = 0,
                    updated_at = ?1
                WHERE id = ?2 AND changes() > 0`
-            ).bind(nowIso, order.credit_code_id)
+            ).bind(nowIso, order.credit_code_id),
+          env.DB.prepare(
+            `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+             SELECT ?1, c.id, c.mode, -?2, c.credits_balance, 'payment_refund_revoke', ?3, ?4
+             FROM credit_codes c
+             WHERE c.id = ?5 AND changes() > 0`
+          ).bind(`pa_led_${randomHex(12)}`, creditsToRevoke, refundId, nowIso, order.credit_code_id)
         );
       }
 
@@ -3604,8 +3851,13 @@ export default {
       return json({ error: 'Server error.' }, 500, request, env);
     }
   },
-  // Hourly cron: removes verification records even when nobody requests a new code.
+  // Hourly cron: removes verification records and replays any pending quota rollback compensations.
   async scheduled(event, env, ctx) {
-    if (env.DB) ctx.waitUntil(purgeOldVerifications(env));
+    if (env.DB) {
+      ctx.waitUntil(Promise.all([
+        purgeOldVerifications(env),
+        processPendingQuotaRollbacks(env),
+      ]));
+    }
   },
 };

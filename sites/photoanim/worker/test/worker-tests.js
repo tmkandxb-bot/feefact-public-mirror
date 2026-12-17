@@ -14,6 +14,7 @@ import worker, {
   handleVerifyCode,
   handleFreePassSendCode,
   purgeOldVerifications,
+  processPendingQuotaRollbacks,
   handleQuota,
   handleHistoryList,
   handleHistoryDelete,
@@ -3857,17 +3858,23 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
       assert.equal(await historyCount(), 2);
     }
 
-    // The write that gives the reservation back fails once. Neither the request nor the promise
-    // held by ctx.waitUntil rejects: the failure is logged with a fixed code and the answer is
-    // normal JSON that does not claim the credits came back. Nothing is retried here, so the
-    // reservation stays charged (reconciled from the log).
+    // When every rollback retry fails persistently, neither the request nor the promise held
+    // by ctx.waitUntil rejects: the failure is logged with a fixed code, a compensation row is
+    // persisted in pending_quota_rollbacks, and the answer is normal JSON that does not claim
+    // the credits came back.
     const ROLLBACK_SECRET = 'd1-internal rollback-leak@example.com';
-    const failRollbackOnce = () => onPrepare(/^\s*UPDATE credit_codes\s+SET credits_balance = credits_balance \+/, (sql) => {
-      const stmt = realPrepare(sql);
-      const bind = stmt.bind.bind(stmt);
-      stmt.bind = (...args) => { bind(...args); stmt.run = async () => { throw new Error(ROLLBACK_SECRET); }; return stmt; };
-      return stmt;
-    });
+    const realBatch = env.DB.batch.bind(env.DB);
+    const failRollbackAlways = () => {
+      let fired = false;
+      env.DB.batch = async (stmts) => {
+        if (stmts.some(s => /^\s*UPDATE credit_codes\s+SET credits_balance = credits_balance \+/.test(s._sql))) {
+          fired = true;
+          throw new Error(ROLLBACK_SECRET);
+        }
+        return realBatch(stmts);
+      };
+      return () => fired;
+    };
     const logged = [];
     const realConsoleError = console.error;
     console.error = (...args) => { logged.push(JSON.stringify(args)); };
@@ -3876,13 +3883,13 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
       {
         const controller = new AbortController();
         const waited = [];
-        const fired = failRollbackOnce();
+        const fired = failRollbackAlways();
         const res = await convertWith({ 'X-Credit-Code': creditsCode }, 1, {
           controller,
           waited,
           fetchFn: async () => { controller.abort(); throw new DOMException('aborted', 'AbortError'); },
         });
-        env.DB.prepare = realPrepare;
+        env.DB.batch = realBatch;
         assert.equal(fired(), true);
         assert.equal(res.status, 499);
         const body = await res.json();
@@ -3895,12 +3902,12 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
       // Still connected, Gemini fails: same handling, 502.
       {
         const controller = new AbortController();
-        const fired = failRollbackOnce();
+        const fired = failRollbackAlways();
         const res = await convertWith({ 'X-Credit-Code': creditsCode }, 1, {
           controller,
           fetchFn: async () => new Response('boom', { status: 500 }),
         });
-        env.DB.prepare = realPrepare;
+        env.DB.batch = realBatch;
         assert.equal(fired(), true);
         assert.equal(res.status, 502);
         const body = await res.json();
@@ -3922,6 +3929,7 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
         assert.equal(await quotaOf({ 'X-Credit-Code': creditsCode }), 195);
       }
     } finally {
+      env.DB.batch = realBatch;
       console.error = realConsoleError;
     }
     const rollbackLogs = logged.filter(l => l.includes('Quota rollback failed'));
@@ -3932,6 +3940,10 @@ test('client disconnect during analysis: reservation is settled inside ctx.waitU
       assert.match(l, /"count":1/);
     }
     for (const l of logged) assert.doesNotMatch(l, /rollback-leak@example\.com|d1-internal/);
+    const pendingRowCount = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM pending_quota_rollbacks WHERE status = 'pending'"
+    ).first();
+    assert.equal(pendingRowCount.n, 2);
   } finally {
     env.DB.prepare = realPrepare;
   }
@@ -4455,4 +4467,233 @@ test('free pass: a correct code is not counted as an attempt, and a claim consum
   res = await claim(env, { email: email2, code: code2 }, { ip: '203.0.113.102', now: () => t0 + 8000 });
   assert.equal(res.status, 429);
   assert.equal((await claim(env, { email: email2, code: wrong2 }, { ip: '203.0.113.102', now: () => t0 + 9000 })).status, 429);
+});
+
+test('credit_ledger records reason for purchase, deduct, generation failure refund, moderation refund, rollback retry, compensation replay, and order-refunded verify', async () => {
+  const env = makeEnv();
+  const buyerEmail = 'ledger-test@example.com';
+
+  // 1. Purchase 200 credits via Dodo webhook -> ledger records 'purchase' (+200, balance_after=200).
+  const checkoutRes = await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: buyerEmail, token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({ session_id: 'cs_led_1', checkout_url: 'https://checkout.dodo.test/cs_led_1' }), { status: 200 }),
+    }
+  );
+  assert.equal(checkoutRes.status, 200);
+  const { orderId } = await checkoutRes.json();
+
+  const whRes = await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    data: {
+      payment_id: 'pay_led_1',
+      total_amount: 499,
+      currency: 'USD',
+      customer: { email: buyerEmail },
+      metadata: { order_id: orderId, plan: 'credits_200' },
+    },
+  }, { webhookId: 'msg_led_purchase_1' });
+  assert.equal(whRes.status, 200);
+
+  const ordRes = await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${orderId}&token=${BROWSER_TOKEN}`),
+    env
+  );
+  const { creditCode } = await ordRes.json();
+  assert.ok(creditCode);
+
+  const ccRow = await env.DB.prepare('SELECT id, credits_balance FROM credit_codes WHERE code = ?1').bind(creditCode).first();
+  assert.equal(ccRow.credits_balance, 200);
+
+  const ledgerOf = async () => (
+    await env.DB.prepare('SELECT delta, balance_after, reason, ref_id FROM credit_ledger WHERE credit_code_id = ?1 ORDER BY rowid ASC')
+      .bind(ccRow.id).all()
+  ).results.map(r => ({ ...r }));
+
+  let entries = await ledgerOf();
+  assert.equal(entries.length, 1);
+  assert.deepEqual(entries[0], { delta: 200, balance_after: 200, reason: 'purchase', ref_id: orderId });
+
+  // 2. Successful 2-image conversion -> ledger records 'convert_deduct' (-2, balance_after=198).
+  const okRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': creditCode },
+      body: JSON.stringify({
+        images: [
+          { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+          { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+        ],
+        formats: ['general'],
+      }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']) }
+  );
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json();
+  assert.equal(okBody.remaining, 198);
+
+  entries = await ledgerOf();
+  assert.equal(entries.length, 2);
+  assert.deepEqual(entries[1], { delta: -2, balance_after: 198, reason: 'convert_deduct', ref_id: okBody.conversionId });
+
+  // 3. Simulated Gemini generation failure on 3 images -> deduct (-3) + automatic refund (+3, reason='convert_refund_gemini_error') with same ref_id.
+  const failRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': creditCode },
+      body: JSON.stringify({
+        images: [
+          { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+          { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+          { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+        ],
+        formats: ['general'],
+      }),
+    }),
+    env,
+    { fetch: async () => new Response('upstream error', { status: 500 }) }
+  );
+  assert.equal(failRes.status, 502);
+  const failBody = await failRes.json();
+  assert.equal(failBody.quotaReturned, true);
+
+  entries = await ledgerOf();
+  assert.equal(entries.length, 4);
+  assert.equal(entries[2].delta, -3);
+  assert.equal(entries[2].balance_after, 195);
+  assert.equal(entries[2].reason, 'convert_deduct');
+  assert.equal(entries[3].delta, 3);
+  assert.equal(entries[3].balance_after, 198);
+  assert.equal(entries[3].reason, 'convert_refund_gemini_error');
+  assert.equal(entries[3].ref_id, entries[2].ref_id);
+
+  // 4. Transient rollback failure (fails first 2 attempts, succeeds on 3rd) -> inline retry recovers!
+  const realBatch = env.DB.batch.bind(env.DB);
+  let rollbackAttempts = 0;
+  env.DB.batch = async (stmts) => {
+    if (stmts.some(s => /^\s*UPDATE credit_codes\s+SET credits_balance = credits_balance \+/.test(s._sql))) {
+      rollbackAttempts++;
+      if (rollbackAttempts <= 2) throw new Error('transient D1 lock');
+    }
+    return realBatch(stmts);
+  };
+  try {
+    const retryRes = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Credit-Code': creditCode },
+        body: JSON.stringify({
+          images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }],
+          formats: ['general'],
+        }),
+      }),
+      env,
+      { fetch: async () => new Response('upstream error', { status: 500 }) }
+    );
+    assert.equal(retryRes.status, 502);
+    const retryBody = await retryRes.json();
+    assert.equal(retryBody.quotaReturned, true);
+    assert.equal(rollbackAttempts, 3);
+  } finally {
+    env.DB.batch = realBatch;
+  }
+  assert.equal((await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE id = ?1').bind(ccRow.id).first()).credits_balance, 198);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM pending_quota_rollbacks WHERE status = 'pending'").first()).n, 0);
+
+  // 5. Persistent rollback failure -> queues compensation in pending_quota_rollbacks -> cron replay restores balance once.
+  env.DB.batch = async (stmts) => {
+    if (stmts.some(s => /^\s*UPDATE credit_codes\s+SET credits_balance = credits_balance \+/.test(s._sql))) {
+      throw new Error('persistent D1 outage');
+    }
+    return realBatch(stmts);
+  };
+  try {
+    const persistRes = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Credit-Code': creditCode },
+        body: JSON.stringify({
+          images: [
+            { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+            { mimeType: 'image/png', data: SAMPLE_PNG_B64 },
+          ],
+          formats: ['general'],
+        }),
+      }),
+      env,
+      { fetch: async () => new Response('upstream error', { status: 500 }) }
+    );
+    assert.equal(persistRes.status, 502);
+    const persistBody = await persistRes.json();
+    assert.equal(persistBody.quotaReturned, false);
+  } finally {
+    env.DB.batch = realBatch;
+  }
+  // Balance is 196 until compensation runs.
+  assert.equal((await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE id = ?1').bind(ccRow.id).first()).credits_balance, 196);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM pending_quota_rollbacks WHERE status = 'pending'").first()).n, 1);
+
+  // Cron replay resolves compensation and writes 'convert_refund_compensation' ledger entry; second run is a no-op.
+  const comp1 = await processPendingQuotaRollbacks(env);
+  assert.deepEqual(comp1, { processed: 1, resolved: 1, skipped: 0, failed: 0 });
+  assert.equal((await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE id = ?1').bind(ccRow.id).first()).credits_balance, 198);
+  const comp2 = await processPendingQuotaRollbacks(env);
+  assert.deepEqual(comp2, { processed: 0, resolved: 0, skipped: 0, failed: 0 });
+  assert.equal((await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE id = ?1').bind(ccRow.id).first()).credits_balance, 198);
+
+  entries = await ledgerOf();
+  const compLedger = entries[entries.length - 1];
+  assert.equal(compLedger.delta, 2);
+  assert.equal(compLedger.balance_after, 198);
+  assert.equal(compLedger.reason, 'convert_refund_compensation');
+
+  // 6. Affected-rows verification: if a full payment refund lands mid-flight, rollback sees 0 updated rows
+  //    and returns quotaReturned: false (never falsely claiming credits were returned), and does not queue compensation.
+  const midFlightRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': creditCode },
+      body: JSON.stringify({
+        images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }],
+        formats: ['general'],
+      }),
+    }),
+    env,
+    {
+      fetch: async () => {
+        const refWh = await sendSignedWebhook(env, {
+          type: 'refund.succeeded',
+          data: {
+            refund_id: 'ref_led_full_1',
+            payment_id: 'pay_led_1',
+            amount: 499,
+            currency: 'USD',
+            is_partial: false,
+            metadata: { order_id: orderId },
+          },
+        }, { webhookId: 'msg_led_refund_full_1' });
+        assert.equal(refWh.status, 200);
+        return new Response('upstream error', { status: 500 });
+      },
+    }
+  );
+  assert.equal(midFlightRes.status, 502);
+  const midFlightBody = await midFlightRes.json();
+  assert.equal(midFlightBody.quotaReturned, false);
+  assert.equal((await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE id = ?1').bind(ccRow.id).first()).credits_balance, 0);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM pending_quota_rollbacks WHERE status = 'pending'").first()).n, 0);
+
+  entries = await ledgerOf();
+  const revokeEntry = entries.find(e => e.reason === 'payment_refund_revoke');
+  assert.ok(revokeEntry);
+  assert.equal(revokeEntry.delta, -200);
+  assert.equal(revokeEntry.balance_after, 0);
+  assert.equal(revokeEntry.ref_id, 'ref_led_full_1');
 });

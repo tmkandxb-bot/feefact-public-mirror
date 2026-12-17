@@ -215,3 +215,38 @@ CREATE TABLE IF NOT EXISTS pending_refund_reviews (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS pending_refund_reviews_mode_status ON pending_refund_reviews (mode, status, created_at);
+
+-- Per-transaction credit ledger for paid credit packs, recording every balance change with a reason.
+CREATE TABLE IF NOT EXISTS credit_ledger (
+  id TEXT PRIMARY KEY,                 -- pa_led_...
+  credit_code_id TEXT NOT NULL,
+  mode TEXT NOT NULL,                  -- 'test' | 'live'
+  delta INTEGER NOT NULL,              -- positive for grant/refund, negative for deduct/revoke
+  balance_after INTEGER,               -- resulting credits_balance after the change (when known)
+  reason TEXT NOT NULL,                -- 'purchase' | 'convert_deduct' | 'convert_refund_gemini_error' | 'convert_refund_moderation' | 'convert_refund_moderation_unavailable' | 'convert_refund_client_disconnected' | 'convert_refund_unexpected_error' | 'convert_refund_compensation' | 'payment_refund_revoke'
+  ref_id TEXT,                         -- order_id, conversion_id, refund_id, or compensation_id
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS credit_ledger_code_created ON credit_ledger (credit_code_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS credit_ledger_ref ON credit_ledger (ref_id);
+
+-- Durable compensation queue for quota/credit rollbacks that still failed after inline retries.
+-- Replayed idempotently by the scheduled cron (processPendingQuotaRollbacks).
+CREATE TABLE IF NOT EXISTS pending_quota_rollbacks (
+  id TEXT PRIMARY KEY,                 -- pa_rbk_...
+  conversion_id TEXT,
+  tier TEXT NOT NULL,                  -- 'guest' | 'free' | 'credits' | 'pro_monthly'
+  credit_code_id TEXT,
+  pro_reservation_id TEXT,
+  subject_key TEXT,
+  ip_subject_key TEXT,
+  bucket TEXT,
+  count INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'resolved' | 'skipped'
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS pending_quota_rollbacks_status ON pending_quota_rollbacks (status, created_at);
