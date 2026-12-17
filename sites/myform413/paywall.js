@@ -123,6 +123,7 @@
       '<p style="margin:0 0 10px"><b>Filling was free.</b> Downloading your completed Form 413 is $29 — $19 for your first statement.</p>' +
       '<label>Email for your payment <input type="email" class="pw-email" autocomplete="email" placeholder="you@example.com"></label>' +
       '<div class="btnrow" style="margin-top:12px;padding-top:0;border-top:0"><button class="btn pw-pay" type="button">Prepare secure checkout</button></div>' +
+      '<p class="small" style="margin-top:6px">Secure checkout via Waffo, our authorized payment provider (Apple Pay / Google Pay accepted).</p>' +
       '<div class="pw-next" hidden><label>Save this private recovery code before paying <input class="pw-issued-code" type="text" readonly></label>' +
       '<p class="small">Use the same applicant name, checkout email and this code to download on another browser.</p>' +
       '<button class="btn pw-continue" type="button">Continue to secure checkout</button></div>' +
