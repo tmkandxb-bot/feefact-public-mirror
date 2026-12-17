@@ -9,7 +9,8 @@
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
   var DRAFT_FIELDS = '[data-g][data-k], [data-arr][data-k]';
   var draftTimer, draftStatus, draftGeneration;
-  var startBlank = /[?&]new-statement=1(?:&|$)/.test(location.search);
+  var openedNewStatement = /[?&]new-statement=1(?:&|$)/.test(location.search);
+  var startBlank = openedNewStatement;
   var btn, panel, unlockedApplicant = '', preparedApplicant = '';
   var forwardingDownload = false;
 
@@ -48,8 +49,9 @@
     clearTimeout(draftTimer);
     draftTimer = undefined;
     try {
-      if (localStorage.getItem(DRAFT_CLEAR_KEY) !== draftGeneration) {
-        resetDraft();
+      var currentGeneration = localStorage.getItem(DRAFT_CLEAR_KEY);
+      if (currentGeneration !== draftGeneration) {
+        invalidateDraft(currentGeneration);
         return false;
       }
       localStorage.setItem(DRAFT_KEY, serializeDraft());
@@ -149,6 +151,14 @@
     } catch (e) {
       if (draftStatus) draftStatus.textContent = 'The form was cleared, but the saved draft could not be removed. Clear this site’s data in your browser settings.';
     }
+  }
+
+  function invalidateDraft(generation) {
+    clearTimeout(draftTimer);
+    draftTimer = undefined;
+    if (!openedNewStatement) resetDraft();
+    draftGeneration = generation;
+    if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
   }
 
   function discardCheckoutDraft() {
@@ -343,9 +353,8 @@
     try { draftGeneration = localStorage.getItem(DRAFT_CLEAR_KEY); } catch (e) {}
     window.addEventListener('storage', function (e) {
       if (e.storageArea === localStorage && (e.key === DRAFT_CLEAR_KEY || e.key === null)) {
-        resetDraft();
-        draftGeneration = localStorage.getItem(DRAFT_CLEAR_KEY);
-        if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
+        var generation = localStorage.getItem(DRAFT_CLEAR_KEY);
+        if (generation !== draftGeneration) invalidateDraft(generation);
       }
     });
     var returning = false;
