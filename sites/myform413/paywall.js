@@ -54,7 +54,7 @@
         invalidateDraft(currentGeneration);
         return false;
       }
-      if (openedNewStatement && !statementId) statementId = randomId(16);
+      if (!statementId) statementId = randomId(16);
       localStorage.setItem(DRAFT_KEY, serializeDraft(statementId));
       if (draftStatus) draftStatus.textContent = 'Autosaved in this browser on this device only — never uploaded.';
     } catch (e) {
@@ -115,7 +115,9 @@
       }
     } catch (e) {}
     if (startBlank) return false;
-    if (checkoutSaved && (checkoutSaved.draftGeneration || null) !== (draftGeneration || null)) {
+    var clearedStatement = draftGeneration && draftGeneration.split(':')[1];
+    if (checkoutSaved && (checkoutSaved.draftGeneration || null) !== (draftGeneration || null) &&
+        (!clearedStatement || clearedStatement === checkoutSaved.statementId)) {
       discardCheckoutDraft();
       try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
       if (draftStatus) draftStatus.textContent = 'Saved form data was cleared. Re-enter the original applicant name to access a paid download.';

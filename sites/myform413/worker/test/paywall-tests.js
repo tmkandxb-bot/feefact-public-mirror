@@ -248,6 +248,37 @@ test('a returning checkout uses its tab snapshot rather than another applicantâ€
   assert.equal(checkoutTab.has(CHECKOUT_DRAFT), false);
 });
 
+test('clearing a different statement during checkout preserves the returning snapshot', async () => {
+  const session = new Map();
+  const local = new Map();
+  const fetch = async (path) => ({
+    ok: true,
+    json: async () => path === '/api/checkout'
+      ? { orderId: 'order', checkoutUrl: 'https://checkout.example/path', expiresAt: Date.now() + 60_000 }
+      : { paid: true },
+  });
+  const original = loadPage(session, local, fetch);
+  original.edit('Checkout Applicant');
+  original.edit('100', 'cash');
+  await original.btn.click();
+  await original.pay.click();
+  original.continueButton.onclick();
+  assert.equal(original.location.href, 'https://checkout.example/path');
+
+  const otherTab = loadPage(new Map(), local, fetch, 'free-launch', Date.now, '?new-statement=1');
+  otherTab.edit('Other Applicant');
+  otherTab.flushTimers();
+  otherTab.clearDraft.click();
+  assert.equal(local.has(DRAFT), false);
+
+  const returned = loadPage(session, local, fetch);
+  assert.equal(returned.fields.name.value, 'Checkout Applicant');
+  assert.equal(returned.fields.cash.value, '100');
+  assert.equal(returned.step(), 6);
+  await returned.btn.click();
+  assert.equal(returned.downloads(), 1);
+});
+
 test('clear during checkout invalidates the returning draft but leaves its order available', async () => {
   const session = new Map();
   const local = new Map();
