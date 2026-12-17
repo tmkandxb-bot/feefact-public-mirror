@@ -58,6 +58,17 @@ describe("feefact client funnel helper", () => {
     expect(getFirstTouchSource()).toEqual(first);
   });
 
+  it("handles emoji straddling the 128-unit cutoff without throwing URIError", () => {
+    const longEmoji = "a".repeat(127) + "🚀";
+    Object.defineProperty(globalThis, "window", {
+      value: { location: { pathname: "/", search: `?utm_campaign=${encodeURIComponent(longEmoji)}` } },
+      configurable: true,
+    });
+    const src = getFirstTouchSource();
+    expect(src.utm_campaign).toBe(longEmoji);
+    expect(src.landing_page).toContain("utm_campaign=");
+  });
+
   it("posts unified funnel event payload with keepalive", () => {
     const mockFetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
     globalThis.fetch = mockFetch as unknown as typeof fetch;

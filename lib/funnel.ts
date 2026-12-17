@@ -45,7 +45,9 @@ function cleanLandingPage(pathname: string, search: string): string {
   const kept: string[] = [];
   for (const k of UTM_KEYS) {
     const v = parseParam(search, k);
-    if (v) kept.push(`${k}=${encodeURIComponent(v.slice(0, 128))}`);
+    if (v) {
+      try { kept.push(`${k}=${encodeURIComponent(Array.from(v).slice(0, 128).join(""))}`); } catch {}
+    }
   }
   const p = (pathname || "/").split("?")[0].split("#")[0];
   return (kept.length ? `${p}?${kept.join("&")}` : p).slice(0, 512);

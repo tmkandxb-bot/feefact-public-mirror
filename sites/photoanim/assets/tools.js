@@ -326,7 +326,7 @@
         if (k === key) {
           try {
             var v = decodeURIComponent((eq >= 0 ? parts[i].slice(eq + 1) : '').replace(/\+/g, ' ')).trim();
-            return v ? v.slice(0, 128) : null;
+            return v ? Array.from(v).slice(0, 128).join('') : null;
           } catch (e) { return null; }
         }
       }
@@ -347,7 +347,9 @@
       var kept = [];
       for (var i = 0; i < keys.length; i++) {
         var val = parseQueryParam(search, keys[i]);
-        if (val) kept.push(keys[i] + '=' + encodeURIComponent(val));
+        if (val) {
+          try { kept.push(keys[i] + '=' + encodeURIComponent(val)); } catch (e) {}
+        }
       }
       var p = (pathname || '/').split('?')[0].split('#')[0];
       return (kept.length ? (p + '?' + kept.join('&')) : p).slice(0, 512);

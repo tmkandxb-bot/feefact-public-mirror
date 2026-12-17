@@ -41,7 +41,9 @@
     var kept = [];
     for (var i = 0; i < keys.length; i++) {
       var val = parseQueryParam(search, keys[i]);
-      if (val) kept.push(keys[i] + '=' + encodeURIComponent(val.slice(0, 128)));
+      if (val) {
+        try { kept.push(keys[i] + '=' + encodeURIComponent(Array.from(val).slice(0, 128).join(''))); } catch (e) {}
+      }
     }
     var p = (pathname || '/').split('?')[0].split('#')[0];
     return (kept.length ? (p + '?' + kept.join('&')) : p).slice(0, 512);
