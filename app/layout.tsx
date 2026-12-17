@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { FunnelTracker } from "./components/FunnelTracker";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,6 +10,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return <html lang="en"><body className="antialiased">
+    <FunnelTracker />
     <header className="border-b bg-white"><nav aria-label="Main" className="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
       <Link href="/" className="text-xl font-bold tracking-tight">Fee<span className="text-indigo-700">Fact</span></Link>
       <div className="flex gap-6"><Link href="/tools/batch-sku-profit" className="text-sm font-medium text-slate-600">Batch SKU profit</Link>

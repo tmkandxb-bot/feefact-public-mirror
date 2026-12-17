@@ -4456,3 +4456,92 @@ test('free pass: a correct code is not counted as an attempt, and a claim consum
   assert.equal(res.status, 429);
   assert.equal((await claim(env, { email: email2, code: wrong2 }, { ip: '203.0.113.102', now: () => t0 + 9000 })).status, 429);
 });
+
+test('self-hosted funnel events (/api/event) and orders.source persisted on payment', async () => {
+  const env = makeEnv();
+  const source = {
+    referrer: 'https://reddit.com/r/SideProject',
+    utm_source: 'reddit',
+    utm_medium: 'social',
+    utm_campaign: 'p0_launch',
+    landing_page: '/pricing/?utm_source=reddit',
+  };
+
+  for (const ev of ['visit', 'tool_use', 'checkout_click']) {
+    const r = await worker.fetch(new Request('https://photoanim.net/api/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: ev, page_path: '/', source, meta: { test: true } }),
+    }), env);
+    assert.equal(r.status, 202);
+    const body = await r.json();
+    assert.equal(body.ok, true);
+    assert.match(body.id, /^ev_[a-f0-9]{24}$/);
+  }
+
+  // Client cannot forge 'paid' or send unknown events.
+  const badPaid = await worker.fetch(new Request('https://photoanim.net/api/event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: 'paid', source }),
+  }), env);
+  assert.equal(badPaid.status, 400);
+
+  const badUnknown = await worker.fetch(new Request('https://photoanim.net/api/event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: 'bogus_event', source }),
+  }), env);
+  assert.equal(badUnknown.status, 400);
+
+  // Checkout stores source on orders without touching product ID or price; webhook writes paid funnel event.
+  const checkoutRes = await handleCheckout(new Request('https://photoanim.net/api/checkout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      plan: 'credits_200',
+      email: 'funnel@example.com',
+      token: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      source,
+    }),
+  }), env, {
+    fetch: async () => new Response(JSON.stringify({
+      session_id: 'cks_funnel_1',
+      checkout_url: 'https://test.checkout.dodopayments.com/session/cks_funnel_1',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+  });
+  assert.equal(checkoutRes.status, 200);
+  const { orderId } = await checkoutRes.json();
+
+  const orderBefore = await env.DB.prepare('SELECT status, source FROM orders WHERE id = ?1').bind(orderId).first();
+  assert.equal(orderBefore.status, 'pending');
+  assert.equal(JSON.parse(orderBefore.source).utm_source, 'reddit');
+  assert.equal(JSON.parse(orderBefore.source).referrer, 'https://reddit.com/r/SideProject');
+
+  const whRes = await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    data: {
+      payment_id: 'pay_funnel_1',
+      product_cart: [{ product_id: env.DODO_PRODUCT_ID_CREDITS_200, quantity: 1 }],
+      total_amount: 499,
+      currency: 'USD',
+      settlement_amount: 499,
+      settlement_currency: 'USD',
+      customer: { email: 'funnel@example.com' },
+      metadata: { order_id: orderId, plan: 'credits_200' },
+    },
+  }, { webhookId: 'msg_funnel_paid_1' });
+  assert.equal(whRes.status, 200);
+
+  const paidEvent = await env.DB.prepare(
+    "SELECT site, event, referrer, utm_source, utm_campaign, landing_page, order_id, amount_cents, currency FROM funnel_events WHERE event = 'paid' AND order_id = ?1"
+  ).bind(orderId).first();
+  assert.ok(paidEvent);
+  assert.equal(paidEvent.site, 'photoanim');
+  assert.equal(paidEvent.referrer, 'https://reddit.com/r/SideProject');
+  assert.equal(paidEvent.utm_source, 'reddit');
+  assert.equal(paidEvent.utm_campaign, 'p0_launch');
+  assert.equal(paidEvent.landing_page, '/pricing/?utm_source=reddit');
+  assert.equal(paidEvent.amount_cents, 499);
+  assert.equal(paidEvent.currency, 'USD');
+});

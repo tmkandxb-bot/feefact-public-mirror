@@ -68,6 +68,9 @@ test('paywall permits free re-download by the same normalized applicant name, no
   const checkout = [];
   const statusChecks = [];
   const fakeFetch = async (path, init) => {
+    if (path === '/api/event') {
+      return { ok: true, json: async () => ({ ok: true, id: 'ev_test' }) };
+    }
     if (path === '/api/checkout') {
       checkout.push(JSON.parse(init.body));
       return { ok: true, json: async () => ({
@@ -87,7 +90,7 @@ test('paywall permits free re-download by the same normalized applicant name, no
   assert.equal(page.location.href, undefined);
   page.continueButton.onclick();
   assert.equal(page.location.href, 'https://checkout.example/path');
-  assert.deepEqual(Object.keys(checkout[0]).sort(), ['applicantHash', 'email', 'token']);
+  assert.deepEqual(Object.keys(checkout[0]).sort(), ['applicantHash', 'email', 'source', 'token']);
   paidApplicant = createHash('sha256').update('first applicant').digest('hex');
   assert.equal(checkout[0].applicantHash, paidApplicant);
   assert.ok(orders.has(ORDER_PREFIX + paidApplicant));
@@ -202,8 +205,9 @@ test('a new browser can restore the paid download with the original email, appli
   await page.restore.click();
   await page.btn.click();
   assert.equal(page.downloads(), 1);
-  assert.equal(calls.length, 3);
-  assert.equal(calls[0], '/api/recover');
+  const payCalls = calls.filter(c => c !== '/api/event');
+  assert.equal(payCalls.length, 3);
+  assert.equal(payCalls[0], '/api/recover');
 });
 
 test('a refunded order blocks re-downloads even in a tab that already downloaded the PDF', async () => {

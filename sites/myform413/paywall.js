@@ -6,8 +6,72 @@
   var ORDER_PREFIX = 'mf413.applicantOrders.';
   var PREPARED_PREFIX = 'mf413.preparedCheckout.';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
+  var SOURCE_KEY = 'mf413.firstTouchSource';
   var btn, panel, unlockedApplicant = '', preparedApplicant = '';
   var forwardingDownload = false;
+  var toolUseTracked = false;
+
+  function parseQueryParam(search, key) {
+    if (!search || typeof search !== 'string') return null;
+    var q = search.charAt(0) === '?' ? search.slice(1) : search;
+    var parts = q.split('&');
+    for (var i = 0; i < parts.length; i++) {
+      var eq = parts[i].indexOf('=');
+      var k = eq >= 0 ? parts[i].slice(0, eq) : parts[i];
+      if (k === key) {
+        try { return decodeURIComponent((eq >= 0 ? parts[i].slice(eq + 1) : '').replace(/\+/g, ' ')) || null; } catch (e) { return null; }
+      }
+    }
+    return null;
+  }
+
+  function getFirstTouchSource() {
+    var existing = null;
+    try { existing = JSON.parse(localStorage.getItem(SOURCE_KEY) || 'null'); } catch (e) {}
+    var loc = (typeof location !== 'undefined' && location) ? location : {};
+    var search = typeof loc.search === 'string' ? loc.search : '';
+    var pathname = typeof loc.pathname === 'string' ? loc.pathname : '/';
+    var current = {
+      referrer: (typeof document !== 'undefined' && document.referrer) ? String(document.referrer).slice(0, 512) : null,
+      utm_source: parseQueryParam(search, 'utm_source'),
+      utm_medium: parseQueryParam(search, 'utm_medium'),
+      utm_campaign: parseQueryParam(search, 'utm_campaign'),
+      utm_content: parseQueryParam(search, 'utm_content'),
+      utm_term: parseQueryParam(search, 'utm_term'),
+      landing_page: String(pathname + search).slice(0, 512)
+    };
+    if (!existing || typeof existing !== 'object') {
+      existing = current;
+      try { localStorage.setItem(SOURCE_KEY, JSON.stringify(existing)); } catch (e) {}
+    } else if (!existing.utm_source && current.utm_source) {
+      existing.utm_source = current.utm_source;
+      existing.utm_medium = existing.utm_medium || current.utm_medium;
+      existing.utm_campaign = existing.utm_campaign || current.utm_campaign;
+      existing.utm_content = existing.utm_content || current.utm_content;
+      existing.utm_term = existing.utm_term || current.utm_term;
+      try { localStorage.setItem(SOURCE_KEY, JSON.stringify(existing)); } catch (e) {}
+    }
+    return existing;
+  }
+
+  function trackFunnelEvent(event, meta) {
+    try {
+      var loc = (typeof location !== 'undefined' && location) ? location : {};
+      var payload = {
+        event: event,
+        page_path: typeof loc.pathname === 'string' ? loc.pathname.slice(0, 512) : '/',
+        source: getFirstTouchSource()
+      };
+      if (meta && typeof meta === 'object') payload.meta = meta;
+      var req = fetch('/api/event', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+        keepalive: true
+      });
+      if (req && typeof req.catch === 'function') req.catch(function () {});
+    } catch (e) {}
+  }
 
   function randomId(bytes) {
     var b = new Uint8Array(bytes); crypto.getRandomValues(b);
@@ -152,9 +216,10 @@
       if (name !== applicantName()) return;
       if (resumePrepared(name, hash)) { ready = true; return; }
       if (!saveDraft()) throw new Error('Allow browser storage before starting checkout.');
+      trackFunnelEvent('checkout_click');
       var r = await fetch('/api/checkout', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({email: email, token: token, applicantHash: hash})
+        body: JSON.stringify({email: email, token: token, applicantHash: hash, source: getFirstTouchSource()})
       });
       var result = await r.json();
       if (!r.ok || !result.checkoutUrl || !(result.expiresAt > Date.now())) {
@@ -233,6 +298,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     btn = document.getElementById('downloadBtn');
     if (!btn || btn.dataset.downloadMode !== 'test-checkout') return;
+    trackFunnelEvent('visit');
     buildPanel();
     var downloadLabel = btn.textContent;
     // Capture phase: runs before app.js's own click handler on the button.
@@ -259,7 +325,10 @@
     var hadDraft = restoreDraft();
     var nameField = document.querySelector('[data-g="personal"][data-k="name"]');
     document.addEventListener('input', function (e) {
-      if (e.target.matches('[data-g][data-k], [data-arr][data-k]')) saveDraft();
+      if (e.target.matches('[data-g][data-k], [data-arr][data-k]')) {
+        if (!toolUseTracked) { toolUseTracked = true; trackFunnelEvent('tool_use'); }
+        saveDraft();
+      }
       if (e.target === nameField && preparedApplicant && preparedApplicant !== applicantName()) {
         hidePrepared();
       }

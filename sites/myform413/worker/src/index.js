@@ -47,6 +47,105 @@ async function hasPaidBefore(env, email) {
   return !!row;
 }
 
+const FUNNEL_SITE = 'myform413';
+const FUNNEL_CLIENT_EVENTS = new Set(['visit', 'tool_use', 'checkout_click']);
+
+function cleanFunnelStr(val, maxLen) {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, maxLen);
+}
+
+export function sanitizeAttributionSource(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const src = {
+    referrer: cleanFunnelStr(raw.referrer, 512),
+    utm_source: cleanFunnelStr(raw.utm_source, 128),
+    utm_medium: cleanFunnelStr(raw.utm_medium, 128),
+    utm_campaign: cleanFunnelStr(raw.utm_campaign, 128),
+    utm_content: cleanFunnelStr(raw.utm_content, 128),
+    utm_term: cleanFunnelStr(raw.utm_term, 128),
+    landing_page: cleanFunnelStr(raw.landing_page, 512),
+  };
+  return Object.values(src).some(v => v !== null) ? src : null;
+}
+
+function serializeAttributionSource(raw) {
+  const src = sanitizeAttributionSource(raw);
+  return src ? JSON.stringify(src) : null;
+}
+
+function parseAttributionSource(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  try { return sanitizeAttributionSource(JSON.parse(raw)); } catch { return null; }
+}
+
+function newEventId() {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return 'ev_' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function recordFunnelEvent(env, {
+  site = FUNNEL_SITE,
+  event,
+  source = null,
+  pagePath = null,
+  orderId = null,
+  amountCents = null,
+  currency = null,
+  meta = null,
+  nowIso = new Date().toISOString(),
+}) {
+  if (!env.DB) return null;
+  const id = newEventId();
+  const src = sanitizeAttributionSource(source) || {};
+  let metaJson = null;
+  if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+    try {
+      const encoded = JSON.stringify(meta);
+      if (encoded.length <= 2048) metaJson = encoded;
+    } catch {}
+  }
+  await env.DB.prepare(
+    `INSERT INTO funnel_events (
+       id, site, event, referrer, utm_source, utm_medium, utm_campaign,
+       utm_content, utm_term, landing_page, page_path, order_id,
+       amount_cents, currency, meta_json, created_at
+     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`
+  ).bind(
+    id, site, event,
+    src.referrer || null, src.utm_source || null, src.utm_medium || null,
+    src.utm_campaign || null, src.utm_content || null, src.utm_term || null,
+    src.landing_page || null, cleanFunnelStr(pagePath, 512),
+    cleanFunnelStr(orderId, 128),
+    Number.isFinite(amountCents) ? Math.trunc(amountCents) : null,
+    cleanFunnelStr(currency, 16), metaJson, nowIso
+  ).run();
+  return id;
+}
+
+export async function handleEvent(request, env, deps = {}) {
+  if (!env.DB) return json({ error: 'Events store is not configured.' }, 503);
+  let input;
+  try { input = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400); }
+  const event = String((input && input.event) || '').trim();
+  if (!FUNNEL_CLIENT_EVENTS.has(event)) {
+    return json({ error: 'Invalid event. Allowed: visit, tool_use, checkout_click.' }, 400);
+  }
+  const nowIso = new Date(deps.now ? deps.now() : Date.now()).toISOString();
+  const id = await recordFunnelEvent(env, {
+    site: FUNNEL_SITE,
+    event,
+    source: input && input.source,
+    pagePath: input && input.page_path,
+    meta: input && input.meta,
+    nowIso,
+  });
+  return json({ ok: true, id }, 202);
+}
+
 export async function handleCheckout(request, env, deps = {}) {
   if (!configured(env)) return json({ error: 'Checkout is not configured.' }, 503);
   let input;
@@ -69,14 +168,15 @@ export async function handleCheckout(request, env, deps = {}) {
   const tokenHash = await sha256Hex(token);
   const createdAt = clock();
   const holdUntil = createdAt + CHECKOUT_HOLD_MS;
+  const sourceJson = serializeAttributionSource(input && input.source);
   const held = await env.DB.prepare(
     `INSERT INTO orders (id, applicant_hash, email, token_hash, tier, product_id, amount_cents, currency,
-       mode, status, created_at_ms, expires_at_ms)
-     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'test', 'creating', ?9, ?10
+       mode, status, created_at_ms, expires_at_ms, source)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'test', 'creating', ?9, ?10, ?11
      WHERE NOT EXISTS (SELECT 1 FROM orders WHERE email = ?3 AND mode = 'test'
        AND status IN ('creating', 'pending') AND expires_at_ms >= ?9)`
   ).bind(orderId, applicantHash, email, tokenHash, tier, productId,
-    price.cents, CURRENCY, createdAt, holdUntil).run();
+    price.cents, CURRENCY, createdAt, holdUntil, sourceJson).run();
   if (!held.meta.changes) return json({ error: 'There is already a checkout open for this email. Finish it or wait until it expires before starting another.' }, 409);
 
   let session;
@@ -189,10 +289,11 @@ export async function handleWebhook(request, env, deps = {}) {
     data.paymentStatus, typeof event.timestamp === 'string' ? event.timestamp : null, now,
     match.orderId || null, match.status);
   let inserted;
+  let orderUpdated;
   if (match.orderId) {
     const eligibility = match.criteria
       ? `AND (SELECT COUNT(*) FROM orders WHERE ${PENDING_AT}) = 1` : '';
-    [, inserted] = await env.DB.batch([env.DB.prepare(
+    [orderUpdated, inserted] = await env.DB.batch([env.DB.prepare(
       `UPDATE orders SET waffo_order_id = ?6, paid_at = ?7,
          status = CASE WHEN EXISTS (SELECT 1 FROM webhook_refunds WHERE waffo_order_id = ?6)
                        THEN 'refunded' ELSE 'paid' END
@@ -201,6 +302,25 @@ export async function handleWebhook(request, env, deps = {}) {
        AND NOT EXISTS (SELECT 1 FROM webhook_events WHERE event_id = ?9 OR waffo_order_id = ?6)
        AND NOT EXISTS (SELECT 1 FROM orders WHERE waffo_order_id = ?6)`
     ).bind(...(match.criteria || [null, null, null, null, null]), data.orderId, now, match.orderId, event.eventId), insert]);
+    if (orderUpdated && orderUpdated.meta && orderUpdated.meta.changes > 0) {
+      try {
+        const paidRow = await env.DB.prepare(
+          "SELECT status, tier, source FROM orders WHERE id = ?1 AND status = 'paid'"
+        ).bind(match.orderId).first();
+        if (paidRow) {
+          await recordFunnelEvent(env, {
+            site: FUNNEL_SITE,
+            event: 'paid',
+            source: parseAttributionSource(paidRow.source),
+            orderId: match.orderId,
+            amountCents: paidCents,
+            currency,
+            meta: { tier: paidRow.tier, waffo_order_id: data.orderId },
+            nowIso: now,
+          });
+        }
+      } catch {}
+    }
   } else {
     inserted = await insert.run();
   }
@@ -243,6 +363,9 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     try {
+      if (pathname === '/api/event') {
+        return request.method === 'POST' ? await handleEvent(request, env) : json({ error: 'Method not allowed.' }, 405);
+      }
       if (pathname === '/api/checkout') {
         return request.method === 'POST' ? await handleCheckout(request, env) : json({ error: 'Method not allowed.' }, 405);
       }
