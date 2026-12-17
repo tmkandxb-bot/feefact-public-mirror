@@ -314,6 +314,94 @@
     var msgEl = qs('pricing-msg');
     var selectedPlan = 'credits_200';
     var checkoutMode;
+    var STORAGE_SOURCE = 'photoanim.firstTouchSource';
+
+    function parseQueryParam(search, key) {
+      if (!search) return null;
+      var q = search.charAt(0) === '?' ? search.slice(1) : search;
+      var parts = q.split('&');
+      for (var i = 0; i < parts.length; i++) {
+        var eq = parts[i].indexOf('=');
+        var k = eq >= 0 ? parts[i].slice(0, eq) : parts[i];
+        if (k === key) {
+          try {
+            var v = decodeURIComponent((eq >= 0 ? parts[i].slice(eq + 1) : '').replace(/\+/g, ' ')).trim();
+            return v ? v.slice(0, 128) : null;
+          } catch (e) { return null; }
+        }
+      }
+      return null;
+    }
+
+    function referrerOrigin(raw) {
+      if (!raw || typeof raw !== 'string') return null;
+      try {
+        var u = new URL(raw);
+        if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin.slice(0, 256);
+      } catch (e) {}
+      return null;
+    }
+
+    function cleanLandingPage(pathname, search) {
+      var keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+      var kept = [];
+      for (var i = 0; i < keys.length; i++) {
+        var val = parseQueryParam(search, keys[i]);
+        if (val) kept.push(keys[i] + '=' + encodeURIComponent(val));
+      }
+      var p = (pathname || '/').split('?')[0].split('#')[0];
+      return (kept.length ? (p + '?' + kept.join('&')) : p).slice(0, 512);
+    }
+
+    function getFirstTouchSource() {
+      var existing = null;
+      try { existing = JSON.parse(localStorage.getItem(STORAGE_SOURCE) || 'null'); } catch (e) { existing = null; }
+      var loc = typeof window !== 'undefined' && window.location ? window.location : null;
+      var search = loc && typeof loc.search === 'string' ? loc.search : '';
+      var pathname = loc && typeof loc.pathname === 'string' ? loc.pathname : '/pricing/';
+      var current = {
+        referrer: referrerOrigin(typeof document !== 'undefined' ? document.referrer : ''),
+        utm_source: parseQueryParam(search, 'utm_source'),
+        utm_medium: parseQueryParam(search, 'utm_medium'),
+        utm_campaign: parseQueryParam(search, 'utm_campaign'),
+        utm_content: parseQueryParam(search, 'utm_content'),
+        utm_term: parseQueryParam(search, 'utm_term'),
+        landing_page: cleanLandingPage(pathname, search)
+      };
+      if (!existing || typeof existing !== 'object') {
+        existing = current;
+        try { localStorage.setItem(STORAGE_SOURCE, JSON.stringify(existing)); } catch (e) {}
+      } else if (!existing.utm_source && current.utm_source) {
+        existing.utm_source = current.utm_source;
+        existing.utm_medium = existing.utm_medium || current.utm_medium;
+        existing.utm_campaign = existing.utm_campaign || current.utm_campaign;
+        existing.utm_content = existing.utm_content || current.utm_content;
+        existing.utm_term = existing.utm_term || current.utm_term;
+        try { localStorage.setItem(STORAGE_SOURCE, JSON.stringify(existing)); } catch (e) {}
+      }
+      return existing;
+    }
+
+    function trackFunnelEvent(eventName, meta) {
+      if (typeof fetch !== 'function') return;
+      try {
+        var loc = typeof window !== 'undefined' && window.location ? window.location : null;
+        var payload = {
+          event: eventName,
+          page_path: (loc && typeof loc.pathname === 'string' ? loc.pathname : '/pricing/').slice(0, 512),
+          source: getFirstTouchSource()
+        };
+        if (meta && typeof meta === 'object') payload.meta = meta;
+        fetch('/api/event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          keepalive: true
+        }).catch(function () {});
+      } catch (e) {}
+    }
+
+    trackFunnelEvent('visit');
 
     function checkoutModeCopy(mode) {
       var base = 'Enter your email address to receive your Waffo receipt and personal credit code. ';
@@ -348,6 +436,7 @@
     document.querySelectorAll('[data-pricing-plan]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         selectedPlan = btn.getAttribute('data-pricing-plan');
+        trackFunnelEvent('checkout_click', { plan: selectedPlan });
         drawer.hidden = false;
         planLabel.textContent = selectedPlan === 'pro_monthly'
           ? 'Selected: Pro Monthly Subscription — $9.99/month (1,000 conversions/month · all 4 formats, batch 10 & history)'
@@ -388,7 +477,7 @@
           return fetch('/api/checkout', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ plan: selectedPlan, email: email, expectedMode: freshMode, token: token })
+            body: JSON.stringify({ plan: selectedPlan, email: email, expectedMode: freshMode, token: token, source: getFirstTouchSource() })
           })
             .then(function (r) {
               return r.json().catch(function () { return {}; }).then(function (j) {
