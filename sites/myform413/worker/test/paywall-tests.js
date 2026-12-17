@@ -86,7 +86,7 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
     step: () => step,
     flushTimers() { for (const handler of [...timers.values()]) handler(); },
     close() { windowListeners.pagehide(); },
-    storageChanged(key) { windowListeners.storage({ key, storageArea: localStorage }); },
+    storageChanged(key, oldValue) { windowListeners.storage({ key, oldValue, newValue: orders.get(key) ?? null, storageArea: localStorage }); },
     edit(value, key = 'name') { fields[key].value = value; dispatch('input', fields[key]); },
   };
 }
@@ -441,6 +441,54 @@ test('clearing removes the saved draft even when the clear marker write hits quo
   assert.equal(page.fields.name.value, '');
   assert.equal(open().fields.name.value, '');
   assert.equal(page.draftStatus.textContent, 'Saved form data cleared from this browser.');
+});
+
+test('a quota error writing the clear marker cannot resurrect the deleted draft', async () => {
+  const session = new Map();
+  const local = new Map();
+  local.set = (key, value) => {
+    if (key === DRAFT_CLEAR) throw new Error('Storage quota exceeded');
+    return Map.prototype.set.call(local, key, value);
+  };
+  const fetch = async (path) => ({
+    ok: true,
+    json: async () => path === '/api/checkout'
+      ? { orderId: 'order', checkoutUrl: 'https://checkout.example/path', expiresAt: Date.now() + 60_000 }
+      : { paid: true },
+  });
+  const checkout = loadPage(session, local, fetch);
+  checkout.edit('Old Applicant');
+  await checkout.btn.click();
+  await checkout.pay.click();
+  checkout.continueButton.onclick();
+  assert.equal(checkout.location.href, 'https://checkout.example/path');
+
+  const open = () => loadPage(new Map(), local, fetch, 'free-launch');
+  const clearingTab = open();
+  const staleTab = open();
+  const closingTab = open();
+  assert.equal(staleTab.fields.name.value, 'Old Applicant');
+  closingTab.edit('50', 'cash');
+  const deletedDraft = local.get(DRAFT);
+  clearingTab.clearDraft.click();
+  assert.equal(local.has(DRAFT_CLEAR), false);
+  assert.equal(local.has(DRAFT), false);
+
+  const returned = loadPage(session, local, fetch);
+  staleTab.storageChanged(DRAFT, deletedDraft);
+  closingTab.close();
+  assert.equal(local.has(DRAFT), false);
+
+  staleTab.edit('100', 'cash');
+  staleTab.flushTimers();
+  assert.equal(open().fields.name.value, '');
+  assert.equal(open().fields.cash.value, '100');
+
+  assert.equal(session.has(CHECKOUT_DRAFT), false);
+  returned.edit('200', 'cash');
+  returned.flushTimers();
+  assert.equal(open().fields.name.value, '');
+  assert.equal(open().fields.cash.value, '200');
 });
 
 test('clearing the shared draft preserves an independent new statement without saving it again', () => {
