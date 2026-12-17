@@ -393,6 +393,25 @@ test('clearing a draft in one tab prevents another tab from rewriting old answer
   assert.equal(open().fields.cash.value, '200');
 });
 
+test('clearing removes the saved draft even when the clear marker write hits quota', () => {
+  const local = new Map();
+  local.set = (key, value) => {
+    if (key === DRAFT_CLEAR) throw new Error('Storage quota exceeded');
+    return Map.prototype.set.call(local, key, value);
+  };
+  const open = () => loadPage(new Map(), local, () => {}, 'free-launch');
+  const page = open();
+  page.edit('Old Applicant');
+  page.flushTimers();
+  assert.equal(open().fields.name.value, 'Old Applicant');
+
+  page.clearDraft.click();
+  assert.equal(local.has(DRAFT), false);
+  assert.equal(page.fields.name.value, '');
+  assert.equal(open().fields.name.value, '');
+  assert.equal(page.draftStatus.textContent, 'Saved form data cleared from this browser.');
+});
+
 test('clearing the shared draft preserves an independent new statement without saving it again', () => {
   const local = new Map();
   const openNew = () => loadPage(new Map(), local, () => {}, 'free-launch', Date.now, '?new-statement=1');

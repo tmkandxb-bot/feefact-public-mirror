@@ -157,13 +157,16 @@
     var clearedStatement = statementId;
     resetDraft();
     try {
-      localStorage.setItem(DRAFT_CLEAR_KEY, randomId(16) + ':' + (clearedStatement || ''));
       localStorage.removeItem(DRAFT_KEY);
-      draftGeneration = localStorage.getItem(DRAFT_CLEAR_KEY);
       if (draftStatus) draftStatus.textContent = 'Saved form data cleared from this browser.';
     } catch (e) {
       if (draftStatus) draftStatus.textContent = 'The form was cleared, but the saved draft could not be removed. Clear this site’s data in your browser settings.';
     }
+    try {
+      var generation = randomId(16) + ':' + (clearedStatement || '');
+      localStorage.setItem(DRAFT_CLEAR_KEY, generation);
+      draftGeneration = generation;
+    } catch (e) {}
   }
 
   function invalidateDraft(generation) {
