@@ -16,8 +16,8 @@ const pages = [
 ] as const;
 
 describe("static fee page handoff", () => {
-  it("ships only the five directory routes", () => {
-    expect(readdirSync(join(root, "site")).sort()).toEqual(pages.map(([route]) => route).sort());
+  it("ships the five fee routes and the separate pricing route", () => {
+    expect(readdirSync(join(root, "site")).sort()).toEqual(["pricing", ...pages.map(([route]) => route)].sort());
     expect(manifest.trim().split("\n")).toHaveLength(pages.length);
   });
 
