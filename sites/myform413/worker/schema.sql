@@ -37,11 +37,15 @@ CREATE TABLE IF NOT EXISTS webhook_refunds (
   waffo_order_id TEXT NOT NULL UNIQUE
 );
 
+-- dedupe_key = site:mode:provider:event_type:source_event_id (UNIQUE; claimed before any outbound email).
 CREATE TABLE IF NOT EXISTS order_notifications (
   id TEXT PRIMARY KEY,
   site TEXT NOT NULL,
   event_type TEXT NOT NULL,
   mode TEXT NOT NULL,
+  provider TEXT,
+  source_event_id TEXT,
+  dedupe_key TEXT NOT NULL,
   order_id TEXT,
   amount_cents INTEGER,
   currency TEXT,
@@ -54,5 +58,6 @@ CREATE TABLE IF NOT EXISTS order_notifications (
   payload_json TEXT,
   created_at TEXT NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS order_notifications_dedupe_key ON order_notifications (dedupe_key);
 CREATE INDEX IF NOT EXISTS order_notifications_event_created ON order_notifications (event_type, created_at);
 CREATE INDEX IF NOT EXISTS order_notifications_order ON order_notifications (order_id);

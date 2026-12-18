@@ -391,3 +391,159 @@ test('order_notifications records payment/refund/failed events in D1 and suppres
   assert.equal(sent[0].to[0], DEFAULT_ALERT_EMAIL);
   assert.equal(sent[0].subject, '[MyForm413] Payment failed $29.00 USD');
 });
+
+function alertEnv(base) {
+  return {
+    ...base,
+    ORDER_ALERT_SEND_IN_TEST: 'true',
+    RESEND_API_KEY: 're_test_key',
+    ORDER_ALERT_EMAIL_FROM: 'alerts@myform413.com',
+  };
+}
+
+test('signed webhook replays send one email; a partial refundedAmount is the email amount', async () => {
+  const { notifyOrderEvent, resendIdempotencyKey } = await import('../src/notify.js');
+  const env = alertEnv(makeEnv());
+  const sent = [];
+  const fetchFn = async (_url, init) => {
+    sent.push({ key: init.headers['Idempotency-Key'], body: JSON.parse(init.body) });
+    return new Response('{}', { status: 200 });
+  };
+  const { orderId } = (await checkout(env, 'a@example.com')).body;
+  const paid = completed('19.00');
+  assert.equal((await handleWebhook(signedWebhook(paid), env, { fetch: fetchFn })).status, 200);
+  assert.equal((await (await handleWebhook(signedWebhook(paid), env, { fetch: fetchFn })).json()).duplicate, true);
+
+  const failed = {
+    eventType: 'payment.failed', eventId: 'FAIL_1', id: 'FAIL_1', storeId: 'STO_1', mode: 'test',
+    data: { orderId: 'ORD_FAIL', amount: '19.00', currency: 'USD' },
+  };
+  assert.equal((await handleWebhook(signedWebhook(failed), env, { fetch: fetchFn })).status, 200);
+  assert.equal((await handleWebhook(signedWebhook(failed), env, { fetch: fetchFn })).status, 200);
+
+  const partial = refund('ORD_1', {
+    eventId: 'REF_PARTIAL',
+    data: { orderId: 'ORD_1', refundStatus: 'succeeded', refundedAmount: '5.00', currency: 'USD' },
+  });
+  const partialRes = await (await handleWebhook(signedWebhook(partial), env, { fetch: fetchFn })).json();
+  assert.equal(partialRes.duplicate, false);
+  const partialReplay = await (await handleWebhook(signedWebhook(partial), env, { fetch: fetchFn })).json();
+  assert.equal(partialReplay.duplicate, true);
+
+  const refundMails = sent.filter(item => item.body.subject.includes('Refund succeeded'));
+  assert.equal(refundMails.length, 1);
+  assert.equal(refundMails[0].body.subject, '[MyForm413] Refund succeeded $5.00 USD');
+  assert.match(refundMails[0].body.text, /\$5\.00 USD/);
+  assert.doesNotMatch(refundMails[0].body.subject, /\$19\.00/);
+  assert.doesNotMatch(refundMails[0].body.text, /N\/A/);
+  assert.match(refundMails[0].key, /REF_PARTIAL$/);
+
+  const paidCount = (await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM order_notifications WHERE event_type = 'payment_succeeded'"
+  ).first()).n;
+  const failCount = (await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM order_notifications WHERE event_type = 'payment_failed'"
+  ).first()).n;
+  const refundCount = (await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM order_notifications WHERE event_type = 'refund_succeeded'"
+  ).first()).n;
+  assert.equal(paidCount, 1);
+  assert.equal(failCount, 1);
+  assert.equal(refundCount, 1);
+  assert.equal(sent.length, 3);
+  assert.equal(new Set(sent.map(item => item.key)).size, 3);
+
+  const unitSent = [];
+  const unitEnv = { ...env };
+  const base = {
+    site: 'myform413', siteLabel: 'MyForm413', eventType: 'refund_succeeded', mode: 'live',
+    provider: 'waffo', orderId, currency: 'USD',
+  };
+  const first = await notifyOrderEvent(unitEnv, { ...base, sourceEventId: 'REF_A', amountCents: 500 }, {
+    fetch: async (_url, init) => {
+      unitSent.push({ key: init.headers['Idempotency-Key'], body: JSON.parse(init.body) });
+      return new Response('{}', { status: 200 });
+    },
+  });
+  const replay = await notifyOrderEvent(unitEnv, { ...base, sourceEventId: 'REF_A', amountCents: 500 }, {
+    fetch: async () => { throw new Error('replay must not send'); },
+  });
+  const second = await notifyOrderEvent(unitEnv, { ...base, sourceEventId: 'REF_B', amountCents: 700 }, {
+    fetch: async (_url, init) => {
+      unitSent.push({ key: init.headers['Idempotency-Key'], body: JSON.parse(init.body) });
+      return new Response('{}', { status: 200 });
+    },
+  });
+  assert.equal(first.status, 'sent');
+  assert.equal(replay.status, 'duplicate_skipped');
+  assert.equal(replay.deduplicated, true);
+  assert.equal(second.status, 'sent');
+  assert.notEqual(first.dedupeKey, second.dedupeKey);
+  assert.equal(unitSent[0].key, resendIdempotencyKey(first.dedupeKey));
+  assert.equal(unitSent[1].key, resendIdempotencyKey(second.dedupeKey));
+  assert.equal(unitSent[0].body.subject, '[MyForm413] Refund succeeded $5.00 USD');
+  assert.equal(unitSent[1].body.subject, '[MyForm413] Refund succeeded $7.00 USD');
+  assert.equal((await status(env, orderId)).paid, false);
+});
+
+test('hanging Resend does not block the MyForm413 webhook when ctx.waitUntil is set', async () => {
+  const env = alertEnv(makeEnv());
+  let release;
+  const hung = new Promise((resolve) => { release = resolve; });
+  let started = 0;
+  const tasks = [];
+  const ctx = { waitUntil(p) { tasks.push(p); } };
+  const fetchFn = () => {
+    started += 1;
+    return hung.then(() => new Response('{}', { status: 200 }));
+  };
+  const failed = {
+    eventType: 'payment.failed', eventId: 'FAIL_HANG', storeId: 'STO_1', mode: 'test',
+    data: { orderId: 'ORD_HANG', amount: '19.00', currency: 'USD' },
+  };
+  const startedAt = Date.now();
+  const res = await handleWebhook(signedWebhook(failed), env, { fetch: fetchFn, ctx });
+  assert.ok(Date.now() - startedAt < 300);
+  assert.equal(res.status, 200);
+  release();
+  await Promise.all(tasks);
+  assert.equal(started, 1);
+  const replay = await handleWebhook(signedWebhook(failed), env, { fetch: fetchFn, ctx });
+  await Promise.all(tasks);
+  assert.equal(replay.status, 200);
+  assert.equal(started, 1);
+  assert.equal((await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM order_notifications WHERE event_type = 'payment_failed'"
+  ).first()).n, 1);
+});
+
+test('MyForm413 Resend timeout aborts a hanging send', async () => {
+  const { notifyOrderEvent } = await import('../src/notify.js');
+  const env = alertEnv(makeEnv());
+  const res = await notifyOrderEvent(
+    { ...env, ORDER_ALERT_SEND_IN_TEST: undefined },
+    {
+      site: 'myform413', siteLabel: 'MyForm413', eventType: 'payment_failed', mode: 'live',
+      provider: 'waffo', sourceEventId: 'FAIL_TIMEOUT', orderId: 'mf_to', amountCents: 1900, currency: 'USD',
+    },
+    {
+      timeoutMs: 30,
+      fetch: (_url, init) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(new Response('{}', { status: 200 })), 5000);
+        const abort = () => {
+          clearTimeout(timer);
+          const err = new Error('The operation was aborted.');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        if (init.signal.aborted) abort();
+        else init.signal.addEventListener('abort', abort, { once: true });
+      }),
+    }
+  );
+  assert.equal(res.status, 'failed');
+  assert.equal(res.errorCode, 'EMAIL_TIMEOUT');
+  const row = await env.DB.prepare('SELECT status, error_code FROM order_notifications').first();
+  assert.equal(row.status, 'failed');
+  assert.equal(row.error_code, 'EMAIL_TIMEOUT');
+});

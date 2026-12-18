@@ -12,7 +12,7 @@ import {
 import { convertImageToPrompts } from './gemini.js';
 import { isEmailConfigured, sendVerificationEmail } from './email.js';
 import { canonicalEmail, emailDomainRefusal } from './email-domains.js';
-import { notifyOrderEvent } from './notify.js';
+import { notifyOrderEvent, scheduleOrderNotification, runNotificationTask } from './notify.js';
 
 const enc = new TextEncoder();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -1505,6 +1505,15 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
   };
   const buyerEmailFor = order => String(data.buyerEmail || order.email).trim().toLowerCase();
   const currency = String(data.currency || '').toUpperCase();
+  const alertDeps = { fetch: deps.fetch, notifier: deps.notifier, nowIso, ctx: deps.ctx, timeoutMs: deps.timeoutMs };
+  const alert = (fields) => scheduleOrderNotification(env, {
+    site: 'photoanim',
+    siteLabel: 'PhotoAnim',
+    mode,
+    provider: 'waffo',
+    ...fields,
+    details: { provider: (fields && fields.provider) || 'waffo', ...(fields && fields.details || {}) },
+  }, alertDeps);
 
   if (eventType === 'order.completed') {
     const order = await findOrder();
@@ -1559,19 +1568,15 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
         'DELETE FROM credit_codes WHERE id = ?1 AND credits_total_granted = 0 AND subscription_id IS NULL'
       ).bind(cc.id).run();
     } else {
-      try {
-        await notifyOrderEvent(env, {
-          site: 'photoanim',
-          siteLabel: 'PhotoAnim',
-          eventType: 'payment_succeeded',
-          mode,
-          orderId: order.id,
-          amountCents: paidCents,
-          currency,
-          source: order.source || null,
-          details: { provider: 'waffo', plan: order.plan },
-        }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
-      } catch {}
+      await alert({
+        eventType: 'payment_succeeded',
+        sourceEventId: paymentId,
+        orderId: order.id,
+        amountCents: paidCents,
+        currency,
+        source: order.source || null,
+        details: { plan: order.plan, event: 'order.completed' },
+      });
     }
     return json({ received: true, duplicate, fulfilled });
   }
@@ -1634,19 +1639,15 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       console.error('Waffo subscription activation failed:', { code: 'WAFFO_ACTIVATION_FAILED' });
       return json({ error: 'Could not record activation; retry.' }, 503);
     }
-    try {
-      await notifyOrderEvent(env, {
-        site: 'photoanim',
-        siteLabel: 'PhotoAnim',
-        eventType: 'payment_succeeded',
-        mode,
-        orderId: order.id,
-        amountCents: priceCents,
-        currency,
-        source: order.source || null,
-        details: { provider: 'waffo', plan: order.plan, event: 'subscription.activated' },
-      }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
-    } catch {}
+    await alert({
+      eventType: 'payment_succeeded',
+      sourceEventId: eventId,
+      orderId: order.id,
+      amountCents: priceCents,
+      currency,
+      source: order.source || null,
+      details: { plan: order.plan, event: 'subscription.activated' },
+    });
     return json({ received: true, duplicate, fulfilled: true });
   }
 
@@ -1694,6 +1695,19 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       }
     }
     await env.DB.batch(stmts);
+    // Period 1 is already covered by subscription.activated. Later periods are separate charges
+    // and use the payment id so a replay of the same charge does not send a second email.
+    if (!duplicate && Number.isInteger(periodNumber) && periodNumber > 1) {
+      await alert({
+        eventType: 'payment_succeeded',
+        sourceEventId: paymentId,
+        orderId: order ? order.id : (orderRef || null),
+        amountCents: paidCents,
+        currency: currency || (order && order.currency) || CURRENCY,
+        source: order ? order.source || null : null,
+        details: { plan: order ? order.plan : 'pro_monthly', event: 'subscription.payment_succeeded', periodNumber },
+      });
+    }
     return json({ received: true, duplicate, recorded: true, matchedOrder: Boolean(order) });
   }
 
@@ -2235,6 +2249,15 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             shouldRevokePeriod && !actuallyTerminated &&
             (!Number.isInteger(refundPeriod) || !Number.isInteger(activePeriod) || refundPeriod <= activePeriod)
           );
+          await alert({
+            eventType: 'refund_succeeded',
+            sourceEventId: eventId,
+            orderId: order ? order.id : null,
+            amountCents: rawRefund,
+            currency,
+            source: order ? order.source || null : null,
+            details: { partial: isPartial, subscription: true, periodNumber: refundPeriod },
+          });
           return json({
             received: true,
             duplicate: false,
@@ -2348,19 +2371,15 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       const batchRes = await env.DB.batch(stmts);
       const updated = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
       if (updated) {
-        try {
-          await notifyOrderEvent(env, {
-            site: 'photoanim',
-            siteLabel: 'PhotoAnim',
-            eventType: 'refund_succeeded',
-            mode,
-            orderId: order.id,
-            amountCents: rawRefund,
-            currency,
-            source: order.source || null,
-            details: { provider: 'waffo', partial: isPartial, creditsRevoked: creditsToRevoke },
-          }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
-        } catch {}
+        await alert({
+          eventType: 'refund_succeeded',
+          sourceEventId: eventId,
+          orderId: order.id,
+          amountCents: rawRefund,
+          currency,
+          source: order.source || null,
+          details: { partial: isPartial, creditsRevoked: creditsToRevoke },
+        });
         return json({ received: true, duplicate: false, refunded: true, partial: isPartial, creditsRevoked: creditsToRevoke });
       }
 
@@ -2379,22 +2398,25 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
   }
 
   if (eventType === 'payment.failed' || eventType === 'order.failed' || eventType === 'subscription.payment_failed') {
-    const order = await findOrder();
-    const failedCents = displayAmountToCents(data.amount ?? data.chargedAmount ?? data.orderAmount) ?? (order ? order.amount_cents : null);
-    try {
+    if (duplicate) return json({ received: true, duplicate: true, notified: false });
+    await runNotificationTask(deps.ctx, async () => {
+      const order = await findOrder();
+      const failedCents = displayAmountToCents(data.amount ?? data.chargedAmount ?? data.orderAmount) ?? (order ? order.amount_cents : null);
       await notifyOrderEvent(env, {
         site: 'photoanim',
         siteLabel: 'PhotoAnim',
         eventType: 'payment_failed',
         mode,
+        provider: 'waffo',
+        sourceEventId: eventId,
         orderId: (order && order.id) || orderRef || waffoOrderId || null,
         amountCents: failedCents,
         currency: currency || (order && order.currency) || CURRENCY,
         source: (order && order.source) || null,
         details: { provider: 'waffo', rawEvent: eventType },
-      }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
-    } catch {}
-    return json({ received: true, duplicate, notified: true });
+      }, alertDeps);
+    });
+    return json({ received: true, duplicate: false, notified: true });
   }
 
   return json({ received: true, duplicate, ignored: 'unhandled_event_type' });
@@ -2437,6 +2459,16 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     duplicate = !ins.meta || ins.meta.changes === 0;
   }
 
+  const dodoAlertDeps = { fetch: deps.fetch, notifier: deps.notifier, nowIso, ctx: deps.ctx, timeoutMs: deps.timeoutMs };
+  const alertDodo = (fields) => scheduleOrderNotification(env, {
+    site: 'photoanim',
+    siteLabel: 'PhotoAnim',
+    mode,
+    provider: 'dodo',
+    ...fields,
+    details: { provider: 'dodo', ...(fields && fields.details || {}) },
+  }, dodoAlertDeps);
+
   if (eventType === 'payment.succeeded') {
     // Subscription initial charges & renewals are fulfilled by subscription.* events,
     // but record dodo_payment_id in subscription_payments + orders so payment_id-only
@@ -2448,6 +2480,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       const payCurr = String(data.currency || CURRENCY).toUpperCase();
       const paySettleAmt = typeof data.settlement_amount === 'number' ? data.settlement_amount : null;
       const paySettleCurr = data.settlement_currency ? String(data.settlement_currency).toUpperCase() : null;
+      let paymentInserted = false;
       if (payId) {
         const subPayStmts = [
           env.DB.prepare(
@@ -2485,7 +2518,8 @@ export async function handleDodoWebhook(request, env, deps = {}) {
             ).bind(String(data.checkout_session_id), payId, subId, mode, payAmount, payCurr, paySettleAmt, paySettleCurr)
           );
         }
-        await env.DB.batch(subPayStmts);
+        const subPayRes = await env.DB.batch(subPayStmts);
+        paymentInserted = Boolean(subPayRes && subPayRes[0] && subPayRes[0].meta && subPayRes[0].meta.changes > 0);
       }
       // A subscription payment names the service period it pays for. Any such payment confirms
       // access through that period's end. Only a renewal charge also starts a new usage period,
@@ -2513,6 +2547,16 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           ).bind(...[subId, mode, paidPeriod.end, nowIso], ...(renewalStart ? [renewalStart] : [])),
           env.DB.prepare(syncNextBillingDateSql()).bind(subId, mode),
         ]);
+      }
+      if (paymentInserted && !duplicate) {
+        await alertDodo({
+          eventType: 'payment_succeeded',
+          sourceEventId: payId,
+          orderId: orderRef || null,
+          amountCents: payAmount,
+          currency: payCurr,
+          details: { event: 'payment.succeeded', subscriptionId: subId, chargeType: data.charge_type || null },
+        });
       }
       return json({ received: true, duplicate, handled: 'deferred_to_subscription_event' });
     }
@@ -2590,19 +2634,15 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     ]);
     const claimed = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
     if (claimed) {
-      try {
-        await notifyOrderEvent(env, {
-          site: 'photoanim',
-          siteLabel: 'PhotoAnim',
-          eventType: 'payment_succeeded',
-          mode,
-          orderId: order.id,
-          amountCents: recordedAmount,
-          currency: recordedCurrency,
-          source: order.source || null,
-          details: { provider: 'dodo', plan: order.plan },
-        }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
-      } catch {}
+      await alertDodo({
+        eventType: 'payment_succeeded',
+        sourceEventId: String(data.payment_id || verify.webhookId),
+        orderId: order.id,
+        amountCents: recordedAmount,
+        currency: recordedCurrency,
+        source: order.source || null,
+        details: { plan: order.plan, event: 'payment.succeeded' },
+      });
     }
     return json({ received: true, duplicate, fulfilled: claimed });
   }
@@ -3196,6 +3236,15 @@ export async function handleDodoWebhook(request, env, deps = {}) {
             }
             const batchRes = await env.DB.batch(accountingStmts);
             if ((batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes) > 0) {
+              await alertDodo({
+                eventType: 'refund_succeeded',
+                sourceEventId: refundId,
+                orderId: (curOrder && curOrder.id) || curSubPay.order_id || orderRef || null,
+                amountCents: subReceiptAmount,
+                currency: subReceiptCurrency,
+                source: curOrder ? curOrder.source || null : null,
+                details: { partial: subReceiptIsPartial, subscription: true },
+              });
               return json({
                 received: true,
                 duplicate: false,
@@ -3240,6 +3289,15 @@ export async function handleDodoWebhook(request, env, deps = {}) {
               ),
             ]);
             if ((batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes) > 0) {
+              await alertDodo({
+                eventType: 'refund_succeeded',
+                sourceEventId: refundId,
+                orderId: curOrder.id,
+                amountCents: subReceiptAmount,
+                currency: subReceiptCurrency,
+                source: curOrder.source || null,
+                details: { partial: subReceiptIsPartial, subscription: true },
+              });
               return json({
                 received: true,
                 duplicate: false,
@@ -3265,6 +3323,15 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                ON CONFLICT(refund_id) DO NOTHING`
             ).bind(refundId, (curOrder && curOrder.id) || null, paymentId || null, subReceiptAmount, subReceiptCurrency, subReceiptIsPartial ? 1 : 0, nowIso),
           ]);
+          await alertDodo({
+            eventType: 'refund_succeeded',
+            sourceEventId: refundId,
+            orderId: (curOrder && curOrder.id) || orderRef || null,
+            amountCents: subReceiptAmount,
+            currency: subReceiptCurrency,
+            source: curOrder ? curOrder.source || null : null,
+            details: { partial: subReceiptIsPartial, subscription: true },
+          });
           return json({
             received: true,
             duplicate: false,
@@ -3421,19 +3488,15 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       const batchRes = await env.DB.batch(stmts);
       const updated = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
       if (updated) {
-        try {
-          await notifyOrderEvent(env, {
-            site: 'photoanim',
-            siteLabel: 'PhotoAnim',
-            eventType: 'refund_succeeded',
-            mode,
-            orderId: order.id,
-            amountCents: rawRefund ?? Math.max(0, nextRefundedAmount - prevRefunded),
-            currency: refundCurrency || activeRefundCurrency,
-            source: order.source || null,
-            details: { provider: 'dodo', partial: isPartial, creditsRevoked: creditsToRevoke },
-          }, { fetch: deps.fetch, notifier: deps.notifier, nowIso });
-        } catch {}
+        await alertDodo({
+          eventType: 'refund_succeeded',
+          sourceEventId: refundId,
+          orderId: order.id,
+          amountCents: rawRefund ?? Math.max(0, nextRefundedAmount - prevRefunded),
+          currency: refundCurrency || activeRefundCurrency,
+          source: order.source || null,
+          details: { partial: isPartial, creditsRevoked: creditsToRevoke },
+        });
         return json({ received: true, duplicate: false, refunded: true, partial: isPartial, creditsRevoked: creditsToRevoke });
       }
 
@@ -3449,6 +3512,31 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     }
 
     return json({ error: 'Concurrent refund conflict; please retry.' }, 409);
+  }
+
+  if (eventType === 'payment.failed') {
+    if (duplicate) return json({ received: true, duplicate: true, notified: false });
+    await runNotificationTask(deps.ctx, async () => {
+      let order = null;
+      if (orderRef) {
+        order = await env.DB.prepare('SELECT * FROM orders WHERE id = ?1 AND mode = ?2').bind(orderRef, mode).first();
+      }
+      const amountCents = typeof data.total_amount === 'number' ? data.total_amount : (order ? order.amount_cents : null);
+      await notifyOrderEvent(env, {
+        site: 'photoanim',
+        siteLabel: 'PhotoAnim',
+        eventType: 'payment_failed',
+        mode,
+        provider: 'dodo',
+        sourceEventId: String(data.payment_id || verify.webhookId),
+        orderId: (order && order.id) || orderRef || null,
+        amountCents,
+        currency: String(data.currency || (order && order.currency) || CURRENCY).toUpperCase(),
+        source: (order && order.source) || null,
+        details: { provider: 'dodo', rawEvent: eventType },
+      }, dodoAlertDeps);
+    });
+    return json({ received: true, duplicate: false, notified: true });
   }
 
   return json({ received: true, duplicate, ignored: 'unhandled_event' });
@@ -3663,10 +3751,10 @@ export default {
         return request.method === 'POST' ? handleCheckout(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/waffo-webhook') {
-        return request.method === 'POST' ? handleWaffoWebhook(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+        return request.method === 'POST' ? handleWaffoWebhook(request, env, { ctx }) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/dodo-webhook') {
-        return request.method === 'POST' ? handleDodoWebhook(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+        return request.method === 'POST' ? handleDodoWebhook(request, env, { ctx }) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/order-status') {
         return request.method === 'GET' ? handleOrderStatus(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
