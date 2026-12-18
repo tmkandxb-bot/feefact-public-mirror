@@ -661,6 +661,110 @@ test('a legacy draft does not overwrite an existing shared draft on reload', () 
   assert.equal(local.get(DRAFT), shared);
 });
 
+test('a shared draft seeded with an SSN is stripped on load and still autosaves', () => {
+  const local = new Map([[DRAFT, JSON.stringify({ personal: { name: 'Shared Applicant', ssn: 'test-ssn' } })]]);
+  const page = loadPage(new Map(), local, () => {}, 'free-launch');
+  const stored = JSON.parse(local.get(DRAFT));
+  assert.equal(stored.personal.name, 'Shared Applicant');
+  assert.equal(stored.personal.ssn, undefined);
+  assert.equal(local.get(DRAFT).includes('ssn'), false);
+  assert.equal(page.fields.name.value, 'Shared Applicant');
+  assert.equal(page.fields.ssn.value, '');
+  page.edit('200', 'cash');
+  page.flushTimers();
+  const saved = JSON.parse(local.get(DRAFT));
+  assert.equal(saved.personal.name, 'Shared Applicant');
+  assert.equal(saved.assets.cash, '200');
+  assert.equal(saved.personal.ssn, undefined);
+  assert.equal(page.draftStatus.textContent, 'Autosaved in this browser on this device only — never uploaded.');
+});
+
+test('a returning checkout snapshot seeded with an SSN is rewritten without it', () => {
+  const session = new Map([
+    ['mf413.waiting', '1'],
+    [CHECKOUT_DRAFT, JSON.stringify({
+      personal: { name: 'Checkout Applicant', ssn: 'test-ssn' },
+      checkoutBase: { revision: null, generation: null },
+    })],
+  ]);
+  const page = loadPage(session, new Map(), () => ({ json: async () => ({ paid: false }) }));
+  const stored = JSON.parse(session.get(CHECKOUT_DRAFT));
+  assert.equal(stored.personal.name, 'Checkout Applicant');
+  assert.equal(stored.personal.ssn, undefined);
+  assert.equal(session.get(CHECKOUT_DRAFT).includes('ssn'), false);
+  assert.equal(page.fields.name.value, 'Checkout Applicant');
+  assert.equal(page.fields.ssn.value, '');
+});
+
+test('a returning legacy draft does not overwrite a different shared draft after an edit', () => {
+  const shared = JSON.stringify({
+    personal: { name: 'Applicant A' }, statementId: 'applicant-a', draftRevision: 'a'.repeat(32),
+  });
+  const legacy = JSON.stringify({ personal: { name: 'Applicant B', ssn: 'test-ssn' } });
+  const session = new Map([[DRAFT, legacy], ['mf413.waiting', '1']]);
+  const local = new Map([[DRAFT, shared]]);
+  const page = loadPage(session, local, () => {});
+  assert.equal(page.fields.name.value, 'Applicant B');
+  assert.equal(page.fields.ssn.value, '');
+  assert.equal(page.step(), 6);
+  page.edit('200', 'cash');
+  page.flushTimers();
+  assert.equal(local.get(DRAFT), shared);
+  assert.equal(page.draftStatus.textContent, 'Another tab saved a newer draft. Reopen the form to edit it.');
+});
+
+test('a returning legacy draft with the same statement id and revision does not overwrite a different shared body', () => {
+  const shared = JSON.stringify({
+    personal: { name: 'Applicant A' }, statementId: 'same-statement', draftRevision: 'a'.repeat(32),
+  });
+  const legacy = JSON.stringify({
+    personal: { name: 'Applicant B', ssn: 'test-ssn' }, statementId: 'same-statement', draftRevision: 'a'.repeat(32),
+  });
+  const session = new Map([[DRAFT, legacy], ['mf413.waiting', '1']]);
+  const local = new Map([[DRAFT, shared]]);
+  const page = loadPage(session, local, () => {});
+  assert.equal(page.fields.name.value, 'Applicant B');
+  assert.equal(page.fields.ssn.value, '');
+  assert.equal(page.step(), 6);
+  page.edit('200', 'cash');
+  page.flushTimers();
+  assert.equal(local.get(DRAFT), shared);
+  assert.equal(page.draftStatus.textContent, 'Another tab saved a newer draft. Reopen the form to edit it.');
+});
+
+test('a shared draft seeded with an SSN is removed when the stripped rewrite throws', () => {
+  const local = new Map([[DRAFT, JSON.stringify({ personal: { name: 'Shared Applicant', ssn: 'test-ssn' } })]]);
+  local.set = (key, value) => {
+    if (key === DRAFT) throw new Error('Storage quota exceeded');
+    return Map.prototype.set.call(local, key, value);
+  };
+  let page;
+  assert.doesNotThrow(() => {
+    page = loadPage(new Map(), local, () => {}, 'free-launch');
+  });
+  assert.equal(page.fields.name.value, 'Shared Applicant');
+  assert.equal(page.fields.ssn.value, '');
+  assert.equal(page.state.personal.ssn, undefined);
+  for (const value of local.values()) assert.equal(String(value).includes('test-ssn'), false);
+  assert.equal(local.has(DRAFT), false);
+});
+
+test('a new statement strips an SSN from the shared draft without showing it', () => {
+  const local = new Map([[DRAFT, JSON.stringify({ personal: { name: 'Existing Applicant', ssn: 'test-ssn' } })]]);
+  const page = loadPage(new Map(), local, () => {}, 'free-launch', Date.now, '?new-statement=1');
+  assert.equal(page.fields.name.value, '');
+  assert.equal(page.fields.ssn.value, '');
+  const stored = JSON.parse(local.get(DRAFT));
+  assert.equal(stored.personal.name, 'Existing Applicant');
+  assert.equal(stored.personal.ssn, undefined);
+  assert.equal(local.get(DRAFT).includes('ssn'), false);
+  page.edit('New Applicant');
+  page.flushTimers();
+  assert.equal(page.location.search, '');
+  assert.equal(JSON.parse(local.get(DRAFT)).personal.name, 'New Applicant');
+  assert.equal(JSON.parse(local.get(DRAFT)).personal.ssn, undefined);
+});
+
 test('a new browser can restore the paid download with the original email, applicant and private code', async () => {
   const applicantHash = createHash('sha256').update('first applicant').digest('hex');
   const recoveryCode = 'a'.repeat(64);

@@ -45,11 +45,28 @@
     return JSON.stringify(Object.assign({}, state, {personal: personal, statementId: id, draftRevision: revision, checkoutBase: checkoutBase}));
   }
 
+  // Drop personal.ssn. Try a stripped rewrite, and if that write fails try removal.
+  // Each attempt is independent: neither failure may escape the read path.
+  function stripStoredSsn(storage, key, saved) {
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved) || !saved.personal ||
+        !Object.prototype.hasOwnProperty.call(saved.personal, 'ssn')) return null;
+    delete saved.personal.ssn;
+    var raw = JSON.stringify(saved);
+    try {
+      storage.setItem(key, raw);
+    } catch (e) {
+      try { storage.removeItem(key); } catch (e) {}
+    }
+    return raw;
+  }
+
   function readSharedDraft() {
     var raw = localStorage.getItem(DRAFT_KEY);
     if (!raw) return {revision: null};
     var saved;
     try { saved = JSON.parse(raw); } catch (e) {}
+    var stripped = stripStoredSsn(localStorage, DRAFT_KEY, saved);
+    if (stripped) raw = stripped;
     // Pre-revision drafts still participate in conflict detection until first saved.
     return {raw: raw, id: saved && saved.statementId, revision: (saved && saved.draftRevision) || raw};
   }
@@ -113,13 +130,7 @@
         sessionStorage.removeItem(DRAFT_KEY);
         return null;
       }
-      if (saved.personal && Object.prototype.hasOwnProperty.call(saved.personal, 'ssn')) {
-        delete saved.personal.ssn;
-        raw = JSON.stringify(saved);
-        sessionStorage.removeItem(DRAFT_KEY);
-        try { sessionStorage.setItem(DRAFT_KEY, raw); } catch (e) {}
-      }
-      return raw;
+      return stripStoredSsn(sessionStorage, DRAFT_KEY, saved) || raw;
     } catch (e) { return null; }
   }
 
@@ -129,7 +140,11 @@
     try {
       if (btn.dataset.downloadMode === 'test-checkout') {
         checkoutDraft = sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
-        if (checkoutDraft) checkoutSaved = JSON.parse(checkoutDraft);
+        if (checkoutDraft) {
+          checkoutSaved = JSON.parse(checkoutDraft);
+          var strippedCheckout = stripStoredSsn(sessionStorage, CHECKOUT_DRAFT_KEY, checkoutSaved);
+          if (strippedCheckout) checkoutDraft = strippedCheckout;
+        }
       }
     } catch (e) {}
     try {
@@ -153,7 +168,15 @@
       if (!raw) return false;
       var saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return false;
-      if (raw === shared || raw === checkoutDraft) statementId = saved.statementId;
+      // A different legacy body stays visible for payment return, but it must not
+      // become the writable head of the other applicant's shared slot. A sentinel
+      // revision stays unequal even when statementId and draftRevision collide.
+      if (raw === legacy && shared && raw !== shared) {
+        statementId = saved.statementId;
+        sharedStatementId = statementId;
+        draftRevision = randomId(16);
+        if (draftRevision === stored.revision) draftRevision += '0';
+      } else if (raw === shared || raw === checkoutDraft) statementId = saved.statementId;
       applyDraft(saved);
       if (!checkoutDraft && !shared && raw === legacy && saveDraft()) {
         try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
