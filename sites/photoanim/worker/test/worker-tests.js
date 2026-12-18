@@ -4847,3 +4847,394 @@ test('QA #127 regressions: reserve lost-ack recovery, free-tier rollback idempot
   assert.equal(emailAfter.used_count, 2);
   assert.equal(ipAfter.used_count, 2);
 });
+
+test('refund revocation is idempotent across replays, missing ids, and already-refunded orders', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-12-18T12:00:00Z');
+  const co = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'double-refund@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_dbl_1',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_dbl_1',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    timestamp: new Date(t0).toISOString(),
+    data: {
+      payment_id: 'pay_dbl_1',
+      total_amount: 499,
+      currency: 'USD',
+      customer: { email: 'double-refund@example.com' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: co.orderId },
+    },
+  }, { webhookId: 'msg_dbl_pay', nowMs: t0 });
+
+  const spend = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': (await (await handleOrderStatus(
+        new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`), env
+      )).json()).creditCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }], formats: ['general'] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']), now: () => t0 }
+  );
+  assert.equal(spend.status, 200);
+
+  const full = await (await sendSignedWebhook(env, {
+    type: 'refund.succeeded',
+    timestamp: new Date(t0 + 1000).toISOString(),
+    data: {
+      refund_id: 'ref_dbl_full',
+      payment_id: 'pay_dbl_1',
+      amount: 499,
+      currency: 'USD',
+      is_partial: false,
+      metadata: { order_id: co.orderId },
+    },
+  }, { webhookId: 'msg_dbl_ref_1', nowMs: t0 + 1000 })).json();
+  assert.equal(full.refunded, true);
+  assert.equal(full.duplicate, false);
+
+  const replay = await (await sendSignedWebhook(env, {
+    type: 'refund.succeeded',
+    timestamp: new Date(t0 + 2000).toISOString(),
+    data: {
+      refund_id: 'ref_dbl_full',
+      payment_id: 'pay_dbl_1',
+      amount: 499,
+      currency: 'USD',
+      is_partial: false,
+      metadata: { order_id: co.orderId },
+    },
+  }, { webhookId: 'msg_dbl_ref_1b', nowMs: t0 + 2000 })).json();
+  assert.equal(replay.duplicate, true);
+  assert.equal(replay.refunded, true);
+
+  const otherId = await (await sendSignedWebhook(env, {
+    type: 'refund.succeeded',
+    timestamp: new Date(t0 + 3000).toISOString(),
+    data: {
+      refund_id: 'ref_dbl_full_other_event',
+      payment_id: 'pay_dbl_1',
+      amount: 499,
+      currency: 'USD',
+      is_partial: false,
+      metadata: { order_id: co.orderId },
+    },
+  }, { webhookId: 'msg_dbl_ref_2', nowMs: t0 + 3000 })).json();
+  assert.equal(otherId.duplicate, true);
+  assert.equal(otherId.refunded, true);
+  assert.equal(otherId.ignored, 'order_already_refunded');
+
+  const cc = await env.DB.prepare(
+    'SELECT id, credits_balance FROM credit_codes WHERE email = ?1'
+  ).bind('double-refund@example.com').first();
+  assert.equal(cc.credits_balance, 0);
+  const revokes = await env.DB.prepare(
+    `SELECT delta, balance_after, ref_id FROM credit_ledger
+     WHERE credit_code_id = ?1 AND reason = 'payment_refund_revoke'`
+  ).bind(cc.id).all();
+  assert.equal(revokes.results.length, 1);
+  assert.equal(revokes.results[0].ref_id, 'ref_dbl_full');
+  assert.equal(revokes.results[0].balance_after, 0);
+  const ledger = await env.DB.prepare(
+    'SELECT delta FROM credit_ledger WHERE credit_code_id = ?1'
+  ).bind(cc.id).all();
+  const sum = ledger.results.reduce((n, row) => n + row.delta, 0);
+  assert.equal(sum, cc.credits_balance);
+
+  // A second pack: two deliveries with no refund_id and different webhook ids revoke once.
+  const co2 = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'anon-refund@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_anon_1',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_anon_1',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    timestamp: new Date(t0).toISOString(),
+    data: {
+      payment_id: 'pay_anon_1',
+      total_amount: 499,
+      currency: 'USD',
+      customer: { email: 'anon-refund@example.com' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: co2.orderId },
+    },
+  }, { webhookId: 'msg_anon_pay', nowMs: t0 });
+  const anonPayload = {
+    type: 'refund.succeeded',
+    timestamp: new Date(t0 + 4000).toISOString(),
+    data: {
+      payment_id: 'pay_anon_1',
+      amount: 499,
+      currency: 'USD',
+      is_partial: false,
+      metadata: { order_id: co2.orderId },
+    },
+  };
+  const anon1 = await (await sendSignedWebhook(env, anonPayload, { webhookId: 'msg_anon_ref_a', nowMs: t0 + 4000 })).json();
+  assert.equal(anon1.refunded, true);
+  assert.equal(anon1.duplicate, false);
+  const anon2 = await (await sendSignedWebhook(env, anonPayload, { webhookId: 'msg_anon_ref_b', nowMs: t0 + 5000 })).json();
+  assert.equal(anon2.duplicate, true);
+  assert.equal(anon2.refunded, true);
+  const cc2 = await env.DB.prepare(
+    'SELECT id, credits_balance FROM credit_codes WHERE email = ?1'
+  ).bind('anon-refund@example.com').first();
+  assert.equal(cc2.credits_balance, 0);
+  const anonRevokes = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM credit_ledger
+     WHERE credit_code_id = ?1 AND reason = 'payment_refund_revoke'`
+  ).bind(cc2.id).first();
+  assert.equal(anonRevokes.n, 1);
+  const anonReceipts = await env.DB.prepare(
+    'SELECT COUNT(*) AS n FROM processed_refunds WHERE payment_id = ?1'
+  ).bind('pay_anon_1').first();
+  assert.equal(anonReceipts.n, 1);
+});
+
+test('frozen-clock rollback and partial reserve lost-ack do not double-decrement quota', async () => {
+  const env = makeEnv();
+  const baseDb = env.DB;
+  const frozenMs = Date.parse('2026-12-18T00:00:00.000Z');
+  const frozenIso = new Date(frozenMs).toISOString();
+  const bucket = frozenIso.slice(0, 10);
+  const hashHex = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), b => b.toString(16).padStart(2, '0')).join('');
+  const freeEmail = 'frozen.rollback@gmail.com';
+  const freeToken = 'tok_frozen_rollback_0123456789abcdef';
+  const ip = '203.0.113.77';
+  const emailKey = 'free:' + await hashHex(freeEmail);
+  const ipKey = 'free_ip:' + await hashHex(ip);
+  await baseDb.prepare(
+    `INSERT INTO free_passes (token_hash, email, created_at, verified_at) VALUES (?1, ?2, ?3, ?3)`
+  ).bind(await hashHex(freeToken), freeEmail, frozenIso).run();
+  await baseDb.prepare(
+    `INSERT INTO quota_usage (subject_key, bucket, used_count, updated_at) VALUES (?1, ?2, 2, ?3), (?4, ?2, 2, ?3)`
+  ).bind(emailKey, bucket, frozenIso, ipKey).run();
+
+  const RealDate = Date;
+  class FrozenDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(frozenMs);
+      else super(...args);
+    }
+    static now() { return frozenMs; }
+    static parse(v) { return RealDate.parse(v); }
+    static UTC(...args) { return RealDate.UTC(...args); }
+  }
+  globalThis.Date = FrozenDate;
+  const realBatch = baseDb.batch.bind(baseDb);
+  baseDb.batch = async (stmts) => {
+    const res = await realBatch(stmts);
+    if (stmts.some(s => String(s._sql).includes("status = 'rolled_back'"))) {
+      throw new Error('lost ack after rollback commit');
+    }
+    return res;
+  };
+  try {
+    const res = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Client-Token': freeToken,
+          'CF-Connecting-IP': ip,
+        },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }], formats: ['general'] }),
+      }),
+      env,
+      { fetch: async () => new Response('gemini down', { status: 500 }), now: () => frozenMs }
+    );
+    assert.equal(res.status, 502);
+    const body = await res.json();
+    assert.equal(body.quotaReturned, false);
+    const emailUsed = await baseDb.prepare(
+      'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+    ).bind(emailKey, bucket).first();
+    const ipUsed = await baseDb.prepare(
+      'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+    ).bind(ipKey, bucket).first();
+    assert.equal(emailUsed.used_count, 2);
+    assert.equal(ipUsed.used_count, 2);
+  } finally {
+    baseDb.batch = realBatch;
+    globalThis.Date = RealDate;
+  }
+
+  const cron1 = await processPendingQuotaRollbacks(env, frozenMs);
+  assert.ok(cron1.resolved >= 1);
+  const afterCron = await baseDb.prepare(
+    'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+  ).bind(emailKey, bucket).first();
+  const afterCronIp = await baseDb.prepare(
+    'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+  ).bind(ipKey, bucket).first();
+  assert.equal(afterCron.used_count, 2);
+  assert.equal(afterCronIp.used_count, 2);
+  const cron2 = await processPendingQuotaRollbacks(env, frozenMs);
+  assert.equal(cron2.resolved, 0);
+  assert.equal((await baseDb.prepare(
+    'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+  ).bind(emailKey, bucket).first()).used_count, 2);
+
+  // IP cap rejects the second key inside the same batch. A lost ack must not queue another decrement.
+  const email2 = 'partial.reserve@gmail.com';
+  const token2 = 'tok_partial_reserve_0123456789abcdef';
+  const ip2 = '203.0.113.88';
+  const emailKey2 = 'free:' + await hashHex(email2);
+  const ipKey2 = 'free_ip:' + await hashHex(ip2);
+  const day = new Date().toISOString().slice(0, 10);
+  await baseDb.prepare(
+    `INSERT INTO free_passes (token_hash, email, created_at, verified_at) VALUES (?1, ?2, ?3, ?3)`
+  ).bind(await hashHex(token2), email2, new Date().toISOString()).run();
+  await baseDb.prepare(
+    `INSERT INTO quota_usage (subject_key, bucket, used_count, updated_at) VALUES (?1, ?2, 2, ?3), (?4, ?2, 5, ?3)`
+  ).bind(emailKey2, day, new Date().toISOString(), ipKey2).run();
+  let droppedReserveAck = false;
+  baseDb.batch = async (stmts) => {
+    const res = await realBatch(stmts);
+    if (!droppedReserveAck && stmts.some(s => String(s._sql).includes("status = 'reserving'"))) {
+      droppedReserveAck = true;
+      throw new Error('lost ack after partial-reserve batch');
+    }
+    return res;
+  };
+  try {
+    const rejected = await handleConvert(
+      new Request('https://photoanim.net/api/convert', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Client-Token': token2,
+          'CF-Connecting-IP': ip2,
+        },
+        body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }], formats: ['general'] }),
+      }),
+      env,
+      { fetch: fakeGeminiFetch(['general']) }
+    );
+    assert.equal(rejected.status, 502);
+    assert.equal(droppedReserveAck, true);
+  } finally {
+    baseDb.batch = realBatch;
+  }
+  assert.equal((await baseDb.prepare(
+    'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+  ).bind(emailKey2, day).first()).used_count, 2);
+  assert.equal((await baseDb.prepare(
+    'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+  ).bind(ipKey2, day).first()).used_count, 5);
+  const replay = await processPendingQuotaRollbacks(env);
+  assert.equal(replay.resolved, 0);
+  assert.equal((await baseDb.prepare(
+    'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+  ).bind(emailKey2, day).first()).used_count, 2);
+});
+
+test('stale reconciliation does not deliver a refunded conversion or refund a saved one', async () => {
+  const env = makeEnv();
+  const t0 = Date.parse('2026-12-18T15:00:00.000Z');
+  const co = await (await handleCheckout(
+    new Request('https://photoanim.net/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'credits_200', email: 'stale-conv@example.com', token: BROWSER_TOKEN }),
+    }),
+    env,
+    {
+      fetch: async () => new Response(JSON.stringify({
+        session_id: 'cks_stale_1',
+        checkout_url: 'https://test.checkout.dodopayments.com/session/cks_stale_1',
+      }), { status: 200 }),
+      now: () => t0,
+    }
+  )).json();
+  await sendSignedWebhook(env, {
+    type: 'payment.succeeded',
+    timestamp: new Date(t0).toISOString(),
+    data: {
+      payment_id: 'pay_stale_1',
+      total_amount: 499,
+      currency: 'USD',
+      customer: { email: 'stale-conv@example.com' },
+      product_cart: [{ product_id: 'pdt_test_credits_200', quantity: 1 }],
+      metadata: { order_id: co.orderId },
+    },
+  }, { webhookId: 'msg_stale_pay', nowMs: t0 });
+  const paid = await (await handleOrderStatus(
+    new Request(`https://photoanim.net/api/order-status?order=${co.orderId}&token=${BROWSER_TOKEN}`), env
+  )).json();
+  const code = paid.creditCode;
+
+  const raced = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': code },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }], formats: ['general'] }),
+    }),
+    env,
+    {
+      fetch: async (url, init) => {
+        await processPendingQuotaRollbacks(env, Date.now() + 10 * 60 * 1000);
+        return fakeGeminiFetch(['general'])(url, init);
+      },
+      now: () => t0,
+    }
+  );
+  assert.equal(raced.status, 409);
+  const racedBody = await raced.json();
+  assert.equal(racedBody.code, 'CONVERSION_REFUNDED');
+  assert.equal(racedBody.results, undefined);
+  const cc = await env.DB.prepare('SELECT id, credits_balance FROM credit_codes WHERE code = ?1').bind(code).first();
+  assert.equal(cc.credits_balance, 200);
+
+  const delivered = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': code },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }], formats: ['general'] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']), now: () => t0 }
+  );
+  assert.equal(delivered.status, 200);
+  const deliveredBody = await delivered.json();
+  assert.equal(deliveredBody.historySaved, true);
+  await env.DB.prepare(
+    `UPDATE credit_conversions SET status = 'in_flight', updated_at = ?1 WHERE conversion_id = ?2`
+  ).bind(new Date(t0).toISOString(), deliveredBody.conversionId).run();
+  const before = (await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE id = ?1').bind(cc.id).first()).credits_balance;
+  const recon = await processPendingQuotaRollbacks(env, t0 + 10 * 60 * 1000);
+  assert.ok(recon.resolved >= 1);
+  assert.equal((await env.DB.prepare('SELECT credits_balance FROM credit_codes WHERE id = ?1').bind(cc.id).first()).credits_balance, before);
+  assert.equal((await env.DB.prepare(
+    'SELECT status FROM credit_conversions WHERE conversion_id = ?1'
+  ).bind(deliveredBody.conversionId).first()).status, 'completed');
+  const refunds = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM credit_ledger
+     WHERE credit_code_id = ?1 AND ref_id = ?2 AND reason LIKE 'convert_refund%'`
+  ).bind(cc.id, deliveredBody.conversionId).first();
+  assert.equal(refunds.n, 0);
+});

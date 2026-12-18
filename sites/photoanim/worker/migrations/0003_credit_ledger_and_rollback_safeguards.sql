@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
 );
 CREATE INDEX IF NOT EXISTS credit_ledger_code_created ON credit_ledger (credit_code_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS credit_ledger_ref ON credit_ledger (ref_id);
+-- One payment_refund_revoke row per refund identity. Replays cannot insert a second revocation.
+CREATE UNIQUE INDEX IF NOT EXISTS credit_ledger_refund_revoke_once
+  ON credit_ledger (credit_code_id, ref_id)
+  WHERE reason = 'payment_refund_revoke';
 
 CREATE TABLE IF NOT EXISTS pending_quota_rollbacks (
   id TEXT PRIMARY KEY,
