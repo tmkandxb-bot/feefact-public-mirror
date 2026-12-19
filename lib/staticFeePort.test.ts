@@ -16,13 +16,20 @@ const pages = [
 ] as const;
 
 describe("static fee page handoff", () => {
-  it("ships the five fee routes, the pricing route, and the synced embed, home, llms, and sitemap files", () => {
+  it("ships the five fee routes, the pricing route, and the synced embed, home, llms, sitemap, and v36 GEO pages", () => {
     expect(readdirSync(join(root, "site")).sort()).toEqual([
       "embed",
+      "guides",
+      "how-to-check-tiktok-shop-settlement",
       "index.html",
+      "llms-full.txt",
       "llms.txt",
       "pricing",
       "sitemap.xml",
+      "tiktok-shop-cross-border-seller-fees",
+      "tiktok-shop-fees",
+      "tiktok-shop-return-shipping-who-pays",
+      "why-tiktok-shop-deducted-more-than-6-percent",
       ...pages.map(([route]) => route),
     ].sort());
     expect(manifest.trim().split("\n")).toHaveLength(pages.length);
