@@ -50,7 +50,7 @@ function textOf(html, tag) {
 
 it("serves the homepage and three distinct legal pages at their public URLs", async () => {
   const routes = [
-    ["/", /SBA Form 413 Personal Financial Statement Generator/, /SBA Form 413/],
+    ["/", /SBA Form 413 Generator/, /SBA Form 413/],
     ["/terms/", /^Terms of Use \| MyForm413$/, /not affiliated with, endorsed by, or approved by/],
     ["/privacy/", /^Privacy Policy \| MyForm413$/, /request deletion of order-related records/],
     ["/refund/", /^Refund Policy \| MyForm413$/, /We refund the duplicate payment/],
