@@ -15,9 +15,31 @@ CREATE TABLE IF NOT EXISTS orders (
   waffo_order_id TEXT UNIQUE,
   created_at_ms INTEGER NOT NULL,
   expires_at_ms INTEGER NOT NULL,
-  paid_at TEXT
+  paid_at TEXT,
+  source TEXT                         -- JSON first-touch attribution { referrer, utm_*, landing_page }
 );
 CREATE INDEX IF NOT EXISTS orders_email ON orders (email, status);
+
+CREATE TABLE IF NOT EXISTS funnel_events (
+  id TEXT PRIMARY KEY,
+  site TEXT NOT NULL,
+  event TEXT NOT NULL,
+  referrer TEXT,
+  utm_source TEXT,
+  utm_medium TEXT,
+  utm_campaign TEXT,
+  utm_content TEXT,
+  utm_term TEXT,
+  landing_page TEXT,
+  page_path TEXT,
+  order_id TEXT,
+  amount_cents INTEGER,
+  currency TEXT,
+  meta_json TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS funnel_events_event_created ON funnel_events (event, created_at);
+CREATE INDEX IF NOT EXISTS funnel_events_order ON funnel_events (order_id);
 
 CREATE TABLE IF NOT EXISTS webhook_events (
   event_id TEXT NOT NULL PRIMARY KEY, -- only order.completed is recorded

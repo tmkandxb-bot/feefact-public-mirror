@@ -68,6 +68,9 @@ test('paywall permits free re-download by the same normalized applicant name, no
   const checkout = [];
   const statusChecks = [];
   const fakeFetch = async (path, init) => {
+    if (path === '/api/event') {
+      return { ok: true, json: async () => ({ ok: true, id: 'ev_test' }) };
+    }
     if (path === '/api/checkout') {
       checkout.push(JSON.parse(init.body));
       return { ok: true, json: async () => ({
@@ -87,7 +90,7 @@ test('paywall permits free re-download by the same normalized applicant name, no
   assert.equal(page.location.href, undefined);
   page.continueButton.onclick();
   assert.equal(page.location.href, 'https://checkout.example/path');
-  assert.deepEqual(Object.keys(checkout[0]).sort(), ['applicantHash', 'email', 'token']);
+  assert.deepEqual(Object.keys(checkout[0]).sort(), ['applicantHash', 'email', 'source', 'token']);
   paidApplicant = createHash('sha256').update('first applicant').digest('hex');
   assert.equal(checkout[0].applicantHash, paidApplicant);
   assert.ok(orders.has(ORDER_PREFIX + paidApplicant));
@@ -172,12 +175,21 @@ test('refresh after Prepare resumes the same unexpired checkout without another 
   assert.equal(checkoutRequests.length, 2);
 });
 
-test('the published launch setting bypasses the paywall and makes no payment requests', async () => {
+test('the published launch setting bypasses the paywall, makes no payment requests, and still reports funnel events', async () => {
   const mode = html.match(/id="downloadBtn" data-download-mode="([^"]+)"/)[1];
-  const page = loadPage(new Map(), new Map(), () => assert.fail('launch requests no payment API'), mode);
+  const events = [];
+  const page = loadPage(new Map(), new Map(), async (url, init) => {
+    if (url === '/api/event') {
+      events.push(JSON.parse(init.body).event);
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
+    assert.fail('launch requests no payment API: ' + url);
+  }, mode);
+  page.edit('Free Launch User');
   await page.btn.click();
   assert.equal(page.downloads(), 1);
   assert.equal(page.pay.click, undefined);
+  assert.deepEqual(events, ['visit', 'tool_use']);
 });
 
 test('pricing and the gated checkout panel disclose wallet acceptance', () => {
@@ -208,8 +220,9 @@ test('a new browser can restore the paid download with the original email, appli
   await page.restore.click();
   await page.btn.click();
   assert.equal(page.downloads(), 1);
-  assert.equal(calls.length, 3);
-  assert.equal(calls[0], '/api/recover');
+  const payCalls = calls.filter(c => c !== '/api/event');
+  assert.equal(payCalls.length, 3);
+  assert.equal(payCalls[0], '/api/recover');
 });
 
 test('a refunded order blocks re-downloads even in a tab that already downloaded the PDF', async () => {

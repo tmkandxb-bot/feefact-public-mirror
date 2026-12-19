@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import './paywall-tests.js';
 import { d1 } from './d1-shim.js';
-import { handleCheckout, handleWebhook, handleOrderStatus, handleRecovery } from '../src/index.js';
+import worker, { handleCheckout, handleWebhook, handleOrderStatus, handleRecovery } from '../src/index.js';
 import { verifyWebhookSignature } from '../src/waffo.js';
 import { PRICES } from '../src/pricing.js';
 
@@ -357,4 +357,64 @@ test('refund for an unknown order is idempotent and prevents a later completion 
   await handleWebhook(signedWebhook(completed('19.00')), env);
   assert.equal((await status(env, orderId)).paid, false);
   assert.equal((await env.DB.prepare('SELECT status FROM orders WHERE id = ?1').bind(orderId).first()).status, 'refunded');
+});
+
+test('self-hosted funnel events (/api/event) and orders.source persisted on payment', async () => {
+  const env = makeEnv();
+  const source = {
+    referrer: 'https://google.com/',
+    utm_source: 'google',
+    utm_medium: 'cpc',
+    utm_campaign: 'sba413',
+    landing_page: '/?utm_source=google',
+  };
+  for (const ev of ['visit', 'tool_use', 'checkout_click']) {
+    const r = await worker.fetch(new Request('https://myform413.com/api/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: ev, page_path: '/', source }),
+    }), env);
+    assert.equal(r.status, 202);
+    const body = await r.json();
+    assert.equal(body.ok, true);
+    assert.match(body.id, /^ev_[a-f0-9]{24}$/);
+  }
+  assert.equal((await worker.fetch(new Request('https://myform413.com/api/event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: 'paid', source }),
+  }), env)).status, 400);
+
+  const req = new Request('https://myform413.com/api/checkout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'a@example.com',
+      token: 'b'.repeat(64),
+      applicantHash: 'a'.repeat(64),
+      source,
+    }),
+  });
+  const chRes = await handleCheckout(req, env, {
+    fetch: fakeWaffo([], EXPIRES),
+    now: () => Date.parse(CREATED),
+  });
+  assert.equal(chRes.status, 200);
+  const { orderId } = await chRes.json();
+  const orderRow = await env.DB.prepare('SELECT source FROM orders WHERE id = ?1').bind(orderId).first();
+  assert.equal(JSON.parse(orderRow.source).utm_source, 'google');
+
+  const whRes = await handleWebhook(signedWebhook(completed('19.00')), env);
+  assert.equal(whRes.status, 200);
+  const paidEv = await env.DB.prepare(
+    "SELECT site, event, referrer, utm_source, utm_campaign, landing_page, order_id, amount_cents, currency FROM funnel_events WHERE event = 'paid' AND order_id = ?1"
+  ).bind(orderId).first();
+  assert.ok(paidEv);
+  assert.equal(paidEv.site, 'myform413');
+  assert.equal(paidEv.referrer, 'https://google.com');
+  assert.equal(paidEv.utm_source, 'google');
+  assert.equal(paidEv.utm_campaign, 'sba413');
+  assert.equal(paidEv.landing_page, '/?utm_source=google');
+  assert.equal(paidEv.amount_cents, 1900);
+  assert.equal(paidEv.currency, 'USD');
 });

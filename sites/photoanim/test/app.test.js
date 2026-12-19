@@ -82,7 +82,7 @@ it.each([false, true])('preserves an exhausted code and its history on reload (f
   expect([storage.get(codeKey), storage.get(historyKey)]).toEqual([code, history]);
   expect(exhausted.get('clear-code-btn').hidden).toBe(false);
   expect(exhausted.get('plan-badge').textContent).toBe(freePass ? 'Free' : 'Guest');
-  expect(paths).toEqual(['/api/credits/status?code=' + code, ...(freePass ? ['/api/quota'] : [])]);
+  expect(paths).toEqual(['/api/credits/status?code=' + code, '/api/event', ...(freePass ? ['/api/quota'] : [])]);
   if (freePass) expect(exhausted.get('quota-text').textContent).toContain('3 of 5');
 
   const replenished = await reload(storage, creditStatus(1));

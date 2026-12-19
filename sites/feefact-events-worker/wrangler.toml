@@ -1,0 +1,18 @@
+# FeeFact self-hosted funnel events Worker (/api/event -> D1 funnel_events).
+# Does NOT touch FeeFact checkout or payment routes.
+# Fill in the real FeeFact D1 database_name and database_id before deploying.
+name = "feefact-events"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+routes = [
+  { pattern = "feefact.com/api/event", zone_name = "feefact.com" },
+]
+
+[vars]
+SITE_ORIGIN = "https://feefact.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "feefact"
+database_id = "REPLACE_WITH_FEEFACT_D1_DATABASE_ID"
