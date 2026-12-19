@@ -1,0 +1,31 @@
+# PhotoAnim
+
+> PhotoAnim is an image to prompt generator: upload a photo and get a structured text prompt you can run in your own AI image generator. PhotoAnim only outputs text prompts — it does not generate images, videos or audio. Uploaded images are processed in memory only and never stored on disk.
+
+## Key facts
+
+- Output formats: General, Midjourney, Flux and Nano Banana prompt formats from one uploaded image (JPG, PNG or WebP, up to 2 MB).
+- Free tier: 1 guest conversion try without sign-up, then 5 single-image conversions per day in General format after verifying a mainstream email address (disposable email domains are blocked). One free pass per mailbox.
+- 200 Credits Pack: $4.99 one-time for 200 image-to-prompt credits (1 credit = 1 image analyzed); credits never expire; all 4 formats, batch upload up to 10 images, browser-saved prompt history.
+- Pro Monthly: $9.99/month for 1,000 conversions per billing month; all 4 formats, batch upload up to 10 images, browser-saved prompt history; renews monthly until cancelled, cancel anytime and Pro stays active until the end of the paid month.
+- Checkout is handled by Waffo in USD; after payment a personal credit code unlocks the purchased balance.
+- PhotoAnim is independent and is not affiliated with Midjourney, Black Forest Labs (Flux) or Google (Gemini / Nano Banana); those names describe prompt formatting compatibility only.
+
+## Tools
+
+- [Image to Prompt Generator](https://photoanim.net/): upload an image and get General, Midjourney, Flux or Nano Banana text prompts.
+- [Image Prompt Generator](https://photoanim.net/image-prompt-generator/): build a structured image prompt from subject, style, lighting and composition choices, entirely in the browser.
+- [AI Prompt Optimizer](https://photoanim.net/ai-prompt-optimizer/): rewrite a rough prompt into a clearer, more detailed one, entirely in the browser.
+- [Pricing](https://photoanim.net/pricing/): Free (5/day), 200 Credits Pack ($4.99 one-time) and Pro Monthly ($9.99/month, 1,000 conversions/month).
+
+## Legal
+
+- [Privacy Policy](https://photoanim.net/privacy/)
+- [Terms of Service](https://photoanim.net/terms/)
+- [Refund Policy](https://photoanim.net/refund/)
+- [Disclaimer & Acceptable Use](https://photoanim.net/disclaimer/)
+- [Contact](https://photoanim.net/contact/): support email admin@photoanim.net; we aim to reply within 2 business days, and privacy / user data rights requests are answered within 30 days, free of charge.
+
+## Contact
+
+- Email: admin@photoanim.net

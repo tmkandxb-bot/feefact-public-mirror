@@ -1,0 +1,25 @@
+# MyForm413
+
+> MyForm413 is an SBA Form 413 personal financial statement generator: answer plain-English questions in your browser and download the official SBA Form 413 (version 05-24) PDF, filled in, balanced and ready to sign.
+
+Key facts:
+- Filling is free and happens entirely in your browser — your form answers are not uploaded.
+- The download is the current official SBA Form 413 PDF (version 05-24, OMB 3245-0188), filled with your answers, with automatic balance and schedule cross-checks.
+- Price: pay only to download — $29 per statement, $19 for the first statement purchased with each checkout email. No subscription, no account.
+- Re-downloads for the same applicant name are free, so correcting a mistake and downloading again costs nothing.
+- Every owner of 20% or more of a business applying for an SBA 7(a), 504 or microloan must submit a personal financial statement; lenders often ask spouses and guarantors too.
+- MyForm413 is a private tool, not affiliated with the U.S. Small Business Administration.
+- Contact: hello@myform413.com
+
+## Pages
+
+- [SBA Form 413 generator](https://myform413.com/): fill the form online, free, and download the completed official PDF.
+- [SBA Form 413 guide](https://myform413.com/sba-form-413/): what Form 413 is, who must file it, and how lenders use it.
+- [Personal financial statement template](https://myform413.com/personal-financial-statement-template/): the template explained, section by section.
+- [Form 413 instructions](https://myform413.com/sba-form-413-instructions/): line-by-line instructions for completing the form.
+- [Filled Form 413 example](https://myform413.com/sba-form-413-example/): a worked example with sample numbers.
+- [Common Form 413 mistakes](https://myform413.com/sba-form-413-mistakes/): errors that delay SBA loans and how to avoid them.
+- [Personal financial statement for an SBA loan](https://myform413.com/personal-financial-statement-for-sba-loan/): what lenders check and how current the statement must be.
+- [SBA 7(a) personal financial statement](https://myform413.com/sba-7a-personal-financial-statement/): Form 413 requirements for 7(a) loans.
+- [Does my spouse have to sign Form 413?](https://myform413.com/sba-form-413-faq/spouse-signature-form-413/): spouse signature and joint-asset rules.
+- [Terms](https://myform413.com/terms/) · [Privacy](https://myform413.com/privacy/) · [Refund policy](https://myform413.com/refund/) · [Contact](https://myform413.com/contact/)
