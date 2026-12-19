@@ -341,14 +341,38 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
   };
 }
 
-async function reserveQuota(env, caller, count, nowIso) {
+const ROLLBACK_MAX_ATTEMPTS = 3;
+
+async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
   if (caller.tier === 'credits') {
-    const r = await env.DB.prepare(
-      `UPDATE credit_codes
-       SET credits_balance = credits_balance - ?1, updated_at = ?2
-       WHERE id = ?3 AND credits_balance >= ?1`
-    ).bind(count, nowIso, caller.creditCodeRow.id).run();
-    if (!r.meta || r.meta.changes === 0) {
+    const ledgerId = `pa_led_${randomHex(12)}`;
+    const stmts = [
+      env.DB.prepare(
+        `UPDATE credit_codes
+         SET credits_balance = credits_balance - ?1, updated_at = ?2
+         WHERE id = ?3 AND credits_balance >= ?1`
+      ).bind(count, nowIso, caller.creditCodeRow.id),
+      env.DB.prepare(
+        `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+         SELECT ?1, c.id, c.mode, -?2, c.credits_balance, 'convert_deduct', ?3, ?4
+         FROM credit_codes c
+         WHERE c.id = ?5 AND changes() > 0`
+      ).bind(ledgerId, count, conversionId, nowIso, caller.creditCodeRow.id),
+    ];
+    if (conversionId) {
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO credit_conversions (conversion_id, credit_code_id, count, status, created_at, updated_at)
+           SELECT ?1, ?2, ?3, 'in_flight', ?4, ?4
+           WHERE EXISTS (
+             SELECT 1 FROM credit_ledger
+             WHERE id = ?5 AND credit_code_id = ?2 AND reason = 'convert_deduct'
+           )`
+        ).bind(conversionId, caller.creditCodeRow.id, count, nowIso, ledgerId)
+      );
+    }
+    const res = await env.DB.batch(stmts);
+    if (!res || !res[0] || !res[0].meta || res[0].meta.changes === 0) {
       return { ok: false, code: 'INSUFFICIENT_CREDITS' };
     }
     return { ok: true };
@@ -368,6 +392,7 @@ async function reserveQuota(env, caller, count, nowIso) {
     // period whose allowance it was checked against.
     const cc = caller.creditCodeRow;
     const reservationId = crypto.randomUUID();
+    caller.proReservationId = reservationId;
     const ins = await env.DB.prepare(
       `INSERT INTO pro_usage (id, credit_code_id, used_at, count)
        SELECT ?1, ?2,
@@ -389,9 +414,9 @@ async function reserveQuota(env, caller, count, nowIso) {
          ) + ?4 <= ?5`
     ).bind(reservationId, cc.id, nowIso, count, caller.limit).run();
     if (ins.meta && ins.meta.changes > 0) {
-      caller.proReservationId = reservationId;
       return { ok: true };
     }
+    caller.proReservationId = null;
     const current = await env.DB.prepare(
       'SELECT subscription_status, subscription_expires_at FROM credit_codes WHERE id = ?1'
     ).bind(cc.id).first();
@@ -402,72 +427,602 @@ async function reserveQuota(env, caller, count, nowIso) {
     return { ok: false, code: stillEntitled ? 'PRO_MONTHLY_LIMIT_REACHED' : 'PRO_SUBSCRIPTION_CHANGED' };
   }
 
-  // Guest (lifetime limit 1) or Free (daily limit 5): atomic conditional increment.
-  // For free tier, also enforce a per-IP daily cap so rotating emails cannot bypass 5/day.
-  const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
-  const reserved = [];
-  for (const key of keys) {
-    await env.DB.prepare(
+  // Guest (lifetime limit 1) or Free (daily limit 5). The marker, every key increment, and any
+  // partial undo commit in one batch: a lost acknowledgement cannot leave the first key incremented
+  // while cron decrements it again, and the guest trial marker cannot commit apart from its counter.
+  const convId = conversionId || `pa_conv_${randomHex(12)}`;
+  const opToken = `op:${randomHex(16)}`;
+  const ipKey = caller.ipSubjectKey || null;
+  const reserveStmts = [
+    env.DB.prepare(
       `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
        VALUES (?1, ?2, 0, ?3)`
-    ).bind(key, caller.bucket, nowIso).run();
-
-    const upd = await env.DB.prepare(
+    ).bind(caller.subjectKey, caller.bucket, nowIso),
+  ];
+  if (ipKey) {
+    reserveStmts.push(env.DB.prepare(
+      `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
+       VALUES (?1, ?2, 0, ?3)`
+    ).bind(ipKey, caller.bucket, nowIso));
+  }
+  reserveStmts.push(
+    env.DB.prepare(
+      `INSERT INTO quota_reservations (
+         conversion_id, subject_key, ip_subject_key, bucket, count, status, created_at, updated_at
+       )
+       SELECT ?1, ?2, ?3, ?4, ?5, 'reserving', ?6, ?6
+       WHERE NOT EXISTS (SELECT 1 FROM quota_reservations WHERE conversion_id = ?1)`
+    ).bind(convId, caller.subjectKey, ipKey, caller.bucket, count, nowIso),
+    env.DB.prepare(
       `UPDATE quota_usage
        SET used_count = used_count + ?1, updated_at = ?2
-       WHERE subject_key = ?3 AND bucket = ?4 AND used_count + ?1 <= ?5`
-    ).bind(count, nowIso, key, caller.bucket, caller.limit).run();
-
-    if (!upd.meta || upd.meta.changes === 0) {
-      for (const prevKey of reserved) {
-        await env.DB.prepare(
-          `UPDATE quota_usage
-           SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
-               updated_at = ?2
-           WHERE subject_key = ?3 AND bucket = ?4`
-        ).bind(count, nowIso, prevKey, caller.bucket).run();
-      }
-      return {
-        ok: false,
-        code: caller.tier === 'guest' ? 'GUEST_QUOTA_EXCEEDED' : 'FREE_QUOTA_EXCEEDED',
-      };
-    }
-    reserved.push(key);
+       WHERE subject_key = ?3 AND bucket = ?4
+         AND used_count + ?1 <= ?5
+         AND changes() > 0
+         AND EXISTS (
+           SELECT 1 FROM quota_reservations
+           WHERE conversion_id = ?6 AND status = 'reserving'
+         )`
+    ).bind(count, opToken, caller.subjectKey, caller.bucket, caller.limit, convId)
+  );
+  if (ipKey) {
+    reserveStmts.push(env.DB.prepare(
+      `UPDATE quota_usage
+       SET used_count = used_count + ?1, updated_at = ?2
+       WHERE subject_key = ?3 AND bucket = ?4
+         AND used_count + ?1 <= ?5
+         AND changes() > 0`
+    ).bind(count, opToken, ipKey, caller.bucket, caller.limit));
   }
-  return { ok: true };
+  const undoTouched = (key) => env.DB.prepare(
+    `UPDATE quota_usage
+     SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+         updated_at = ?2
+     WHERE subject_key = ?3 AND bucket = ?4 AND updated_at = ?5
+       AND EXISTS (
+         SELECT 1 FROM quota_reservations
+         WHERE conversion_id = ?6 AND status = 'reserving'
+       )`
+  ).bind(count, nowIso, key, caller.bucket, opToken, convId);
+  reserveStmts.push(
+    env.DB.prepare(
+      `UPDATE quota_reservations
+       SET status = 'reserved', updated_at = ?1
+       WHERE conversion_id = ?2 AND status = 'reserving' AND changes() > 0`
+    ).bind(nowIso, convId),
+    undoTouched(caller.subjectKey)
+  );
+  if (ipKey) reserveStmts.push(undoTouched(ipKey));
+  reserveStmts.push(
+    env.DB.prepare(
+      `UPDATE quota_usage
+       SET updated_at = ?1
+       WHERE bucket = ?2 AND updated_at = ?3
+         AND EXISTS (
+           SELECT 1 FROM quota_reservations
+           WHERE conversion_id = ?4 AND status = 'reserved'
+         )`
+    ).bind(nowIso, caller.bucket, opToken, convId),
+    env.DB.prepare(
+      `DELETE FROM quota_reservations
+       WHERE conversion_id = ?1 AND status = 'reserving'`
+    ).bind(convId)
+  );
+  await env.DB.batch(reserveStmts);
+  const marker = await env.DB.prepare(
+    'SELECT status FROM quota_reservations WHERE conversion_id = ?1'
+  ).bind(convId).first();
+  if (marker && marker.status === 'reserved') return { ok: true };
+  return {
+    ok: false,
+    code: caller.tier === 'guest' ? 'GUEST_QUOTA_EXCEEDED' : 'FREE_QUOTA_EXCEEDED',
+  };
 }
 
-async function rollbackQuota(env, caller, count, nowIso) {
+async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_refund', conversionId = null } = {}) {
   if (caller.tier === 'credits') {
     // Pay down any unapplied refund revocation debt before restoring credits_balance,
     // so in-flight failures during a partial refund never exceed granted - used - revoked.
-    await env.DB.prepare(
-      `UPDATE credit_codes
-       SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
-           credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
-           updated_at = ?2
-       WHERE id = ?3 AND NOT EXISTS (
-         SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded'
-       )`
-    ).bind(count, nowIso, caller.creditCodeRow.id).run();
-    return;
+    // Guarded per conversionId via credit_ledger so retrying after a lost D1 ack cannot
+    // refund the same conversion twice.
+    const ledgerId = `pa_led_${randomHex(12)}`;
+    const stmts = [
+      env.DB.prepare(
+        `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+         SELECT ?1, c.id, c.mode,
+                CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                c.credits_balance + CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                ?3, ?4, ?5
+         FROM credit_codes c
+         WHERE c.id = ?6
+           AND NOT EXISTS (SELECT 1 FROM orders WHERE credit_code_id = ?6 AND status = 'refunded')
+           AND (?4 IS NULL OR EXISTS (
+             SELECT 1 FROM credit_ledger
+             WHERE ref_id = ?4 AND credit_code_id = ?6 AND reason = 'convert_deduct'
+           ))
+           AND (?4 IS NULL OR NOT EXISTS (
+             SELECT 1 FROM credit_ledger
+             WHERE ref_id = ?4 AND credit_code_id = ?6 AND reason LIKE 'convert_refund%'
+           ))`
+      ).bind(ledgerId, count, reason, conversionId, nowIso, caller.creditCodeRow.id),
+      env.DB.prepare(
+        `UPDATE credit_codes
+         SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
+             credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
+             updated_at = ?2
+         WHERE id = ?3 AND changes() > 0`
+      ).bind(count, nowIso, caller.creditCodeRow.id),
+    ];
+    if (conversionId) {
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE credit_conversions
+           SET status = 'refunded', updated_at = ?1
+           WHERE conversion_id = ?2
+             AND EXISTS (
+               SELECT 1 FROM credit_ledger
+               WHERE ref_id = ?2 AND credit_code_id = ?3 AND reason LIKE 'convert_refund%'
+             )`
+        ).bind(nowIso, conversionId, caller.creditCodeRow.id)
+      );
+    }
+    const res = await env.DB.batch(stmts);
+    if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+      return { ok: true, returned: true, verified: true };
+    }
+    if (conversionId) {
+      const alreadyRefunded = await env.DB.prepare(
+        `SELECT 1 FROM credit_ledger
+         WHERE ref_id = ?1 AND credit_code_id = ?2 AND reason LIKE 'convert_refund%'
+         LIMIT 1`
+      ).bind(conversionId, caller.creditCodeRow.id).first();
+      if (alreadyRefunded) {
+        return { ok: true, returned: true, verified: true, alreadyReturned: true };
+      }
+      const deducted = await env.DB.prepare(
+        `SELECT 1 FROM credit_ledger
+         WHERE ref_id = ?1 AND credit_code_id = ?2 AND reason = 'convert_deduct'
+         LIMIT 1`
+      ).bind(conversionId, caller.creditCodeRow.id).first();
+      if (!deducted) {
+        return { ok: true, returned: true, verified: true, skippedReason: 'not_deducted' };
+      }
+    }
+    const refundedOrder = await env.DB.prepare(
+      "SELECT 1 FROM orders WHERE credit_code_id = ?1 AND status = 'refunded' LIMIT 1"
+    ).bind(caller.creditCodeRow.id).first();
+    if (refundedOrder) {
+      return { ok: true, returned: false, skippedReason: 'order_refunded' };
+    }
+    return { ok: false, returned: false, verifyFailed: true };
   }
   if (caller.tier === 'pro_monthly') {
     // Removing the reservation's own row gives exactly its conversions back, once.
     if (caller.proReservationId) {
-      await env.DB.prepare('DELETE FROM pro_usage WHERE id = ?1').bind(caller.proReservationId).run();
+      const r = await env.DB.prepare('DELETE FROM pro_usage WHERE id = ?1').bind(caller.proReservationId).run();
+      if (!r || !r.meta || r.meta.changes === 0) {
+        return { ok: false, returned: false, verifyFailed: true };
+      }
     }
-    return;
+    return { ok: true, returned: true, verified: true };
   }
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
-  for (const key of keys) {
-    await env.DB.prepare(
+  if (conversionId) {
+    // changes() ties each decrement to the reserved→rolled_back transition in this batch.
+    // A retry whose wall-clock timestamp matches the committed attempt no longer matches.
+    const res = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE quota_reservations
+         SET status = 'rolled_back', updated_at = ?1
+         WHERE conversion_id = ?2 AND status = 'reserved'`
+      ).bind(nowIso, conversionId),
+      ...keys.map(key => env.DB.prepare(
+        `UPDATE quota_usage
+         SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+             updated_at = ?2
+         WHERE subject_key = ?3 AND bucket = ?4
+           AND changes() > 0`
+      ).bind(count, nowIso, key, caller.bucket)),
+    ]);
+    if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+      return { ok: true, returned: true, verified: true };
+    }
+    const existing = await env.DB.prepare(
+      'SELECT status FROM quota_reservations WHERE conversion_id = ?1'
+    ).bind(conversionId).first();
+    if (existing && existing.status === 'rolled_back') {
+      return { ok: true, returned: true, verified: true, alreadyReturned: true };
+    }
+    return { ok: false, returned: false, verifyFailed: true };
+  }
+  const res = await env.DB.batch(
+    keys.map(key => env.DB.prepare(
       `UPDATE quota_usage
        SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
            updated_at = ?2
        WHERE subject_key = ?3 AND bucket = ?4`
-    ).bind(count, nowIso, key, caller.bucket).run();
+    ).bind(count, nowIso, key, caller.bucket))
+  );
+  const allUpdated = Array.isArray(res) && res.length === keys.length &&
+    res.every(r => r && r.meta && r.meta.changes > 0);
+  if (!allUpdated) {
+    return { ok: false, returned: false, verifyFailed: true };
   }
+  return { ok: true, returned: true, verified: true };
+}
+
+async function enqueuePendingQuotaRollback(env, caller, count, reason, conversionId, attempts, nowIso) {
+  const id = `pa_rbk_${randomHex(12)}`;
+  try {
+    await env.DB.prepare(
+      `INSERT INTO pending_quota_rollbacks (
+         id, conversion_id, tier, credit_code_id, pro_reservation_id,
+         subject_key, ip_subject_key, bucket, count, reason,
+         attempts, status, created_at, updated_at
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', ?12, ?12)`
+    ).bind(
+      id,
+      conversionId,
+      caller.tier,
+      caller.creditCodeRow ? caller.creditCodeRow.id : null,
+      caller.proReservationId || null,
+      caller.subjectKey || null,
+      caller.ipSubjectKey || null,
+      caller.bucket || null,
+      count,
+      reason,
+      attempts,
+      nowIso
+    ).run();
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+export async function processPendingQuotaRollbacks(env, nowMs = Date.now(), { staleInFlightMs = 5 * 60 * 1000 } = {}) {
+  if (!env.DB) return { processed: 0, resolved: 0, skipped: 0, failed: 0 };
+  const nowIso = new Date(nowMs).toISOString();
+  const pending = await env.DB.prepare(
+    `SELECT * FROM pending_quota_rollbacks
+     WHERE status = 'pending'
+     ORDER BY created_at ASC
+     LIMIT 50`
+  ).all();
+  const rows = (pending && pending.results) || [];
+  let resolved = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const row of rows) {
+    try {
+      if (row.tier === 'credits' && row.credit_code_id) {
+        const ledgerId = `pa_led_${randomHex(12)}`;
+        const refId = row.conversion_id || row.id;
+        const stmts = [
+          env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+             WHERE id = ?2 AND status = 'pending'
+               AND EXISTS (SELECT 1 FROM credit_codes WHERE id = ?3)
+               AND NOT EXISTS (SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded')
+               AND (?5 IS NULL OR EXISTS (
+                 SELECT 1 FROM credit_ledger
+                 WHERE ref_id = ?5 AND credit_code_id = ?3 AND reason = 'convert_deduct'
+               ))
+               AND NOT EXISTS (
+                 SELECT 1 FROM credit_ledger
+                 WHERE ref_id = ?4 AND credit_code_id = ?3 AND reason LIKE 'convert_refund%'
+               )`
+          ).bind(nowIso, row.id, row.credit_code_id, refId, row.conversion_id || null),
+          env.DB.prepare(
+            `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+             SELECT ?1, c.id, c.mode,
+                    CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                    c.credits_balance + CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                    'convert_refund_compensation', ?3, ?4
+             FROM credit_codes c
+             WHERE c.id = ?5 AND changes() > 0`
+          ).bind(ledgerId, row.count, refId, nowIso, row.credit_code_id),
+          env.DB.prepare(
+            `UPDATE credit_codes
+             SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
+                 credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
+                 updated_at = ?2
+             WHERE id = ?3 AND changes() > 0`
+          ).bind(row.count, nowIso, row.credit_code_id),
+        ];
+        if (row.conversion_id) {
+          stmts.push(
+            env.DB.prepare(
+              `UPDATE credit_conversions
+               SET status = 'refunded', updated_at = ?1
+               WHERE conversion_id = ?2
+                 AND EXISTS (
+                   SELECT 1 FROM credit_ledger
+                   WHERE ref_id = ?2 AND credit_code_id = ?3 AND reason LIKE 'convert_refund%'
+                 )`
+            ).bind(nowIso, row.conversion_id, row.credit_code_id)
+          );
+        }
+        const res = await env.DB.batch(stmts);
+        if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+          resolved++;
+          continue;
+        }
+        const alreadyRefunded = await env.DB.prepare(
+          `SELECT 1 FROM credit_ledger
+           WHERE ref_id = ?1 AND credit_code_id = ?2 AND reason LIKE 'convert_refund%'
+           LIMIT 1`
+        ).bind(refId, row.credit_code_id).first();
+        if (alreadyRefunded) {
+          await env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+             WHERE id = ?2 AND status = 'pending'`
+          ).bind(nowIso, row.id).run();
+          resolved++;
+          continue;
+        }
+        if (row.conversion_id) {
+          const deducted = await env.DB.prepare(
+            `SELECT 1 FROM credit_ledger
+             WHERE ref_id = ?1 AND credit_code_id = ?2 AND reason = 'convert_deduct'
+             LIMIT 1`
+          ).bind(row.conversion_id, row.credit_code_id).first();
+          if (!deducted) {
+            await env.DB.prepare(
+              `UPDATE pending_quota_rollbacks
+               SET status = 'skipped', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+               WHERE id = ?2 AND status = 'pending'`
+            ).bind(nowIso, row.id).run();
+            skipped++;
+            continue;
+          }
+        }
+        const refundedOrder = await env.DB.prepare(
+          "SELECT 1 FROM orders WHERE credit_code_id = ?1 AND status = 'refunded' LIMIT 1"
+        ).bind(row.credit_code_id).first();
+        if (refundedOrder) {
+          await env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET status = 'skipped', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+             WHERE id = ?2 AND status = 'pending'`
+          ).bind(nowIso, row.id).run();
+          skipped++;
+        } else {
+          await env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET attempts = attempts + 1, updated_at = ?1
+             WHERE id = ?2 AND status = 'pending'`
+          ).bind(nowIso, row.id).run();
+          failed++;
+        }
+      } else if (row.tier === 'pro_monthly' && row.pro_reservation_id) {
+        const res = await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+             WHERE id = ?2 AND status = 'pending'`
+          ).bind(nowIso, row.id),
+          env.DB.prepare(
+            'DELETE FROM pro_usage WHERE id = ?1 AND changes() > 0'
+          ).bind(row.pro_reservation_id),
+        ]);
+        if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+          resolved++;
+        }
+      } else if (row.subject_key && row.bucket) {
+        const keys = row.ip_subject_key ? [row.subject_key, row.ip_subject_key] : [row.subject_key];
+        if (row.conversion_id) {
+          const res = await env.DB.batch([
+            env.DB.prepare(
+              `UPDATE quota_reservations
+               SET status = 'rolled_back', updated_at = ?1
+               WHERE conversion_id = ?2 AND status = 'reserved'`
+            ).bind(nowIso, row.conversion_id),
+            ...keys.map(key => env.DB.prepare(
+              `UPDATE quota_usage
+               SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+                   updated_at = ?2
+               WHERE subject_key = ?3 AND bucket = ?4
+                 AND changes() > 0`
+            ).bind(row.count, nowIso, key, row.bucket)),
+            env.DB.prepare(
+              `UPDATE pending_quota_rollbacks
+               SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+               WHERE id = ?2 AND status = 'pending'
+                 AND EXISTS (
+                   SELECT 1 FROM quota_reservations
+                   WHERE conversion_id = ?3 AND status = 'rolled_back'
+                 )`
+            ).bind(nowIso, row.id, row.conversion_id),
+          ]);
+          if (res && res[res.length - 1] && res[res.length - 1].meta && res[res.length - 1].meta.changes > 0) {
+            resolved++;
+          } else {
+            const marker = await env.DB.prepare(
+              'SELECT status FROM quota_reservations WHERE conversion_id = ?1'
+            ).bind(row.conversion_id).first();
+            if (!marker) {
+              // Increment and marker commit together. No marker means nothing was reserved.
+              await env.DB.prepare(
+                `UPDATE pending_quota_rollbacks
+                 SET status = 'skipped', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+                 WHERE id = ?2 AND status = 'pending'`
+              ).bind(nowIso, row.id).run();
+              skipped++;
+            }
+          }
+        } else {
+          const stmts = [
+            env.DB.prepare(
+              `UPDATE pending_quota_rollbacks
+               SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+               WHERE id = ?2 AND status = 'pending'`
+            ).bind(nowIso, row.id),
+            ...keys.map(key => env.DB.prepare(
+              `UPDATE quota_usage
+               SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+                   updated_at = ?2
+               WHERE subject_key = ?3 AND bucket = ?4
+                 AND changes() > 0`
+            ).bind(row.count, nowIso, key, row.bucket)),
+          ];
+          const res = await env.DB.batch(stmts);
+          if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+            resolved++;
+          }
+        }
+      } else {
+        await env.DB.prepare(
+          `UPDATE pending_quota_rollbacks
+           SET status = 'skipped', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+           WHERE id = ?2 AND status = 'pending'`
+        ).bind(nowIso, row.id).run();
+        skipped++;
+      }
+    } catch {
+      failed++;
+    }
+  }
+
+  // Reconcile stale in-flight credit_conversions (covers the case where both inline rollback
+  // AND pending_quota_rollbacks enqueue failed while D1 was temporarily unreachable).
+  let staleCount = 0;
+  try {
+    const staleCutoff = new Date(nowMs - staleInFlightMs).toISOString();
+    const stale = await env.DB.prepare(
+      `SELECT conversion_id, credit_code_id, count
+       FROM credit_conversions
+       WHERE status = 'in_flight' AND updated_at <= ?1
+       ORDER BY updated_at ASC
+       LIMIT 50`
+    ).bind(staleCutoff).all();
+    const staleRows = (stale && stale.results) || [];
+    staleCount = staleRows.length;
+    for (const srow of staleRows) {
+      try {
+        const saved = await env.DB.prepare(
+          'SELECT 1 FROM prompt_history WHERE conversion_id = ?1 LIMIT 1'
+        ).bind(srow.conversion_id).first();
+        if (saved) {
+          // Completion write was lost after the prompts were stored. Do not refund a delivered conversion.
+          const marked = await env.DB.prepare(
+            `UPDATE credit_conversions
+             SET status = 'completed', updated_at = ?1
+             WHERE conversion_id = ?2 AND status = 'in_flight'`
+          ).bind(nowIso, srow.conversion_id).run();
+          if (marked && marked.meta && marked.meta.changes > 0) resolved++;
+          continue;
+        }
+        const ledgerId = `pa_led_${randomHex(12)}`;
+        const res = await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE credit_conversions
+             SET status = 'refunded', updated_at = ?1
+             WHERE conversion_id = ?2 AND status = 'in_flight'
+               AND EXISTS (SELECT 1 FROM credit_codes WHERE id = ?3)
+               AND NOT EXISTS (SELECT 1 FROM orders WHERE credit_code_id = ?3 AND status = 'refunded')
+               AND EXISTS (
+                 SELECT 1 FROM credit_ledger
+                 WHERE ref_id = ?2 AND credit_code_id = ?3 AND reason = 'convert_deduct'
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM credit_ledger
+                 WHERE ref_id = ?2 AND credit_code_id = ?3 AND reason LIKE 'convert_refund%'
+               )`
+          ).bind(nowIso, srow.conversion_id, srow.credit_code_id),
+          env.DB.prepare(
+            `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+             SELECT ?1, c.id, c.mode,
+                    CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                    c.credits_balance + CASE WHEN ?2 > c.credits_debt THEN ?2 - c.credits_debt ELSE 0 END,
+                    'convert_refund_compensation', ?3, ?4
+             FROM credit_codes c
+             WHERE c.id = ?5 AND changes() > 0`
+          ).bind(ledgerId, srow.count, srow.conversion_id, nowIso, srow.credit_code_id),
+          env.DB.prepare(
+            `UPDATE credit_codes
+             SET credits_balance = credits_balance + CASE WHEN ?1 > credits_debt THEN ?1 - credits_debt ELSE 0 END,
+                 credits_debt = CASE WHEN credits_debt > ?1 THEN credits_debt - ?1 ELSE 0 END,
+                 updated_at = ?2
+             WHERE id = ?3 AND changes() > 0`
+          ).bind(srow.count, nowIso, srow.credit_code_id),
+        ]);
+        if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
+          resolved++;
+          continue;
+        }
+        const alreadyRefunded = await env.DB.prepare(
+          `SELECT 1 FROM credit_ledger
+           WHERE ref_id = ?1 AND credit_code_id = ?2 AND reason LIKE 'convert_refund%'
+           LIMIT 1`
+        ).bind(srow.conversion_id, srow.credit_code_id).first();
+        if (alreadyRefunded) {
+          await env.DB.prepare(
+            "UPDATE credit_conversions SET status = 'refunded', updated_at = ?1 WHERE conversion_id = ?2 AND status = 'in_flight'"
+          ).bind(nowIso, srow.conversion_id).run();
+          resolved++;
+          continue;
+        }
+        const refundedOrder = await env.DB.prepare(
+          "SELECT 1 FROM orders WHERE credit_code_id = ?1 AND status = 'refunded' LIMIT 1"
+        ).bind(srow.credit_code_id).first();
+        if (refundedOrder) {
+          await env.DB.prepare(
+            "UPDATE credit_conversions SET status = 'skipped', updated_at = ?1 WHERE conversion_id = ?2 AND status = 'in_flight'"
+          ).bind(nowIso, srow.conversion_id).run();
+          skipped++;
+        }
+      } catch {
+        failed++;
+      }
+    }
+  } catch {
+    // Table may not exist on un-migrated test DBs; skip quietly.
+  }
+
+  return { processed: rows.length + staleCount, resolved, skipped, failed };
+}
+
+async function touchInFlightConversion(env, conversionId) {
+  if (!conversionId || !env.DB) return;
+  try {
+    await env.DB.prepare(
+      `UPDATE credit_conversions
+       SET updated_at = ?1
+       WHERE conversion_id = ?2 AND status = 'in_flight'`
+    ).bind(new Date().toISOString(), conversionId).run();
+  } catch {
+    // Lease refresh is best-effort. The completion transition still decides delivery.
+  }
+}
+
+// Returns 'completed', 'refunded', or 'unconfirmed'.
+async function claimCreditConversionCompleted(env, conversionId) {
+  const now = new Date().toISOString();
+  try {
+    const done = await env.DB.prepare(
+      `UPDATE credit_conversions
+       SET status = 'completed', updated_at = ?1
+       WHERE conversion_id = ?2 AND status = 'in_flight'`
+    ).bind(now, conversionId).run();
+    if (done && done.meta && done.meta.changes > 0) return 'completed';
+  } catch {
+    // Lost acknowledgement: fall through and read the row.
+  }
+  try {
+    const row = await env.DB.prepare(
+      'SELECT status FROM credit_conversions WHERE conversion_id = ?1'
+    ).bind(conversionId).first();
+    if (!row) return 'unconfirmed';
+    if (row.status === 'completed') return 'completed';
+    if (row.status === 'refunded' || row.status === 'skipped') return 'refunded';
+  } catch {
+    return 'unconfirmed';
+  }
+  return 'unconfirmed';
 }
 
 async function readBodyWithLimit(request, maxBytes) {
@@ -1011,29 +1566,98 @@ export async function handleConvert(request, env, deps = {}) {
   // A disconnect aborts the Gemini calls and the reservation is given back.
   const isPro = caller.tier === 'pro_monthly';
   const signal = request.signal || null;
+  const conversionId = 'pa_conv_' + randomHex(12);
+  const maxRollbackAttempts = Math.max(1, Number(deps.rollbackMaxAttempts) || ROLLBACK_MAX_ATTEMPTS);
   let proRemainingAfter = null;
-  // Gives the reservation back. A failed write must not turn into an unhandled rejection of the
-  // request and of the waitUntil promise: it is logged with a fixed code and enough to reconcile
-  // by hand (tier, count, credit code id; no email, no exception text), and the caller answers
-  // with normal JSON. It is not retried here.
-  const giveBack = async () => {
-    try {
-      await rollbackQuota(env, caller, images.length, new Date().toISOString());
-      return true;
-    } catch {
-      console.error('Quota rollback failed:', {
-        code: 'QUOTA_ROLLBACK_FAILED',
-        tier: caller.tier,
-        count: images.length,
-        creditCodeId: caller.creditCodeRow ? caller.creditCodeRow.id : null,
-      });
-      return false;
+  // Gives the reservation back with inline retries and affected-row verification. If every
+  // attempt still fails, persists a compensation row in pending_quota_rollbacks for cron replay,
+  // logs a fixed code (tier, count, creditCodeId, compensationId; no email, no exception text),
+  // and returns false so the caller never falsely claims quotaReturned: true.
+  const giveBack = async (reason = 'convert_refund') => {
+    for (let attempt = 1; attempt <= maxRollbackAttempts; attempt++) {
+      try {
+        const res = await rollbackQuota(env, caller, images.length, new Date().toISOString(), {
+          reason,
+          conversionId,
+        });
+        if (res && res.ok) {
+          return Boolean(res.returned);
+        }
+      } catch {
+        // Retry transient D1 failures up to maxRollbackAttempts.
+      }
     }
+    const compensationId = await enqueuePendingQuotaRollback(
+      env,
+      caller,
+      images.length,
+      reason,
+      conversionId,
+      maxRollbackAttempts,
+      new Date().toISOString()
+    );
+    console.error('Quota rollback failed:', {
+      code: 'QUOTA_ROLLBACK_FAILED',
+      tier: caller.tier,
+      count: images.length,
+      creditCodeId: caller.creditCodeRow ? caller.creditCodeRow.id : null,
+      compensationId,
+    });
+    return false;
   };
   // Deferred by one microtask so that waitUntil below is registered before any of it runs.
   const settle = Promise.resolve().then(async () => {
     if (signal && signal.aborted) return { ok: false, aborted: true, returned: true };
-    const reservation = await reserveQuota(env, caller, images.length, nowIso);
+    let reservation;
+    try {
+      reservation = await reserveQuota(env, caller, images.length, nowIso, conversionId);
+    } catch (reserveErr) {
+      // Lost D1 ack after commit: verify whether deduction actually landed (or enqueue idempotent
+      // compensation if D1 is degraded). rollbackQuota/cron only refunds when convert_deduct exists.
+      let returned = false;
+      if (caller.tier === 'credits' && caller.creditCodeRow) {
+        let shouldGiveBack = true;
+        try {
+          const deducted = await env.DB.prepare(
+            `SELECT 1 FROM credit_ledger
+             WHERE ref_id = ?1 AND credit_code_id = ?2 AND reason = 'convert_deduct'
+             LIMIT 1`
+          ).bind(conversionId, caller.creditCodeRow.id).first();
+          if (!deducted) {
+            shouldGiveBack = false;
+            returned = true;
+          }
+        } catch {
+          shouldGiveBack = true;
+        }
+        if (shouldGiveBack) {
+          returned = await giveBack('convert_refund_unexpected_error');
+        }
+      } else if (caller.tier === 'pro_monthly' && caller.proReservationId) {
+        returned = await giveBack('convert_refund_unexpected_error');
+      } else if ((caller.tier === 'guest' || caller.tier === 'free') && conversionId) {
+        let shouldGiveBack = true;
+        try {
+          const marker = await env.DB.prepare(
+            'SELECT status FROM quota_reservations WHERE conversion_id = ?1'
+          ).bind(conversionId).first();
+          if (!marker || marker.status === 'rolled_back') {
+            shouldGiveBack = false;
+            returned = true;
+          }
+        } catch {
+          shouldGiveBack = true;
+        }
+        if (shouldGiveBack) {
+          returned = await giveBack('convert_refund_unexpected_error');
+        }
+      }
+      console.error('Quota reservation failed:', {
+        code: (reserveErr && reserveErr.code) || 'QUOTA_RESERVE_FAILED',
+        tier: caller.tier,
+      });
+      return { ok: false, aborted: false, returned };
+    }
     // Pro: report the count as it stands after the reservation attempt, never the value read
     // before it. If that read fails the count is unknown: `remaining` is null and no number
     // is quoted, while the reservation, the conversion and its rollback carry on unchanged.
@@ -1046,122 +1670,148 @@ export async function handleConvert(request, env, deps = {}) {
     }
     if (!reservation.ok) return { ok: false, rejected: reservation.code };
 
-    // Process images strictly in memory via Gemini Vision with bounded concurrency
-    // to limit peak Worker memory usage, releasing each base64 buffer once converted.
-    let results;
-    let modelUsed = '';
-    try {
-      const out = new Array(images.length);
-      const maxConcurrency = Math.min(2, images.length);
-      let nextIdx = 0;
-      const worker = async () => {
-        while (nextIdx < images.length) {
-          if (signal && signal.aborted) throw clientAbortError();
-          const index = nextIdx++;
-          const img = images[index];
-          const res = await convertImageToPrompts(
-            env,
-            { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats, signal },
-            deps.fetch
-          );
-          img.base64Data = '';
-          modelUsed = res.model;
-          out[index] = { index, prompts: res.prompts };
-        }
-      };
-      await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
-      if (signal && signal.aborted) throw clientAbortError();
-      results = out;
-    } catch (err) {
-      const returned = await giveBack();
-      const aborted = !!(signal && signal.aborted);
-      console.error(aborted ? 'Convert abandoned by client:' : 'Gemini convert error:', {
-        code: aborted ? 'CLIENT_DISCONNECTED' : ((err && err.code) || 'GEMINI_UNKNOWN_ERROR'),
-        status: (err && err.status) || null,
-      });
-      return { ok: false, aborted, returned };
+    if (caller.tier === 'credits' && conversionId) {
+      await touchInFlightConversion(env, conversionId);
     }
 
-    // Content safety (Waffo Prompt Sift): every generated prompt is scanned before delivery and
-    // only an `allow` verdict lets it through. PhotoAnim takes no text input from the user (an
-    // image only), so the output scan is the scan. Each verdict's requestId is recorded against
-    // this conversion for audit sampling; without that record nothing is delivered. Anything
-    // other than allow on any image (review, block, a failed or unreadable scan) withholds the
-    // whole request and gives the reservation back.
-    const conversionId = 'pa_conv_' + randomHex(12);
-    let verdicts;
+    // Overall safeguard: once quota/credits are reserved, any unexpected exception still triggers giveBack.
     try {
-      verdicts = await scanGeneratedPrompts(env, results, requestedFormats, deps.waffoFetch);
-    } catch (err) {
-      const returned = await giveBack();
-      console.error('Prompt Sift scan failed:', {
-        code: (err && err.code) || 'WAFFO_SCAN_ERROR',
-        status: (err && err.status) || null,
-      });
-      return { ok: false, moderationUnavailable: true, returned };
-    }
-    try {
-      await env.DB.batch(verdicts.map(v => env.DB.prepare(
-        `INSERT INTO moderation_checks (
-           id, conversion_id, stage, image_index, action, reason_code, request_id,
-           tier, credit_code_id, created_at
-         ) VALUES (?1, ?2, 'output', ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
-      ).bind(
-        'pa_mod_' + randomHex(12), conversionId, v.imageIndex, v.action, v.reasonCode, v.requestId,
-        caller.tier, caller.creditCodeRow ? caller.creditCodeRow.id : null, nowIso
-      )));
-    } catch (logErr) {
-      const returned = await giveBack();
-      console.error('Moderation record save failed:', { code: 'MODERATION_LOG_FAILED' });
-      return { ok: false, moderationUnavailable: true, returned };
-    }
-    const requestIds = verdicts.map(v => v.requestId).filter(Boolean);
-    const withheld = verdicts.filter(v => v.action !== 'allow');
-    if (withheld.length > 0) {
-      const returned = await giveBack();
-      return {
-        ok: false,
-        moderated: withheld.some(v => v.action === 'block') ? 'block' : 'review',
-        images: [...new Set(withheld.map(v => v.imageIndex + 1))].sort((a, b) => a - b),
-        conversionId,
-        requestIds,
-        returned,
-      };
-    }
-
-    // Persist text-only prompt history for paid users (NEVER image data).
-    // Best-effort: a D1 history write error must never discard prompts the user already paid for.
-    let historyId = null;
-    let historySaved = false;
-    if (caller.isPaid && caller.creditCodeRow) {
-      const candidateId = 'pa_hist_' + randomHex(12);
+      // Process images strictly in memory via Gemini Vision with bounded concurrency
+      // to limit peak Worker memory usage, releasing each base64 buffer once converted.
+      let results;
+      let modelUsed = '';
       try {
-        await env.DB.prepare(
-          `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at, conversion_id)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
-        ).bind(
-          candidateId,
-          caller.creditCodeRow.id,
-          JSON.stringify(requestedFormats),
-          JSON.stringify(results),
-          images.length,
-          nowIso,
-          conversionId
-        ).run();
-        historyId = candidateId;
-        historySaved = true;
-      } catch (histErr) {
-        console.error('Prompt history save failed:', histErr && histErr.message);
+        const out = new Array(images.length);
+        const maxConcurrency = Math.min(2, images.length);
+        let nextIdx = 0;
+        const worker = async () => {
+          while (nextIdx < images.length) {
+            if (signal && signal.aborted) throw clientAbortError();
+            const index = nextIdx++;
+            const img = images[index];
+            const res = await convertImageToPrompts(
+              env,
+              { mimeType: img.mimeType, base64Data: img.base64Data, formats: requestedFormats, signal },
+              deps.fetch
+            );
+            img.base64Data = '';
+            modelUsed = res.model;
+            out[index] = { index, prompts: res.prompts };
+          }
+        };
+        await Promise.all(Array.from({ length: maxConcurrency }, () => worker()));
+        if (signal && signal.aborted) throw clientAbortError();
+        results = out;
+      } catch (err) {
+        const aborted = !!(signal && signal.aborted);
+        const returned = await giveBack(aborted ? 'convert_refund_client_disconnected' : 'convert_refund_gemini_error');
+        console.error(aborted ? 'Convert abandoned by client:' : 'Gemini convert error:', {
+          code: aborted ? 'CLIENT_DISCONNECTED' : ((err && err.code) || 'GEMINI_UNKNOWN_ERROR'),
+          status: (err && err.status) || null,
+        });
+        return { ok: false, aborted, returned };
       }
+
+      // Content safety (Waffo Prompt Sift): every generated prompt is scanned before delivery and
+      // only an `allow` verdict lets it through. PhotoAnim takes no text input from the user (an
+      // image only), so the output scan is the scan. Each verdict's requestId is recorded against
+      // this conversion for audit sampling; without that record nothing is delivered. Anything
+      // other than allow on any image (review, block, a failed or unreadable scan) withholds the
+      // whole request and gives the reservation back.
+      let verdicts;
+      try {
+        verdicts = await scanGeneratedPrompts(env, results, requestedFormats, deps.waffoFetch);
+      } catch (err) {
+        const returned = await giveBack('convert_refund_moderation_unavailable');
+        console.error('Prompt Sift scan failed:', {
+          code: (err && err.code) || 'WAFFO_SCAN_ERROR',
+          status: (err && err.status) || null,
+        });
+        return { ok: false, moderationUnavailable: true, returned };
+      }
+      try {
+        await env.DB.batch(verdicts.map(v => env.DB.prepare(
+          `INSERT INTO moderation_checks (
+             id, conversion_id, stage, image_index, action, reason_code, request_id,
+             tier, credit_code_id, created_at
+           ) VALUES (?1, ?2, 'output', ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+        ).bind(
+          'pa_mod_' + randomHex(12), conversionId, v.imageIndex, v.action, v.reasonCode, v.requestId,
+          caller.tier, caller.creditCodeRow ? caller.creditCodeRow.id : null, nowIso
+        )));
+      } catch (logErr) {
+        const returned = await giveBack('convert_refund_moderation_unavailable');
+        console.error('Moderation record save failed:', { code: 'MODERATION_LOG_FAILED' });
+        return { ok: false, moderationUnavailable: true, returned };
+      }
+      const requestIds = verdicts.map(v => v.requestId).filter(Boolean);
+      const withheld = verdicts.filter(v => v.action !== 'allow');
+      if (withheld.length > 0) {
+        const returned = await giveBack('convert_refund_moderation');
+        return {
+          ok: false,
+          moderated: withheld.some(v => v.action === 'block') ? 'block' : 'review',
+          images: [...new Set(withheld.map(v => v.imageIndex + 1))].sort((a, b) => a - b),
+          conversionId,
+          requestIds,
+          returned,
+        };
+      }
+
+      // Paid credit packs: win the in_flight → completed transition before anything is delivered.
+      // If stale reconciliation already refunded the row, do not return the prompts.
+      if (caller.tier === 'credits' && conversionId) {
+        await touchInFlightConversion(env, conversionId);
+        const completed = await claimCreditConversionCompleted(env, conversionId);
+        if (completed === 'refunded') {
+          return { ok: false, refundedBeforeDelivery: true, returned: true };
+        }
+        if (completed !== 'completed') {
+          const returned = await giveBack('convert_refund_unexpected_error');
+          return { ok: false, aborted: false, returned };
+        }
+      }
+
+      // Persist text-only prompt history for paid users (NEVER image data).
+      // Best-effort: a D1 history write error must never discard prompts the user already paid for.
+      let historyId = null;
+      let historySaved = false;
+      if (caller.isPaid && caller.creditCodeRow) {
+        const candidateId = 'pa_hist_' + randomHex(12);
+        try {
+          await env.DB.prepare(
+            `INSERT INTO prompt_history (id, credit_code_id, formats_json, prompts_json, image_count, created_at, conversion_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+          ).bind(
+            candidateId,
+            caller.creditCodeRow.id,
+            JSON.stringify(requestedFormats),
+            JSON.stringify(results),
+            images.length,
+            nowIso,
+            conversionId
+          ).run();
+          historyId = candidateId;
+          historySaved = true;
+        } catch (histErr) {
+          console.error('Prompt history save failed:', histErr && histErr.message);
+        }
+      }
+      // Recheck after the completion write. A disconnect during that write used to keep the
+      // charge when history was not saved, because the previous check had already passed.
+      if (signal && signal.aborted && !historySaved) {
+        const returned = await giveBack('convert_refund_client_disconnected');
+        console.error('Convert abandoned by client:', { code: 'CLIENT_DISCONNECTED', status: null });
+        return { ok: false, aborted: true, returned };
+      }
+      return { ok: true, results, modelUsed, historyId, historySaved, conversionId, requestIds };
+    } catch (unexpectedErr) {
+      const returned = await giveBack('convert_refund_unexpected_error');
+      console.error('Unexpected convert error:', {
+        code: (unexpectedErr && unexpectedErr.code) || 'CONVERT_UNEXPECTED_ERROR',
+      });
+      return { ok: false, aborted: false, returned };
     }
-    // A request stays charged only if its result can still reach the user: the client is still
-    // connected, or the prompts are in their history. Gone and nothing saved: give it back.
-    if (signal && signal.aborted && !historySaved) {
-      const returned = await giveBack();
-      console.error('Convert abandoned by client:', { code: 'CLIENT_DISCONNECTED', status: null });
-      return { ok: false, aborted: true, returned };
-    }
-    return { ok: true, results, modelUsed, historyId, historySaved, conversionId, requestIds };
   });
   if (deps.ctx && typeof deps.ctx.waitUntil === 'function') deps.ctx.waitUntil(settle);
 
@@ -1183,6 +1833,13 @@ export async function handleConvert(request, env, deps = {}) {
       required: images.length,
       remaining: isPro ? proRemainingAfter : (caller.remaining ?? 0),
     }, outcome.rejected === 'PRO_SUBSCRIPTION_CHANGED' ? 409 : 402, request, env);
+  }
+  if (outcome.refundedBeforeDelivery) {
+    return json({
+      error: 'This conversion was refunded before the result could be delivered. Your quota/credits were not charged.',
+      code: 'CONVERSION_REFUNDED',
+      quotaReturned: true,
+    }, 409, request, env);
   }
   if (outcome.moderated) {
     const charge = outcome.returned
@@ -1231,7 +1888,7 @@ export async function handleConvert(request, env, deps = {}) {
       quotaReturned: outcome.returned,
     }, 502, request, env);
   }
-  const { results, modelUsed, historyId, historySaved, conversionId, requestIds } = outcome;
+  const { results, modelUsed, historyId, historySaved, requestIds } = outcome;
 
   const remaining = isPro
     ? proRemainingAfter
@@ -1442,6 +2099,24 @@ function waffoScopedId(mode, id) {
   return mode === 'live' ? `live:${id}` : id;
 }
 
+// Stable refund identity. A provider refund id dedupes deliveries that mint a new event id
+// for the same refund. Without one, the event id remains the identity (split partials keep
+// distinct event ids and still apply once each).
+function waffoRefundKey(mode, eventId, data) {
+  const providerId = String((data && (data.refundId || data.refund_id)) || '').trim();
+  return `waffo:${waffoScopedId(mode, providerId || eventId)}`;
+}
+
+function waffoRefundKeyCandidates(mode, event) {
+  const data = (event && event.data) || {};
+  const ids = [event && event.eventId, data.refundId, data.refund_id];
+  const keys = [];
+  for (const id of ids) {
+    if (typeof id === 'string' && id) keys.push(`waffo:${waffoScopedId(mode, id)}`);
+  }
+  return keys;
+}
+
 // Waffo webhooks: verified over the raw body before anything is parsed, scoped to
 // this store and environment, deduplicated on (eventType, eventId). Orders are matched by the
 // orderMerchantExternalId set at checkout (our pa_ord_ id), then by the Waffo order id once
@@ -1546,6 +2221,14 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
            SELECT 1 FROM orders WHERE id = ?4 AND status = 'paid' AND credit_code_id = ?3
          )`
       ).bind(plan.credits, nowIso, cc.id, order.id),
+      env.DB.prepare(
+        `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+         SELECT ?1, c.id, c.mode, ?2, c.credits_balance, 'purchase', ?3, ?4
+         FROM credit_codes c
+         WHERE c.id = ?5 AND EXISTS (
+           SELECT 1 FROM orders WHERE id = ?3 AND status = 'paid' AND credit_code_id = ?5
+         )`
+      ).bind(`pa_led_${randomHex(12)}`, plan.credits, order.id, nowIso, cc.id),
       env.DB.prepare(
         `INSERT INTO waffo_payments (payment_id, event_type, waffo_order_id, order_id, period_number, amount_cents, currency, created_at)
          VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7)
@@ -1713,11 +2396,13 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             if (ev && ev.data && ev.data.periodNumber === renewalPeriod) {
               const pid = typeof ev.data.paymentId === 'string' && ev.data.paymentId ? ev.data.paymentId : null;
               if (!pid) {
-                const rid = typeof ev.eventId === 'string' && ev.eventId ? `waffo:${waffoScopedId(mode, ev.eventId)}` : null;
-                const pr = rid
-                  ? await env.DB.prepare('SELECT is_partial FROM processed_refunds WHERE refund_id = ?1').bind(rid).first()
-                  : null;
-                if (pr && pr.is_partial === 0) { alreadyRefundedPeriod = true; break; }
+                for (const rid of waffoRefundKeyCandidates(mode, ev)) {
+                  const pr = await env.DB.prepare(
+                    'SELECT is_partial FROM processed_refunds WHERE refund_id = ?1'
+                  ).bind(rid).first();
+                  if (pr && pr.is_partial === 0) { alreadyRefundedPeriod = true; break; }
+                }
+                if (alreadyRefundedPeriod) break;
                 continue;
               }
               const sp = await env.DB.prepare(
@@ -1763,7 +2448,11 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
              AND NOT EXISTS (
                SELECT 1 FROM webhook_events we
                JOIN processed_refunds pr
-                 ON pr.refund_id = 'waffo:' || CASE WHEN ?4 = 'live' THEN 'live:' ELSE '' END || json_extract(we.payload, '$.eventId')
+                 ON (
+                   pr.refund_id = 'waffo:' || CASE WHEN ?4 = 'live' THEN 'live:' ELSE '' END || json_extract(we.payload, '$.eventId')
+                   OR pr.refund_id = 'waffo:' || CASE WHEN ?4 = 'live' THEN 'live:' ELSE '' END || json_extract(we.payload, '$.data.refundId')
+                   OR pr.refund_id = 'waffo:' || CASE WHEN ?4 = 'live' THEN 'live:' ELSE '' END || json_extract(we.payload, '$.data.refund_id')
+                 )
                WHERE we.mode = ?4
                  AND we.event_type = 'refund.succeeded'
                  AND (we.order_ref = ?7 OR (?8 IS NOT NULL AND we.order_ref = ?8))
@@ -1798,7 +2487,7 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
   }
 
   if (eventType === 'refund.succeeded') {
-    const refundKey = `waffo:${waffoScopedId(mode, eventId)}`;
+    const refundKey = waffoRefundKey(mode, eventId, data);
     const existingReceipt = await env.DB.prepare(
       'SELECT 1 FROM webhook_events WHERE webhook_id = ?1'
     ).bind(webhookKey).first();
@@ -2131,7 +2820,12 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
             ).bind(webhookKey, eventType, mode, orderRef || waffoOrderId, raw, nowIso),
           ];
         }
-        const shouldRevokePeriod = Boolean(!isHistoricalPeriod && !isPartial && (subscriptionId || targetCodeId));
+        let shouldRevokePeriod = Boolean(!isHistoricalPeriod && !isPartial && (subscriptionId || targetCodeId));
+        const samePeriodAlreadyRefunded = Boolean(
+          subCreditCode && subCreditCode.subscription_status === 'refunded' &&
+          Number.isInteger(refundPeriod) && Number.isInteger(activePeriod) && refundPeriod === activePeriod
+        );
+        if (shouldRevokePeriod && samePeriodAlreadyRefunded) shouldRevokePeriod = false;
         let revokeStmtIdx = -1;
         if (shouldRevokePeriod) {
           const observedUsageStart = (subCreditCode && subCreditCode.usage_period_start) || '';
@@ -2150,7 +2844,9 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
                SET subscription_status = 'refunded',
                    subscription_expires_at = ?1,
                    updated_at = ?1
-               WHERE mode = ?2 AND (
+               WHERE mode = ?2
+                 AND COALESCE(subscription_status, '') != 'refunded'
+                 AND (
                  (?3 IS NOT NULL AND subscription_id = ?3)
                  OR (?4 IS NOT NULL AND id = ?4)
                )
@@ -2235,6 +2931,13 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
           code: 'ORDER_PENDING_PAYMENT',
         }, 409);
       }
+      if (order.status === 'refunded') {
+        await env.DB.prepare(
+          `INSERT OR IGNORE INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+        ).bind(webhookKey, eventType, mode, orderRef || waffoOrderId, raw, nowIso).run();
+        return json({ received: true, duplicate: true, refunded: true, ignored: 'order_already_refunded' });
+      }
       if (order.status !== 'paid' && order.status !== 'partially_refunded') {
         await env.DB.prepare(
           `INSERT OR IGNORE INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
@@ -2299,6 +3002,37 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       ];
       if (order.credit_code_id && (!isPartial || creditsToRevoke > 0)) {
         stmts.push(
+          isPartial
+            ? env.DB.prepare(
+              `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+               SELECT ?1, c.id, c.mode,
+                      -(CASE WHEN c.credits_balance > ?2 THEN ?2 ELSE c.credits_balance END),
+                      CASE WHEN c.credits_balance > ?2 THEN c.credits_balance - ?2 ELSE 0 END,
+                      'payment_refund_revoke', ?3, ?4
+               FROM credit_codes c
+               WHERE c.id = ?5 AND c.mode = ?6 AND changes() > 0
+                 AND NOT EXISTS (
+                   SELECT 1 FROM credit_ledger
+                   WHERE credit_code_id = c.id AND reason = 'payment_refund_revoke' AND ref_id = ?3
+                 )`
+            ).bind(`pa_led_${randomHex(12)}`, creditsToRevoke, refundKey, nowIso, order.credit_code_id, mode)
+            : env.DB.prepare(
+              `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+               SELECT ?1, c.id, c.mode, -c.credits_balance, 0, 'payment_refund_revoke', ?2, ?3
+               FROM credit_codes c
+               WHERE c.id = ?4 AND c.mode = ?5 AND changes() > 0
+                 AND NOT EXISTS (
+                   SELECT 1 FROM credit_ledger
+                   WHERE credit_code_id = c.id AND reason = 'payment_refund_revoke' AND ref_id = ?2
+                 )
+                 AND (
+                   c.credits_balance > 0
+                   OR NOT EXISTS (
+                     SELECT 1 FROM credit_ledger
+                     WHERE credit_code_id = c.id AND reason = 'payment_refund_revoke'
+                   )
+                 )`
+            ).bind(`pa_led_${randomHex(12)}`, refundKey, nowIso, order.credit_code_id, mode),
           isPartial
             ? env.DB.prepare(
               `UPDATE credit_codes
@@ -2527,6 +3261,14 @@ export async function handleDodoWebhook(request, env, deps = {}) {
            SELECT 1 FROM orders WHERE id = ?4 AND status = 'paid' AND credit_code_id = ?3
          )`
       ).bind(plan.credits, nowIso, cc.id, order.id),
+      env.DB.prepare(
+        `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+         SELECT ?1, c.id, c.mode, ?2, c.credits_balance, 'purchase', ?3, ?4
+         FROM credit_codes c
+         WHERE c.id = ?5 AND EXISTS (
+           SELECT 1 FROM orders WHERE id = ?3 AND status = 'paid' AND credit_code_id = ?5
+         )`
+      ).bind(`pa_led_${randomHex(12)}`, plan.credits, order.id, nowIso, cc.id),
     ]);
     const claimed = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
     return json({ received: true, duplicate, fulfilled: claimed });
@@ -2785,7 +3527,15 @@ export async function handleDodoWebhook(request, env, deps = {}) {
   }
 
   if (eventType === 'refund.succeeded') {
-    const refundId = String(data.refund_id || verify.webhookId).trim();
+    const paymentId = String(data.payment_id || '').trim();
+    const subIdFromRefund = String(data.subscription_id || '').trim();
+    const rawRefund = typeof data.amount === 'number' && data.amount > 0 ? data.amount : null;
+    const refundCurrency = String(data.currency || '').toUpperCase();
+    const explicitRefundId = String(data.refund_id || '').trim();
+    // A provider refund_id dedupes retries that mint a new webhook id. When it is missing, the
+    // webhook id stays the receipt key so two distinct partials of the same amount can both apply.
+    // A later event for an order that is already fully refunded does not revoke again, whatever id it carries.
+    const refundId = explicitRefundId || String(verify.webhookId || '').trim();
     const existingReceipt = await env.DB.prepare(
       'SELECT 1 FROM webhook_events WHERE webhook_id = ?1'
     ).bind(verify.webhookId).first();
@@ -2796,10 +3546,6 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       return json({ received: true, duplicate: true, refunded: true });
     }
 
-    const paymentId = String(data.payment_id || '').trim();
-    const subIdFromRefund = String(data.subscription_id || '').trim();
-    const rawRefund = typeof data.amount === 'number' && data.amount > 0 ? data.amount : null;
-    const refundCurrency = String(data.currency || '').toUpperCase();
     const eventTsMs = event.timestamp ? Date.parse(String(event.timestamp)) : NaN;
     const eventTsIso = Number.isFinite(eventTsMs) ? new Date(eventTsMs).toISOString() : nowIso;
 
@@ -2851,6 +3597,22 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           }, 409);
         }
 
+        const paymentFullyRefunded = Boolean(
+          (subPayment && subPayment.status === 'refunded') ||
+          (!subPayment && order && order.status === 'refunded')
+        );
+        if (paymentFullyRefunded) {
+          return json({
+            error: 'Subscription payment is already fully refunded or refund exceeds payment total; manual reconciliation required.',
+            code: 'REFUND_RECONCILIATION_REQUIRED',
+            localTerminated: true,
+            dodoCancelled: Boolean(targetSubId),
+            reconciliationRequired: true,
+            partial: data.is_partial === true,
+            alreadyRefundedCents: (subPayment && subPayment.refunded_amount_cents) || (order && order.refunded_amount_cents) || 0,
+          }, 409);
+        }
+
         // Step 1: Immediately terminate local subscription access (idempotent on retries)
         // WITHOUT touching any other credit_codes/orders under the same email.
         const targetCodeId = (subRow && subRow.credit_code_id) || (order && order.credit_code_id) || null;
@@ -2880,7 +3642,8 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                SET subscription_status = 'refunded',
                    subscription_expires_at = ?1,
                    updated_at = ?1
-               WHERE (subscription_id = ?2 AND mode = ?3) OR (?4 IS NOT NULL AND id = ?4)`
+               WHERE ((subscription_id = ?2 AND mode = ?3) OR (?4 IS NOT NULL AND id = ?4))
+                 AND COALESCE(subscription_status, '') != 'refunded'`
             ).bind(nowIso, targetSubId, mode, targetCodeId)
           );
         } else if (targetCodeId) {
@@ -2890,7 +3653,7 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                SET subscription_status = 'refunded',
                    subscription_expires_at = ?1,
                    updated_at = ?1
-               WHERE id = ?2`
+               WHERE id = ?2 AND COALESCE(subscription_status, '') != 'refunded'`
             ).bind(nowIso, targetCodeId)
           );
         }
@@ -3210,6 +3973,9 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           code: 'ORDER_PENDING_PAYMENT',
         }, 409);
       }
+      if (order.status === 'refunded') {
+        return json({ received: true, duplicate: true, refunded: true, ignored: 'order_already_refunded' });
+      }
       if (order.status !== 'paid' && order.status !== 'partially_refunded') {
         return json({ received: true, duplicate: false, ignored: 'order_not_refundable' });
       }
@@ -3325,6 +4091,37 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       ];
       if (order.credit_code_id && (!isPartial || creditsToRevoke > 0)) {
         stmts.push(
+          isPartial
+            ? env.DB.prepare(
+              `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+               SELECT ?1, c.id, c.mode,
+                      -(CASE WHEN c.credits_balance > ?2 THEN ?2 ELSE c.credits_balance END),
+                      CASE WHEN c.credits_balance > ?2 THEN c.credits_balance - ?2 ELSE 0 END,
+                      'payment_refund_revoke', ?3, ?4
+               FROM credit_codes c
+               WHERE c.id = ?5 AND changes() > 0
+                 AND NOT EXISTS (
+                   SELECT 1 FROM credit_ledger
+                   WHERE credit_code_id = c.id AND reason = 'payment_refund_revoke' AND ref_id = ?3
+                 )`
+            ).bind(`pa_led_${randomHex(12)}`, creditsToRevoke, refundId, nowIso, order.credit_code_id)
+            : env.DB.prepare(
+              `INSERT INTO credit_ledger (id, credit_code_id, mode, delta, balance_after, reason, ref_id, created_at)
+               SELECT ?1, c.id, c.mode, -c.credits_balance, 0, 'payment_refund_revoke', ?2, ?3
+               FROM credit_codes c
+               WHERE c.id = ?4 AND changes() > 0
+                 AND NOT EXISTS (
+                   SELECT 1 FROM credit_ledger
+                   WHERE credit_code_id = c.id AND reason = 'payment_refund_revoke' AND ref_id = ?2
+                 )
+                 AND (
+                   c.credits_balance > 0
+                   OR NOT EXISTS (
+                     SELECT 1 FROM credit_ledger
+                     WHERE credit_code_id = c.id AND reason = 'payment_refund_revoke'
+                   )
+                 )`
+            ).bind(`pa_led_${randomHex(12)}`, refundId, nowIso, order.credit_code_id),
           isPartial
             ? env.DB.prepare(
               `UPDATE credit_codes
@@ -3604,8 +4401,13 @@ export default {
       return json({ error: 'Server error.' }, 500, request, env);
     }
   },
-  // Hourly cron: removes verification records even when nobody requests a new code.
+  // Hourly cron: removes verification records and replays any pending quota rollback compensations.
   async scheduled(event, env, ctx) {
-    if (env.DB) ctx.waitUntil(purgeOldVerifications(env));
+    if (env.DB) {
+      ctx.waitUntil(Promise.all([
+        purgeOldVerifications(env),
+        processPendingQuotaRollbacks(env),
+      ]));
+    }
   },
 };
