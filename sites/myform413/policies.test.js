@@ -46,8 +46,9 @@ it("explains MyForm413 data handling and order record deletion", () => {
   expect(privacy).toContain("use that hash to check whether the email entered at checkout qualifies for the first-statement price");
   expect(privacy).toContain("Cloudflare D1 to store order and payment records");
   expect(privacy).toContain('Email <!--email_off--><a href="mailto:hello@myform413.com">hello@myform413.com</a><!--/email_off--> from the address used at checkout to exercise those rights.');
-  expect(privacy).toContain("except those we are required by law to keep.");
-  expect(privacy).not.toMatch(/\b\d+\s+(?:(?:business|calendar)\s+)?days?\b/i);
+  expect(privacy).toContain("except those we are required by law to keep (for example, transaction records");
+  expect(privacy).toContain("we respond within 30 days");
+  expect(privacy.replace("we respond within 30 days", "")).not.toMatch(/\b\d+\s+(?:(?:business|calendar)\s+)?days?\b/i);
 });
 
 it("keeps paid checkout mode on the homepage", () => {
