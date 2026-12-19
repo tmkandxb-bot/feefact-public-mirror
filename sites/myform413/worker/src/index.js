@@ -2,6 +2,7 @@
 // Filling the form stays free and local; only the export (PDF download) is paid.
 import { createCheckoutSession, verifyWebhookSignature } from './waffo.js';
 import { CURRENCY, PRICES, tierFor, productIdFor, webhookProductId, toCents } from './pricing.js';
+import { notifyOrderEvent, scheduleOrderNotification, runNotificationTask } from './notify.js';
 
 const enc = new TextEncoder();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -111,6 +112,22 @@ function documentedSessionId() {
   return null;
 }
 
+// Waffo refund webhooks report refundedAmount. refundAmount is a legacy alias.
+// Do not fall back to the original order price: a partial refund must show the refunded amount.
+function notificationRefundCents(data) {
+  const raw = data && (data.refundedAmount ?? data.refundAmount);
+  if (raw == null || raw === '') return null;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.round(raw * 100);
+  return toCents(typeof raw === 'string' ? raw : String(raw));
+}
+
+function notificationRefundCurrency(data, order) {
+  const raw = data && (data.currency || data.refundedCurrency || data.refundCurrency);
+  if (typeof raw === 'string' && raw.trim()) return raw.trim().toUpperCase();
+  if (order && order.currency) return String(order.currency).toUpperCase();
+  return CURRENCY;
+}
+
 async function matchOrder(db, sessionId, productId, email, currency, amount, paidAt) {
   if (sessionId) {
     const order = await db.prepare(
@@ -163,13 +180,62 @@ export async function handleWebhook(request, env, deps = {}) {
   const data = event.data || {};
   const isRefund = event.eventType === 'refund.succeeded' && data.refundStatus === 'succeeded';
   const isPayment = event.eventType === 'order.completed' && data.paymentStatus === 'succeeded';
-  if (!isRefund && !isPayment) {
+  const isPaymentFailed = event.eventType === 'order.failed' || event.eventType === 'payment.failed';
+  if (!isRefund && !isPayment && !isPaymentFailed) {
     return json({ received: true, ignored: 'type or status' });
+  }
+  if (isPaymentFailed) {
+    const sourceEventId = (typeof event.eventId === 'string' && event.eventId)
+      || (typeof event.id === 'string' && event.id)
+      || null;
+    await runNotificationTask(deps.ctx, async () => {
+      const failedCents = toCents(data.amount ?? (data.listPrice && data.listPrice.subtotal));
+      await notifyOrderEvent(env, {
+        site: 'myform413',
+        siteLabel: 'MyForm413',
+        eventType: 'payment_failed',
+        mode: event.mode,
+        provider: 'waffo',
+        sourceEventId,
+        orderId: typeof data.orderId === 'string' ? data.orderId : null,
+        amountCents: failedCents,
+        currency: typeof data.currency === 'string' ? data.currency : CURRENCY,
+        details: { provider: 'waffo', rawEvent: event.eventType },
+      }, { fetch: deps.fetch, notifier: deps.notifier, timeoutMs: deps.timeoutMs });
+    });
+    return json({ received: true, notified: true });
   }
   if (typeof event.eventId !== 'string' || !event.eventId || typeof data.orderId !== 'string' || !data.orderId) {
     return json({ error: 'Missing Waffo event or order ID.' }, 400);
   }
-  if (isRefund) return recordRefund(env.DB, event.eventId, data.orderId);
+  if (isRefund) {
+    const res = await recordRefund(env.DB, event.eventId, data.orderId);
+    let duplicateRefund = false;
+    try {
+      duplicateRefund = Boolean((await res.clone().json()).duplicate);
+    } catch {
+      duplicateRefund = false;
+    }
+    if (!duplicateRefund) {
+      await runNotificationTask(deps.ctx, async () => {
+        const ord = await env.DB.prepare('SELECT id, amount_cents, currency FROM orders WHERE waffo_order_id = ?1')
+          .bind(data.orderId).first();
+        await notifyOrderEvent(env, {
+          site: 'myform413',
+          siteLabel: 'MyForm413',
+          eventType: 'refund_succeeded',
+          mode: event.mode,
+          provider: 'waffo',
+          sourceEventId: event.eventId,
+          orderId: (ord && ord.id) || data.orderId,
+          amountCents: notificationRefundCents(data),
+          currency: notificationRefundCurrency(data, ord),
+          details: { provider: 'waffo', waffoOrderId: data.orderId },
+        }, { fetch: deps.fetch, notifier: deps.notifier, timeoutMs: deps.timeoutMs });
+      });
+    }
+    return res;
+  }
 
   const now = new Date().toISOString();
   const paidCents = toCents(data.listPrice && data.listPrice.subtotal);
@@ -203,6 +269,20 @@ export async function handleWebhook(request, env, deps = {}) {
     ).bind(...(match.criteria || [null, null, null, null, null]), data.orderId, now, match.orderId, event.eventId), insert]);
   } else {
     inserted = await insert.run();
+  }
+  if (match.orderId && inserted.meta.changes > 0) {
+    await scheduleOrderNotification(env, {
+      site: 'myform413',
+      siteLabel: 'MyForm413',
+      eventType: 'payment_succeeded',
+      mode: event.mode,
+      provider: 'waffo',
+      sourceEventId: event.eventId,
+      orderId: match.orderId,
+      amountCents: paidCents,
+      currency: currency || CURRENCY,
+      details: { provider: 'waffo', waffoOrderId: data.orderId },
+    }, { fetch: deps.fetch, notifier: deps.notifier, nowIso: now, ctx: deps.ctx, timeoutMs: deps.timeoutMs });
   }
   return json({ received: true, duplicate: inserted.meta.changes === 0 });
 }
@@ -240,14 +320,14 @@ export async function handleRecovery(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     try {
       if (pathname === '/api/checkout') {
         return request.method === 'POST' ? await handleCheckout(request, env) : json({ error: 'Method not allowed.' }, 405);
       }
       if (pathname === '/api/waffo-webhook') {
-        return request.method === 'POST' ? await handleWebhook(request, env) : json({ error: 'Method not allowed.' }, 405);
+        return request.method === 'POST' ? await handleWebhook(request, env, { ctx }) : json({ error: 'Method not allowed.' }, 405);
       }
       if (pathname === '/api/order-status') {
         return request.method === 'GET' ? await handleOrderStatus(request, env) : json({ error: 'Method not allowed.' }, 405);

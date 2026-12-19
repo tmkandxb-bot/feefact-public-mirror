@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/worker-tests.js test/waffo-tests.js"
+    "test": "node --test test/worker-tests.js test/waffo-tests.js test/notify-tests.js test/notify-idempotency-tests.js"
   }
 }
