@@ -90,6 +90,14 @@
     },
     {
       "@type": "Question",
+      "name": "Why not just use Midjourney /describe?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Midjourney /describe returns Midjourney-style prompt suggestions for use inside Midjourney. PhotoAnim takes a different approach: from one uploaded image it returns four prompt formats at once (General, Midjourney, Flux and Nano Banana), supports batch upload of up to 10 images on paid plans, keeps a prompt history tied to your credit code, and processes uploaded images in memory only, never stored on disk. If you only work inside Midjourney, /describe may be all you need; if you move prompts between generators, PhotoAnim formats each version for its target model in one step."
+      }
+    },
+    {
+      "@type": "Question",
       "name": "What happens to my uploaded images, and which formats are supported?",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -492,6 +500,10 @@
         <details>
           <summary>Can ChatGPT turn an image into a prompt, or why use a dedicated image to prompt generator?</summary>
           <p>General chat models can describe photos, but they often add conversational filler and require manual reformatting for each generator. PhotoAnim's image to prompt generator returns clean, model-native syntax across all four formats in one step, processes files strictly in memory, and supports 10-image batches.</p>
+        </details>
+        <details>
+          <summary>Why not just use Midjourney /describe?</summary>
+          <p>Midjourney /describe returns Midjourney-style prompt suggestions for use inside Midjourney. PhotoAnim takes a different approach: from one uploaded image it returns four prompt formats at once (General, Midjourney, Flux and Nano Banana), supports batch upload of up to 10 images on paid plans, keeps a prompt history tied to your credit code, and processes uploaded images in memory only, never stored on disk. If you only work inside Midjourney, /describe may be all you need; if you move prompts between generators, PhotoAnim formats each version for its target model in one step.</p>
         </details>
         <details>
           <summary>What happens to my uploaded images, and which formats are supported?</summary>
