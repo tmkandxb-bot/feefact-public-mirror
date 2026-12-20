@@ -5,9 +5,9 @@
 ## Key facts
 
 - Output formats: General, Midjourney, Flux and Nano Banana prompt formats from one uploaded image (JPG, PNG or WebP, up to 2 MB).
-- Free tier: 1 guest conversion try without sign-up, then 5 single-image conversions per day in General format after verifying a mainstream email address (disposable email domains are blocked). One free pass per mailbox.
-- 200 Credits Pack: $4.99 one-time for 200 image-to-prompt credits (1 credit = 1 image analyzed); credits never expire; all 4 formats, batch upload up to 10 images, browser-saved prompt history.
-- Pro Monthly: $9.99/month for 1,000 conversions per billing month; all 4 formats, batch upload up to 10 images, browser-saved prompt history; renews monthly until cancelled, cancel anytime and Pro stays active until the end of the paid month.
+- Free tier: 1 free guest try, plus 5 free General conversions per day — no signup or credit card required.
+- 200 Credits Pack: $4.99 one-time for 200 image-to-prompt credits (1 credit = 1 image analyzed); credits never expire; all 4 formats, batch upload up to 10 images, prompt history stored on our server and linked to your credit code.
+- Pro Monthly: $9.99/month for 1,000 conversions per billing month; all 4 formats, batch upload up to 10 images, prompt history stored on our server and linked to your credit code; renews monthly until cancelled, cancel anytime and Pro stays active until the end of the paid month.
 - Checkout is handled by Waffo in USD; after payment a personal credit code unlocks the purchased balance.
 - PhotoAnim is independent and is not affiliated with Midjourney, Black Forest Labs (Flux) or Google (Gemini / Nano Banana); those names describe prompt formatting compatibility only.
 
