@@ -1266,6 +1266,168 @@ function activePaymentMode(env) {
   return isDodoTestMode(env) ? dodoMode(env) : null;
 }
 
+const FUNNEL_SITE = 'photoanim';
+const FUNNEL_CLIENT_EVENTS = new Set(['visit', 'tool_use', 'checkout_click']);
+const FUNNEL_UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+const FUNNEL_META_KEYS = new Set(['tool', 'mode', 'plan', 'count', 'provider']);
+
+function cleanFunnelStr(val, maxLen) {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, maxLen);
+}
+
+function cleanReferrerOrigin(val) {
+  if (typeof val !== 'string') return null;
+  try {
+    const u = new URL(val.trim());
+    if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin.slice(0, 256);
+  } catch {}
+  return null;
+}
+
+function cleanLandingPage(val) {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  try {
+    const u = new URL(trimmed, 'https://example.invalid');
+    const kept = new URLSearchParams();
+    for (const k of FUNNEL_UTM_KEYS) {
+      const v = cleanFunnelStr(u.searchParams.get(k), 128);
+      if (v) kept.set(k, v);
+    }
+    const qs = kept.toString();
+    return (qs ? `${u.pathname}?${qs}` : u.pathname).slice(0, 512);
+  } catch {
+    return null;
+  }
+}
+
+function cleanPagePath(val) {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  try {
+    return new URL(trimmed, 'https://example.invalid').pathname.slice(0, 512);
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeFunnelMeta(meta) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+  const out = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(meta)) {
+    if (!FUNNEL_META_KEYS.has(k) || count >= 5) continue;
+    if (typeof v === 'string') {
+      const s = v.trim().slice(0, 64);
+      if (s) { out[k] = s; count++; }
+    } else if (typeof v === 'number' && Number.isFinite(v)) {
+      out[k] = v; count++;
+    } else if (typeof v === 'boolean') {
+      out[k] = v; count++;
+    }
+  }
+  return count > 0 ? JSON.stringify(out) : null;
+}
+
+export function sanitizeAttributionSource(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const src = {
+    referrer: cleanReferrerOrigin(raw.referrer),
+    utm_source: cleanFunnelStr(raw.utm_source, 128),
+    utm_medium: cleanFunnelStr(raw.utm_medium, 128),
+    utm_campaign: cleanFunnelStr(raw.utm_campaign, 128),
+    utm_content: cleanFunnelStr(raw.utm_content, 128),
+    utm_term: cleanFunnelStr(raw.utm_term, 128),
+    landing_page: cleanLandingPage(raw.landing_page),
+  };
+  const hasAny = Object.values(src).some(v => v !== null);
+  return hasAny ? src : null;
+}
+
+function serializeAttributionSource(raw) {
+  const src = sanitizeAttributionSource(raw);
+  return src ? JSON.stringify(src) : null;
+}
+
+function parseAttributionSource(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    return sanitizeAttributionSource(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+async function recordFunnelEvent(env, {
+  site = FUNNEL_SITE,
+  event,
+  source = null,
+  pagePath = null,
+  orderId = null,
+  amountCents = null,
+  currency = null,
+  meta = null,
+  nowIso = new Date().toISOString(),
+}) {
+  if (!env.DB) return null;
+  const id = `ev_${randomHex(12)}`;
+  const src = sanitizeAttributionSource(source) || {};
+  const metaJson = sanitizeFunnelMeta(meta);
+  await env.DB.prepare(
+    `INSERT INTO funnel_events (
+       id, site, event, referrer, utm_source, utm_medium, utm_campaign,
+       utm_content, utm_term, landing_page, page_path, order_id,
+       amount_cents, currency, meta_json, created_at
+     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`
+  ).bind(
+    id,
+    site,
+    event,
+    src.referrer || null,
+    src.utm_source || null,
+    src.utm_medium || null,
+    src.utm_campaign || null,
+    src.utm_content || null,
+    src.utm_term || null,
+    src.landing_page || null,
+    cleanPagePath(pagePath),
+    cleanFunnelStr(orderId, 128),
+    Number.isFinite(amountCents) ? Math.trunc(amountCents) : null,
+    cleanFunnelStr(currency, 16),
+    metaJson,
+    nowIso
+  ).run();
+  return id;
+}
+
+export async function handleEvent(request, env, deps = {}) {
+  if (!env.DB) {
+    return json({ error: 'Events store is not configured.' }, 503, request, env);
+  }
+  let input;
+  try { input = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400, request, env); }
+  const event = String((input && input.event) || '').trim();
+  if (!FUNNEL_CLIENT_EVENTS.has(event)) {
+    return json({ error: 'Invalid event. Allowed: visit, tool_use, checkout_click.' }, 400, request, env);
+  }
+  const nowMs = deps.now ? deps.now() : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const id = await recordFunnelEvent(env, {
+    site: FUNNEL_SITE,
+    event,
+    source: input && input.source,
+    pagePath: input && input.page_path,
+    meta: input && input.meta,
+    nowIso,
+  });
+  return json({ ok: true, id }, 202, request, env);
+}
+
 export async function handleCheckout(request, env, deps = {}) {
   const provider = paymentProvider(env);
   const mode = activePaymentMode(env);
@@ -1312,6 +1474,7 @@ export async function handleCheckout(request, env, deps = {}) {
   const orderId = 'pa_ord_' + randomHex(12);
   const nowMs = deps.now ? deps.now() : Date.now();
   const nowIso = new Date(nowMs).toISOString();
+  const sourceJson = serializeAttributionSource(input && input.source);
   const returnUrl = `${env.SITE_ORIGIN.replace(/\/$/, '')}/payment-success/?order=${orderId}`;
 
   if (provider === 'waffo') {
@@ -1335,11 +1498,11 @@ export async function handleCheckout(request, env, deps = {}) {
     await env.DB.prepare(
       `INSERT INTO orders (
          id, email, token_hash, plan, product_id, amount_cents, currency,
-         mode, status, provider, waffo_session_id, created_at
-       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', 'waffo', ?9, ?10)`
+         mode, status, provider, waffo_session_id, source, created_at
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', 'waffo', ?9, ?10, ?11)`
     ).bind(
       orderId, email, await sha256Hex(token), plan.id, productId,
-      plan.amountCents, CURRENCY, mode, session.sessionId, nowIso
+      plan.amountCents, CURRENCY, mode, session.sessionId, sourceJson, nowIso
     ).run();
     return json({
       orderId,
@@ -1375,11 +1538,11 @@ export async function handleCheckout(request, env, deps = {}) {
   await env.DB.prepare(
     `INSERT INTO orders (
        id, email, token_hash, plan, product_id, amount_cents, currency,
-       mode, status, dodo_session_id, created_at
-     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?10)`
+       mode, status, dodo_session_id, source, created_at
+     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?10, ?11)`
   ).bind(
     orderId, email, await sha256Hex(token), plan.id, productId,
-    plan.amountCents, CURRENCY, mode, session.sessionId, nowIso
+    plan.amountCents, CURRENCY, mode, session.sessionId, sourceJson, nowIso
   ).run();
 
   return json({
@@ -1557,6 +1720,19 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       await env.DB.prepare(
         'DELETE FROM credit_codes WHERE id = ?1 AND credits_total_granted = 0 AND subscription_id IS NULL'
       ).bind(cc.id).run();
+    } else {
+      try {
+        await recordFunnelEvent(env, {
+          site: FUNNEL_SITE,
+          event: 'paid',
+          source: parseAttributionSource(order.source),
+          orderId: order.id,
+          amountCents: paidCents,
+          currency,
+          meta: { plan: order.plan, provider: 'waffo', mode },
+          nowIso,
+        });
+      } catch {}
     }
     return json({ received: true, duplicate, fulfilled });
   }
@@ -1619,6 +1795,18 @@ export async function handleWaffoWebhook(request, env, deps = {}) {
       console.error('Waffo subscription activation failed:', { code: 'WAFFO_ACTIVATION_FAILED' });
       return json({ error: 'Could not record activation; retry.' }, 503);
     }
+    try {
+      await recordFunnelEvent(env, {
+        site: FUNNEL_SITE,
+        event: 'paid',
+        source: parseAttributionSource(order.source),
+        orderId: order.id,
+        amountCents: priceCents,
+        currency,
+        meta: { plan: order.plan, provider: 'waffo', mode },
+        nowIso,
+      });
+    } catch {}
     return json({ received: true, duplicate, fulfilled: true });
   }
 
@@ -2529,6 +2717,20 @@ export async function handleDodoWebhook(request, env, deps = {}) {
       ).bind(plan.credits, nowIso, cc.id, order.id),
     ]);
     const claimed = batchRes && batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes > 0;
+    if (claimed) {
+      try {
+        await recordFunnelEvent(env, {
+          site: FUNNEL_SITE,
+          event: 'paid',
+          source: parseAttributionSource(order.source),
+          orderId: order.id,
+          amountCents: recordedAmount,
+          currency: recordedCurrency,
+          meta: { plan: order.plan, provider: 'dodo', mode },
+          nowIso,
+        });
+      } catch {}
+    }
     return json({ received: true, duplicate, fulfilled: claimed });
   }
 
@@ -2713,6 +2915,21 @@ export async function handleDodoWebhook(request, env, deps = {}) {
     }
     const subBatchRes = await env.DB.batch(subStmts);
     const subApplied = subBatchRes && subBatchRes[0] && subBatchRes[0].meta && subBatchRes[0].meta.changes > 0;
+    const orderPaidNow = order && order.status === 'pending' && subBatchRes && subBatchRes[3] && subBatchRes[3].meta && subBatchRes[3].meta.changes > 0;
+    if (orderPaidNow) {
+      try {
+        await recordFunnelEvent(env, {
+          site: FUNNEL_SITE,
+          event: 'paid',
+          source: parseAttributionSource(order.source),
+          orderId: order.id,
+          amountCents: recurringAmount ?? order.amount_cents,
+          currency: paidCurrency,
+          meta: { plan: order.plan, provider: 'dodo', mode },
+          nowIso,
+        });
+      } catch {}
+    }
 
     if (createdFreshCode) {
       const boundSub = await env.DB.prepare(
@@ -3555,6 +3772,9 @@ export default {
     try {
       if (pathname === '/api/health') {
         return request.method === 'GET' ? handleHealth(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/event') {
+        return request.method === 'POST' ? handleEvent(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/quota') {
         return request.method === 'GET' ? handleQuota(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);

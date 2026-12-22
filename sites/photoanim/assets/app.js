@@ -11,6 +11,93 @@
   var STORAGE_HISTORY = 'photoanim.history';
   var STORAGE_ORDERS = 'photoanim.orders';
   var STORAGE_PENDING_OPT = 'photoanim.pendingOptimize';
+  var STORAGE_SOURCE = 'photoanim.firstTouchSource';
+
+  function parseQueryParam(search, key) {
+    if (!search || typeof search !== 'string') return null;
+    var q = search.charAt(0) === '?' ? search.slice(1) : search;
+    var parts = q.split('&');
+    for (var i = 0; i < parts.length; i++) {
+      var eq = parts[i].indexOf('=');
+      var k = eq >= 0 ? parts[i].slice(0, eq) : parts[i];
+      if (k === key) {
+        try { return decodeURIComponent((eq >= 0 ? parts[i].slice(eq + 1) : '').replace(/\+/g, ' ')) || null; } catch (e) { return null; }
+      }
+    }
+    return null;
+  }
+
+  function referrerOrigin(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    try {
+      var u = new URL(raw);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin.slice(0, 256);
+    } catch (e) {}
+    return null;
+  }
+
+  function cleanLandingPage(pathname, search) {
+    var keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+    var kept = [];
+    for (var i = 0; i < keys.length; i++) {
+      var val = parseQueryParam(search, keys[i]);
+      if (val) {
+        try { kept.push(keys[i] + '=' + encodeURIComponent(Array.from(val).slice(0, 128).join(''))); } catch (e) {}
+      }
+    }
+    var p = (pathname || '/').split('?')[0].split('#')[0];
+    return (kept.length ? (p + '?' + kept.join('&')) : p).slice(0, 512);
+  }
+
+  function getFirstTouchSource() {
+    var existing = null;
+    try {
+      existing = JSON.parse(localStorage.getItem(STORAGE_SOURCE) || 'null');
+    } catch (e) {}
+    var loc = (typeof window !== 'undefined' && window.location) ? window.location : {};
+    var search = typeof loc.search === 'string' ? loc.search : '';
+    var pathname = typeof loc.pathname === 'string' ? loc.pathname : '/';
+    var current = {
+      referrer: referrerOrigin(typeof document !== 'undefined' ? document.referrer : ''),
+      utm_source: parseQueryParam(search, 'utm_source'),
+      utm_medium: parseQueryParam(search, 'utm_medium'),
+      utm_campaign: parseQueryParam(search, 'utm_campaign'),
+      utm_content: parseQueryParam(search, 'utm_content'),
+      utm_term: parseQueryParam(search, 'utm_term'),
+      landing_page: cleanLandingPage(pathname, search)
+    };
+    if (!existing || typeof existing !== 'object') {
+      existing = current;
+      try { localStorage.setItem(STORAGE_SOURCE, JSON.stringify(existing)); } catch (e) {}
+    } else if (!existing.utm_source && current.utm_source) {
+      existing.utm_source = current.utm_source;
+      existing.utm_medium = existing.utm_medium || current.utm_medium;
+      existing.utm_campaign = existing.utm_campaign || current.utm_campaign;
+      existing.utm_content = existing.utm_content || current.utm_content;
+      existing.utm_term = existing.utm_term || current.utm_term;
+      try { localStorage.setItem(STORAGE_SOURCE, JSON.stringify(existing)); } catch (e) {}
+    }
+    return existing;
+  }
+
+  function trackFunnelEvent(event, meta) {
+    try {
+      var loc = (typeof window !== 'undefined' && window.location) ? window.location : {};
+      var payload = {
+        event: event,
+        page_path: typeof loc.pathname === 'string' ? loc.pathname.slice(0, 512) : '/',
+        source: getFirstTouchSource()
+      };
+      if (meta && typeof meta === 'object') payload.meta = meta;
+      var req = fetch('/api/event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true
+      });
+      if (req && typeof req.catch === 'function') req.catch(function () {});
+    } catch (e) {}
+  }
 
   var MAX_FILE_BYTES = 2 * 1024 * 1024;
   var MAX_BATCH = 10;
@@ -548,6 +635,7 @@
 
   function runConversion() {
     if (!state.files.length) return;
+    trackFunnelEvent('tool_use', { mode: state.mode, count: state.files.length });
     syncDailyReset();
 
     var wasPaid = isPaid();
@@ -1138,7 +1226,7 @@
         return fetch('/api/checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ plan: plan, email: email, expectedMode: freshMode, token: token })
+          body: JSON.stringify({ plan: plan, email: email, expectedMode: freshMode, token: token, source: getFirstTouchSource() })
         })
           .then(function (r) {
             return r.json().catch(function () { return {}; }).then(function (j) {
@@ -1389,7 +1477,9 @@
 
     document.querySelectorAll('[data-checkout-plan]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        openCheckoutDrawer(btn.getAttribute('data-checkout-plan'));
+        var plan = btn.getAttribute('data-checkout-plan');
+        trackFunnelEvent('checkout_click', { plan: plan });
+        openCheckoutDrawer(plan);
       });
     });
 
@@ -1400,6 +1490,8 @@
       if (key) { try { localStorage.removeItem(key); } catch (e) {} }
       renderHistory();
     });
+
+    trackFunnelEvent('visit');
   }
 
   document.addEventListener('DOMContentLoaded', init);

@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS orders (
   provider TEXT NOT NULL DEFAULT 'dodo', -- 'dodo' | 'waffo': which checkout created the order
   waffo_session_id TEXT,               -- Waffo checkout session id (cs_...)
   waffo_order_id TEXT,                 -- Waffo order id (ORD_...), from the webhooks
-  waffo_payment_id TEXT                -- Waffo payment id (PAY_...) of the first charge
+  waffo_payment_id TEXT,               -- Waffo payment id (PAY_...) of the first charge
+  source TEXT                          -- JSON first-touch attribution { referrer, utm_*, landing_page }
 );
 CREATE INDEX IF NOT EXISTS orders_waffo_order ON orders (waffo_order_id);
 CREATE INDEX IF NOT EXISTS orders_email_mode ON orders (email, mode);
@@ -215,3 +216,25 @@ CREATE TABLE IF NOT EXISTS pending_refund_reviews (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS pending_refund_reviews_mode_status ON pending_refund_reviews (mode, status, created_at);
+
+-- Unified self-hosted funnel events (visit / tool_use / checkout_click / paid).
+CREATE TABLE IF NOT EXISTS funnel_events (
+  id TEXT PRIMARY KEY,
+  site TEXT NOT NULL,
+  event TEXT NOT NULL,
+  referrer TEXT,
+  utm_source TEXT,
+  utm_medium TEXT,
+  utm_campaign TEXT,
+  utm_content TEXT,
+  utm_term TEXT,
+  landing_page TEXT,
+  page_path TEXT,
+  order_id TEXT,
+  amount_cents INTEGER,
+  currency TEXT,
+  meta_json TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS funnel_events_event_created ON funnel_events (event, created_at);
+CREATE INDEX IF NOT EXISTS funnel_events_order ON funnel_events (order_id);

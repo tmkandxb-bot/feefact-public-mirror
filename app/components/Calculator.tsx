@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { calcProcessingFee, parseSale } from "../../lib/calc";
 import { formatMoney, type ProcessingFee } from "../../lib/fees";
+import { trackFunnelEvent } from "../../lib/funnel";
 import WaitlistGate from "./WaitlistGate";
 
 export default function Calculator({ fee }: { fee: ProcessingFee }) {
@@ -11,6 +12,7 @@ export default function Calculator({ fee }: { fee: ProcessingFee }) {
   const pathname = usePathname();
   const urlSale = searchParams.get("sale");
   const [sale, setSale] = useState(() => String(parseSale(urlSale)));
+  const toolTracked = useRef(false);
   useEffect(() => {
     setSale(current => parseSale(current) === parseSale(urlSale) ? current : String(parseSale(urlSale)));
   }, [urlSale]);
@@ -19,6 +21,10 @@ export default function Calculator({ fee }: { fee: ProcessingFee }) {
 
   function updateSale(value: string) {
     setSale(value);
+    if (!toolTracked.current) {
+      toolTracked.current = true;
+      trackFunnelEvent("tool_use", { tool: "calculator" });
+    }
     const params = new URLSearchParams(window.location.search);
     params.set("sale", String(parseSale(value)));
     window.history.replaceState(null, "", `${pathname}?${params.toString()}${window.location.hash}`);

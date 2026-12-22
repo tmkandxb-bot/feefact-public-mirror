@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { calcRow, COLUMNS, DEFAULT_RATES, parseCells, SAMPLE_TEXT, serializeCells, summarize } from "../../lib/batch";
 import { formatMoney } from "../../lib/fees";
+import { trackFunnelEvent } from "../../lib/funnel";
 import WaitlistGate from "./WaitlistGate";
 
 const formatPercent = (value: number) => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
@@ -12,11 +13,18 @@ const emptyRow = COLUMNS.map(() => "");
 export default function BatchSkuProfit() {
   // The table edits rows directly and only rewrites the text; re-parsing its own edits would trim what is being typed.
   const [{ text, rows }, setState] = useState(() => ({ text: SAMPLE_TEXT, rows: parseCells(SAMPLE_TEXT) }));
-  const setText = (next: string) => setState({ text: next, rows: parseCells(next) });
+  const toolTracked = useRef(false);
+  const noteToolUse = () => {
+    if (!toolTracked.current) {
+      toolTracked.current = true;
+      trackFunnelEvent("tool_use", { tool: "batch_sku_profit" });
+    }
+  };
+  const setText = (next: string) => { noteToolUse(); setState({ text: next, rows: parseCells(next) }); };
   const results = useMemo(() => rows.map(calcRow), [rows]);
   const summary = useMemo(() => summarize(results), [results]);
   const isSample = text === SAMPLE_TEXT;
-  const setRows = (next: string[][]) => setState({ text: serializeCells(next), rows: next });
+  const setRows = (next: string[][]) => { noteToolUse(); setState({ text: serializeCells(next), rows: next }); };
   const cell = "px-2 py-2 text-right tabular-nums";
 
   return <div>
