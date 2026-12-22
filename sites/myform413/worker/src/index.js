@@ -1,3 +1,4 @@
+import { handleEvent } from './funnel.js';
 // MyForm413 payment Worker: /api/checkout, /api/waffo-webhook, /api/order-status.
 // Filling the form stays free and local; only the export (PDF download) is paid.
 import { createCheckoutSession, verifyWebhookSignature } from './waffo.js';
@@ -240,9 +241,12 @@ export async function handleRecovery(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     try {
+      if (pathname === '/api/event') {
+        return request.method === 'POST' ? await handleEvent(request, env, { json, ctx }) : json({ error: 'Method not allowed.' }, 405);
+      }
       if (pathname === '/api/checkout') {
         return request.method === 'POST' ? await handleCheckout(request, env) : json({ error: 'Method not allowed.' }, 405);
       }
