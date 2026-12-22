@@ -241,3 +241,96 @@ test('replaying a signed Dodo payment.failed webhook notifies once', async () =>
   assert.match(sent[0].key, /pay_dodo_fail_1$/);
   assert.equal(countEmails(env, 'payment_failed'), 1);
 });
+
+test('replaying a Dodo subscription refund fallback without refund_id sends one email', async () => {
+  const env = envWithAlerts({
+    PAYMENT_PROVIDER: 'dodo',
+    DODO_PAYMENTS_API_KEY: 'fake-dodo-api-key',
+    DODO_PRODUCT_ID_CREDITS_200: 'pdt_test_credits_200',
+    DODO_PRODUCT_ID_PRO_MONTHLY: 'pdt_test_pro_monthly',
+  });
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes('resend.com')) {
+      sent.push({ key: init.headers['Idempotency-Key'], body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ id: 'email_1' }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 });
+  };
+  const checkoutRes = await handleCheckout(new Request('https://photoanim.net/api/checkout', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plan: 'pro_monthly', email: 'Buyer@Example.com', token: TOKEN }),
+  }), env, {
+    now: () => T0,
+    fetch: async () => new Response(JSON.stringify({
+      session_id: 'cks_dodo_fallback',
+      checkout_url: 'https://test.checkout.dodopayments.com/session/cks_dodo_fallback',
+    }), { status: 200 }),
+  });
+  assert.equal(checkoutRes.status, 200);
+  const order = await checkoutRes.json();
+
+  async function postDodo(eventObj, webhookId) {
+    const raw = JSON.stringify(eventObj);
+    const ts = Math.floor(T0 / 1000);
+    const sig = await signDodoWebhook(raw, webhookId, ts, DODO_SECRET);
+    return handleDodoWebhook(new Request('https://photoanim.net/api/dodo-webhook', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'webhook-id': webhookId,
+        'webhook-timestamp': String(ts),
+        'webhook-signature': sig,
+      },
+      body: raw,
+    }), env, { now: () => T0, fetch: fetchFn });
+  }
+
+  assert.equal((await postDodo({
+    type: 'subscription.active',
+    timestamp: new Date(T0).toISOString(),
+    data: {
+      subscription_id: 'sub_dodo_fallback',
+      product_id: 'pdt_test_pro_monthly',
+      recurring_pre_tax_amount: 999,
+      currency: 'USD',
+      next_billing_date: '2027-01-12T12:00:00Z',
+      customer: { email: 'buyer@example.com' },
+      metadata: { order_id: order.orderId },
+    },
+  }, 'msg_dodo_fallback_act')).status, 200);
+
+  // No subscription_payments row, and the order is not in an editable refund status,
+  // so refund.succeeded takes the subscription fallback branch.
+  env.DB._db.prepare('UPDATE orders SET status = ? WHERE id = ?').run('failed', order.orderId);
+
+  const refundEvent = {
+    type: 'refund.succeeded',
+    timestamp: new Date(T0 + 1000).toISOString(),
+    data: {
+      payment_id: 'pay_dodo_fallback',
+      amount: 999,
+      currency: 'USD',
+      is_partial: false,
+      subscription_id: 'sub_dodo_fallback',
+      metadata: { order_id: order.orderId },
+    },
+  };
+  const first = await (await postDodo(refundEvent, 'msg_dodo_fallback_ref_1')).json();
+  const replay = await (await postDodo(refundEvent, 'msg_dodo_fallback_ref_2')).json();
+  assert.equal(first.refunded, true);
+  assert.equal(first.duplicate, false);
+  assert.equal(replay.refunded, true);
+  const fallbackOrder = env.DB._db.prepare(
+    'SELECT status, refunded_amount_cents FROM orders WHERE id = ?'
+  ).get(order.orderId);
+  assert.equal(fallbackOrder.status, 'failed');
+  assert.equal(fallbackOrder.refunded_amount_cents, 0);
+  assert.equal(
+    env.DB._db.prepare('SELECT COUNT(*) AS n FROM subscription_payments').get().n,
+    0
+  );
+  const refundMails = sent.filter(s => String(s.body.subject || '').includes('Refund succeeded'));
+  assert.equal(refundMails.length, 1);
+  assert.equal(countEmails(env, 'refund_succeeded'), 1);
+});

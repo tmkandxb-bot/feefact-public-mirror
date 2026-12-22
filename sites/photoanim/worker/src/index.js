@@ -3311,7 +3311,22 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           }
 
           // Fallback when neither subscription_payments nor an editable order exists
-          await env.DB.batch([
+          const fallbackOrderId = (curOrder && curOrder.id) || null;
+          // Payment SQL stays unchanged. A missing refund_id falls back to webhook-id, so a
+          // replay under a new webhook-id inserts another processed_refunds row. Gate the
+          // alert on both a real insert and any earlier receipt for this payment/order.
+          let priorFallbackReceipt = null;
+          if (paymentId) {
+            priorFallbackReceipt = await env.DB.prepare(
+              'SELECT 1 FROM processed_refunds WHERE payment_id = ?1'
+            ).bind(paymentId).first();
+          }
+          if (!priorFallbackReceipt && fallbackOrderId) {
+            priorFallbackReceipt = await env.DB.prepare(
+              'SELECT 1 FROM processed_refunds WHERE order_id = ?1'
+            ).bind(fallbackOrderId).first();
+          }
+          const fallbackRes = await env.DB.batch([
             env.DB.prepare(
               `INSERT INTO webhook_events (webhook_id, event_type, mode, order_ref, payload, received_at)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -3323,15 +3338,20 @@ export async function handleDodoWebhook(request, env, deps = {}) {
                ON CONFLICT(refund_id) DO NOTHING`
             ).bind(refundId, (curOrder && curOrder.id) || null, paymentId || null, subReceiptAmount, subReceiptCurrency, subReceiptIsPartial ? 1 : 0, nowIso),
           ]);
-          await alertDodo({
-            eventType: 'refund_succeeded',
-            sourceEventId: refundId,
-            orderId: (curOrder && curOrder.id) || orderRef || null,
-            amountCents: subReceiptAmount,
-            currency: subReceiptCurrency,
-            source: curOrder ? curOrder.source || null : null,
-            details: { partial: subReceiptIsPartial, subscription: true },
-          });
+          const refundInserted = Number(
+            (fallbackRes && fallbackRes[1] && fallbackRes[1].meta && fallbackRes[1].meta.changes) || 0
+          ) > 0;
+          if (refundInserted && !priorFallbackReceipt) {
+            await alertDodo({
+              eventType: 'refund_succeeded',
+              sourceEventId: refundId,
+              orderId: fallbackOrderId || orderRef || null,
+              amountCents: subReceiptAmount,
+              currency: subReceiptCurrency,
+              source: curOrder ? curOrder.source || null : null,
+              details: { partial: subReceiptIsPartial, subscription: true },
+            });
+          }
           return json({
             received: true,
             duplicate: false,
