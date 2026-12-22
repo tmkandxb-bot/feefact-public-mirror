@@ -2,17 +2,75 @@ import type { Metadata } from "next";
 import { fbtFeePerUnit, fbtRateCard, findFbtTier } from "../../lib/fbt";
 import { verifiedOn } from "../../lib/feeChanges";
 import { formatMoney } from "../../lib/fees";
-import { compareSellerShippedWithFbt, keptAfterShipping, priceToKeep, referralRates, shippingExample } from "../../lib/shipping";
+import { compareSellerShippedWithFbt, compareShippingInversion, keptAfterShipping, priceToKeep, referralRates, shippingExample, shippingInversionExample } from "../../lib/shipping";
 
 const title = "TikTok Shop Shipping Fees: Who Pays? (2026)";
 
 export const metadata: Metadata = {
   title,
-  description: "Who pays for shipping on TikTok Shop — buyer, seller or FBT — and what each setup does to your profit. Includes the Fulfilled by TikTok (FBT) rate card effective November 1, 2026.",
+  description: "Who pays for shipping on TikTok Shop — buyer, seller or FBT — what each setup does to your profit, and what TikTok Shop officially says about excessive shipping fee violations and appeals.",
   alternates: { canonical: "https://feefact.com/tiktok-shop-shipping-fees/" },
 };
 
 const referralSource = "https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en";
+const officialSources = {
+  fairPricing: {
+    label: "Fair Pricing Policy",
+    updated: "November 9, 2026",
+    url: "https://seller-us.tiktok.com/university/essay?knowledge_id=8519326693148462&lang=en",
+  },
+  productPricingGuide: {
+    label: "Your Guide to Product Pricing",
+    updated: "December 11, 2026",
+    url: "https://seller-us.tiktok.com/university/essay?knowledge_id=5486313366537997&lang=en",
+  },
+  warehouseShipping: {
+    label: "Set Up Warehouse & Shipping",
+    updated: "December 12, 2026",
+    url: "https://seller-us.tiktok.com/university/essay?knowledge_id=6837882170099457&lang=en",
+  },
+  policyPulseNov2026: {
+    label: "Policy Pulse (November 2026)",
+    updated: "December 11, 2026",
+    url: "https://seller-us.tiktok.com/university/essay?knowledge_id=6747273381791534&lang=en",
+  },
+  customShippingTemplate: {
+    label: "Custom Shipping Fee Template",
+    updated: "December 13, 2026",
+    url: "https://seller-us.tiktok.com/university/essay?knowledge_id=5671525890639617&lang=en",
+  },
+  estimatedShippingUpdate: {
+    label: "TikTok Shipping Estimated Shipping Fees Calculation Update",
+    updated: "December 11, 2026",
+    url: "https://seller-us.tiktok.com/university/essay?knowledge_id=3535967017469702&lang=en",
+  },
+  usLogisticsOverview: {
+    label: "TikTok Shop US Logistics Services Overview",
+    updated: "December 18, 2026",
+    url: "https://seller-us.tiktok.com/university/essay?knowledge_id=6734735776089869&lang=en",
+  },
+  sellerEnforcement: {
+    label: "Seller Enforcement Policy",
+    updated: "October 9, 2026",
+    url: "https://seller-us.tiktok.com/university/essay?knowledge_id=2380042836166443&lang=en",
+  },
+  howToAppeal: {
+    label: "How to appeal a violation",
+    updated: "January 16, 2025",
+    url: "https://seller-us.tiktok.com/university/essay?knowledge_id=2683575734798126&lang=en",
+  },
+  whatToDoViolation: {
+    label: "What To Do When You Receive A Violation",
+    updated: "May 25, 2026",
+    url: "https://seller-us.tiktok.com/university/essay?knowledge_id=6291506660427575&lang=en",
+  },
+} as const;
+const extLink = "font-semibold text-indigo-700 underline";
+
+function OfficialLink({ id }: { id: keyof typeof officialSources }) {
+  const source = officialSources[id];
+  return <a className={extLink} href={source.url} rel="noopener noreferrer" target="_blank">{source.label}</a>;
+}
 const percent = (rate: number, digits = 0) => `${(rate * 100).toFixed(digits).replace(/\.0$/, "")}%`;
 const longDate = (isoDate: string) => new Date(`${isoDate}T00:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
 
@@ -20,15 +78,19 @@ const card = "mt-8 rounded-2xl border bg-white p-6 sm:p-8";
 const body = "mt-4 leading-relaxed text-slate-700";
 const num = "py-2 pl-4 text-right tabular-nums";
 
-function MoneyTable({ caption, columns, rows }: { caption: string; columns: string[]; rows: { label: string; values: string[]; total?: boolean }[] }) {
-  return <div className="mt-6 overflow-x-auto"><table className="w-full text-left text-sm">
+function ScrollHint() {
+  return <p data-scroll-hint className="mt-4 text-xs text-slate-500 sm:hidden">Scroll horizontally to see all columns →</p>;
+}
+
+function MoneyTable({ caption, columns, rows, scrollHint = false }: { caption: string; columns: string[]; rows: { label: string; values: string[]; total?: boolean }[]; scrollHint?: boolean }) {
+  return <>{scrollHint ? <ScrollHint /> : null}<div className={`${scrollHint ? "mt-2" : "mt-6"} overflow-x-auto`}><table className="w-full text-left text-sm">
     <caption className="sr-only">{caption}</caption>
     <thead><tr className="border-b text-slate-500"><td />{columns.map(column => <th key={column} scope="col" className={num}>{column}</th>)}</tr></thead>
     <tbody>{rows.map(row => <tr key={row.label} className={`border-b last:border-0 ${row.total ? "font-semibold" : ""}`}>
       <th scope="row" className="py-2 font-normal">{row.label}</th>
       {row.values.map((value, index) => <td key={index} className={num}>{value}</td>)}
     </tr>)}</tbody>
-  </table></div>;
+  </table></div></>;
 }
 
 export default function ShippingFeesPage() {
@@ -49,6 +111,8 @@ export default function ShippingFeesPage() {
   const effective = longDate(fbtRateCard.effectiveDate);
   const { actualWeightOnly, dimensionalDivisor, maxItemLb, maxSideInches } = fbtRateCard;
   const twoUnitFee = fbtFeePerUnit(itemWeightOz / 16, 2)!;
+  const inv = shippingInversionExample;
+  const inversion = compareShippingInversion(inv);
 
   const faqs = [
     { question: "Who pays for shipping on TikTok Shop?", answer: "It depends on how you set the listing up. With buyer-paid shipping, the buyer pays a shipping charge at checkout — but if your actual carrier cost is higher, you absorb the difference. With free shipping, you absorb the whole cost. Either way, your real shipping cost is a number from your carrier, not from TikTok." },
@@ -57,6 +121,10 @@ export default function ShippingFeesPage() {
     { question: "How is FBT billable weight worked out?", answer: `If the item weighs ${actualWeightOnly.maxLb} lb or less and its length × width × height is ${actualWeightOnly.maxCubicInches} cubic inches or less, FBT bills on actual weight. Otherwise it bills on the greater of actual weight and dimensional weight (length × width × height in inches ÷ ${dimensionalDivisor}).` },
     { question: "Why does free shipping hurt low-priced items more?", answer: `Because shipping is a fixed cost per order while the price is not. A ${formatMoney(carrierCost)} shipping cost is ${percent(carrierCost / lowest, 1)} of a ${formatMoney(lowest)} item but only ${percent(carrierCost / highest, 1)} of a ${formatMoney(highest)} item.` },
     { question: "How do I find my real average shipping cost per order?", answer: "Take what you actually paid carriers over a recent period — a month is a good window — and divide it by the number of orders shipped in that same period. That average is your number: it already reflects your real weights, zones and surcharges." },
+    { question: "What does TikTok Shop consider an excessive shipping fee?", answer: "Under the US Fair Pricing Policy (updated November 9, 2026), shipping fees must be fair, accurate, aligned with reasonable delivery costs, and within TikTok Shop's allowed range based on public carrier rates, reasonable handling costs, and customer expectations. TikTok Shop cites a $4.99 t-shirt with a $19.99 shipping fee as an illustrative example ('such as'), not a hard pass/fail line. Specific dollar caps, percentage thresholds, and the detection algorithm are not officially published." },
+    { question: "If my buyer shipping charge is below my actual carrier cost or TikTok's shipping calculator, am I safe from a violation?", answer: "Not necessarily. TikTok Shop's shipping fee calculator is officially described as an estimate only, and TikTok Shop does not state that the calculator estimate or your own carrier invoice is the benchmark for excessive-shipping enforcement. Templates above the allowed range cannot be saved, and existing fees flagged as excessive trigger a warning with 7 calendar days to correct before product or warehouse-linked deactivation." },
+    { question: "How do I appeal or dispute an excessive shipping fee violation?", answer: "TikTok Shop has not published a rule banning appeals for excessive shipping violations, but the Fair Pricing Policy notes that appeal availability may vary by violation, prior history, and enforcement action. General violation appeals run through Seller Center > Shop Health > Violation Records > View & Appeal (30 days for a first appeal, 15 days for a second, up to 2 appeals; 12–72 hours for immediate-enforcement violations). For excessive shipping specifically, TikTok Shop's pricing and warehouse guides also direct sellers to submit a ticket with supporting documentation via Help Center > Create Ticket > New Ticket. Which exact deadline, ticket limit, or document list applies to excessive shipping is not officially stated." },
+    { question: "Does my actual carrier cost change the TikTok Shop referral fee?", answer: "No (derived from the official referral fee formula). TikTok Shop calculates the US referral fee on customer payment plus platform discount minus tax, which includes the shipping fee paid by the customer — not what you pay your carrier. Your actual carrier cost is a separate seller expense, and referral fee rules are separate from excessive shipping enforcement." },
   ];
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
@@ -64,7 +132,7 @@ export default function ShippingFeesPage() {
     <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-indigo-700">TikTok Shop US</p>
     <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
     <p className="mt-5 text-lg text-slate-600">Shipping is the fee that is not called a fee. Whether the buyer pays it at checkout or you bury it in the price, it comes out of the same order — here is the math.</p>
-    <p className="mt-3 text-sm text-slate-500">Referral fee last verified: {verifiedOn} · FBT rate card effective {effective}</p>
+    <p className="mt-3 text-sm text-slate-500">Referral fee last verified: {verifiedOn} · FBT rate card effective {effective} · Excessive shipping rules verified December 19, 2026</p>
     <p className="mt-6 font-semibold leading-relaxed">The short answer: somebody always pays for shipping — if the buyer doesn&apos;t pay it at checkout, it comes out of your price. In the worked example on this page (a {formatMoney(price)} item with a {formatMoney(carrierCost)} actual shipping cost), charging the buyer leaves you {formatMoney(buyerPaid.kept)}; absorbing it yourself leaves {formatMoney(freeShipping.kept)}.</p>
 
     <section className={card} aria-labelledby="ways-heading">
@@ -76,7 +144,7 @@ export default function ShippingFeesPage() {
 
     <section className={card} aria-labelledby="example-heading">
       <h2 id="example-heading" className="text-2xl font-bold">Worked example: the same product, two shipping setups</h2>
-      <p className={body}>Example product priced at <strong>{formatMoney(price)}</strong>, your actual carrier cost is <strong>{formatMoney(carrierCost)}</strong> per order (example — your cost is your number), and the referral fee is the verified US baseline of <strong>{percent(rate)}</strong>. TikTok Shop charges it on what the customer pays, <strong>including buyer-paid shipping</strong> (<a className="font-semibold text-indigo-700 underline" href={referralSource} rel="noopener noreferrer" target="_blank">TikTok Shop Academy: Category Referral Rates</a>), so it is <strong>{formatMoney(buyerPaid.referralFee)}</strong> on {formatMoney(buyerPaid.collected)} when the buyer pays shipping and <strong>{formatMoney(freeShipping.referralFee)}</strong> on {formatMoney(freeShipping.collected)} with free shipping. The example assumes no platform discount or tax.</p>
+      <p className={body}>Example product priced at <strong>{formatMoney(price)}</strong>, your actual carrier cost is <strong>{formatMoney(carrierCost)}</strong> per order (example — your cost is your number), and the referral fee is the verified US baseline of <strong>{percent(rate)}</strong>. TikTok Shop charges it on what the customer pays, <strong>including buyer-paid shipping</strong> (<a className="font-semibold text-indigo-700 underline" href={referralSource} rel="noopener noreferrer" target="_blank">TikTok Shop Academy: Category Referral Rates</a>), so it is <strong>{formatMoney(buyerPaid.referralFee)}</strong> on {formatMoney(buyerPaid.collected)} when the buyer pays shipping and <strong>{formatMoney(freeShipping.referralFee)}</strong> on {formatMoney(freeShipping.collected)} with free shipping. Derived from that official formula, the referral fee base counts the shipping paid by the buyer, not what the seller pays the carrier. The example assumes no platform discount or tax.</p>
       <MoneyTable caption="Buyer-paid shipping compared with free shipping" columns={[`A: Buyer pays ${formatMoney(buyerShippingCharge)} shipping`, "B: Free shipping"]} rows={[
         { label: "Collected from buyer", values: [formatMoney(buyerPaid.collected), formatMoney(freeShipping.collected)] },
         { label: `− Referral fee (${percent(rate)})`, values: [formatMoney(buyerPaid.referralFee), formatMoney(freeShipping.referralFee)] },
@@ -126,7 +194,8 @@ export default function ShippingFeesPage() {
         <li><strong>Size limit.</strong> An item can weigh up to {maxItemLb} lb, with no side longer than {maxSideInches} inches.</li>
         <li>A few heavier tiers cost less than the tier just below them (for example {findFbtTier(81)!.label} at {formatMoney(fbtFeePerUnit(81)!)} versus {findFbtTier(80)!.label} at {formatMoney(fbtFeePerUnit(80)!)}). That is how the official card is published.</li>
       </ul>
-      <div className="mt-6 max-h-[32rem] overflow-auto rounded-lg border" tabIndex={0} role="region" aria-label="FBT fulfillment fee rate table, scrollable">
+      <ScrollHint />
+      <div className="mt-6 max-h-[32rem] overflow-auto rounded-lg border max-sm:mt-2" tabIndex={0} role="region" aria-label="FBT fulfillment fee rate table, scrollable">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">FBT fulfillment fee per unit by billable weight and units in the order, effective {effective}</caption>
           <thead className="sticky top-0 bg-slate-100"><tr><th scope="col" className="px-4 py-2">Billable weight</th>{fbtRateCard.orderSizes.map(size => <th key={size} scope="col" className={`${num} pr-4`}>{size}<span className="block text-xs font-normal text-slate-500">per unit</span></th>)}</tr></thead>
@@ -143,6 +212,62 @@ export default function ShippingFeesPage() {
         { label: "Kept, before product cost", values: [formatMoney(fbt.sellerShipped.kept), formatMoney(fbt.fbt.kept)], total: true },
       ]} />
       <p className={body}>In this example FBT leaves {formatMoney(Math.abs(fbt.difference))} {fbt.difference >= 0 ? "more" : "less"} per order — but only the FBT figure is a published rate. The {formatMoney(carrierCost)} is an example: put your own average carrier cost, plus what you spend on boxes and packing, in the seller-shipped column. If the buyer orders two of the item, FBT charges {formatMoney(twoUnitFee)} per unit ({formatMoney(twoUnitFee * 2)} for the order). FBT storage is charged separately, so add it for stock that sits.</p>
+    </section>
+
+    <section className={card} aria-labelledby="excessive-shipping-heading">
+      <h2 id="excessive-shipping-heading" className="text-2xl font-bold">Excessive shipping fee violations: what TikTok Shop officially says</h2>
+      <p className={body}>TikTok Shop regulates buyer-facing shipping charges under its US <OfficialLink id="fairPricing" /> (updated {officialSources.fairPricing.updated}; sellers sometimes refer to this informally as a &quot;fair trade&quot; policy, but the official policy name is the <strong>Fair Pricing Policy</strong>). Under that policy, shipping fees are treated as part of the overall product cost and must remain &quot;fair, accurate, and aligned with reasonable delivery costs&quot; across standard, pre-order, backorder, made-to-order, and custom handling time orders (<OfficialLink id="policyPulseNov2026" />, updated {officialSources.policyPulseNov2026.updated}).</p>
+
+      <h3 className="mt-6 text-lg font-semibold text-slate-900">1. Official standard, example, and enforcement timeline</h3>
+      <ul className="mt-3 list-disc space-y-2 pl-5 leading-relaxed text-slate-700">
+        <li><strong>Allowed range &amp; template save block.</strong> Shipping fees must fall within TikTok Shop&apos;s allowed range, determined based on public carrier rates, reasonable handling costs, and customer expectations of shipping costs (<OfficialLink id="fairPricing" />). When creating or editing a shipping template, if the fee exceeds that range, <strong>the template cannot be saved</strong> (<OfficialLink id="warehouseShipping" />, updated {officialSources.warehouseShipping.updated}). Setting a rate above the recommended range can also reduce visibility in search results and Shop Tab.</li>
+        <li><strong>Official example (not a published threshold).</strong> The policy prohibits &quot;excessive or unconventional shipping fees, such as costs that are higher than the product price (for example, a $4.99 t-shirt with a $19.99 shipping fee)&quot; (<OfficialLink id="fairPricing" />; <OfficialLink id="productPricingGuide" />, updated {officialSources.productPricingGuide.updated}). That phrasing (&quot;such as&quot;) is an <strong>illustrative example, not a published pass/fail line</strong>.</li>
+        <li><strong>7-calendar-day warning and deactivation.</strong> Existing shipping fees determined to be excessive, abnormal, or inconsistent with policy receive a <strong>warning with 7 calendar days to correct</strong>. If no action is taken within 7 days, TikTok Shop may deactivate affected products or listings — and the <OfficialLink id="warehouseShipping" /> and <OfficialLink id="productPricingGuide" /> guides state that <strong>all products linked to the affected warehouse may be deactivated</strong>. TikTok Shop also reserves the right to refund excessive shipping fees (<OfficialLink id="fairPricing" />). Note: the 7-day correction window is a cure period, <strong>not</strong> an appeal deadline.</li>
+        <li><strong>No hiding product profit in shipping.</strong> Custom shipping fees must not be used to replace product price or carry product profit (<OfficialLink id="customShippingTemplate" />, updated {officialSources.customShippingTemplate.updated}). Beginning <strong>November 12, 2026 (Pacific Time)</strong> for TikTok Shipping orders (Standard Delivery, CBT, Express), TikTok Shop may determine a violation if a seller intentionally charges shoppers excessive shipping fees to generate profit — including setting unreasonable fees, providing inaccurate product weights, or improperly changing weights (<OfficialLink id="estimatedShippingUpdate" />, updated {officialSources.estimatedShippingUpdate.updated}).</li>
+      </ul>
+
+      <h3 className="mt-6 text-lg font-semibold text-slate-900">2. Shipping fee calculator vs. actual logistics cost</h3>
+      <p className={body}>For TikTok Shipping, a custom shipping fee template only determines what the buyer pays at checkout; the seller&apos;s logistics cost is still settled on the applicable rate card, using the greater of actual weight and dimensional weight (length × width × height in inches ÷ 166) (<OfficialLink id="customShippingTemplate" />; <OfficialLink id="usLogisticsOverview" />, updated {officialSources.usLogisticsOverview.updated}). TikTok Shop explicitly states that its shipping fee calculator provides an <strong>estimate only</strong> and that final logistics charges may be adjusted after the carrier weighs and measures the package.</p>
+
+      <h3 className="mt-6 text-lg font-semibold text-slate-900">3. Official appeal and support ticket paths</h3>
+      <ul className="mt-3 list-disc space-y-2 pl-5 leading-relaxed text-slate-700">
+        <li><strong>General violation appeal path.</strong> Under the <OfficialLink id="sellerEnforcement" /> (updated {officialSources.sellerEnforcement.updated}) and <OfficialLink id="howToAppeal" /> (updated {officialSources.howToAppeal.updated}), sellers appeal via <strong>Seller Center &gt; Shop Health &gt; Violation Records &gt; View &amp; Appeal &gt; Appeal</strong>. Standard timelines allow a first appeal within <strong>30 days</strong> of notification and a second appeal within <strong>15 days</strong> of a first rejection, capped at <strong>2 appeals per violation</strong> (immediate-enforcement violations carry a <strong>12–72 hour</strong> window depending on the violation). Under <OfficialLink id="whatToDoViolation" /> (updated {officialSources.whatToDoViolation.updated}), seeing only a &quot;View&quot; button means either a warning with no enforcement action taken or that the appeal/correction window has closed.</li>
+        <li><strong>Excessive-shipping ticket path.</strong> Both <OfficialLink id="productPricingGuide" /> and <OfficialLink id="warehouseShipping" /> direct sellers who believe a blocked template or excessive-shipping warning is justified to submit a ticket with supporting documentation via <strong>Help Center &gt; Create Ticket &gt; New Ticket</strong>; the <OfficialLink id="estimatedShippingUpdate" /> likewise directs sellers to contact Seller Support in Seller Center with an explanation and supporting documentation.</li>
+        <li><strong>Appeal availability varies.</strong> The <OfficialLink id="fairPricing" /> states that &quot;appeal availability may vary depending on the nature of the violation, prior history, and the enforcement action in question.&quot;</li>
+      </ul>
+
+      <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950">
+        <p className="font-semibold">What TikTok Shop has NOT officially stated (unconfirmed)</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          <li><strong>No published cap, ratio, or algorithm:</strong> TikTok Shop does not publish specific dollar limits, shipping-to-price percentage thresholds, or its excessive-shipping detection algorithm.</li>
+          <li><strong>Calculator is not stated as a compliance benchmark:</strong> TikTok Shop does not state that charging less than the shipping calculator estimate — or less than your own carrier cost — prevents an excessive shipping violation.</li>
+          <li><strong>No published rule banning appeals for excessive shipping:</strong> TikTok Shop has not published a blanket &quot;cannot appeal&quot; rule for excessive shipping, nor does it guarantee appeal eligibility. Which exact deadline applies to excessive shipping, whether support tickets have a count limit, and whether specific proofs (such as carrier invoices) are required are <strong>not officially stated</strong>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section className={card} aria-labelledby="shipping-cost-inversion-heading">
+      <h2 id="shipping-cost-inversion-heading" className="text-2xl font-bold">Illustrative Example: When buyer shipping is lower than your actual carrier cost</h2>
+      <p className={body}><strong>Illustrative Example (not published TikTok Shop rates or compliance thresholds).</strong> Sellers sometimes charge buyers less for shipping than their actual carrier cost, then wonder what happens to profit and referral fees if they lower buyer-facing shipping further. Note that referral fee calculation and excessive shipping enforcement are <strong>two separate policy frameworks</strong> — TikTok Shop does not state any causal link between the referral fee base and excessive shipping reviews.</p>
+      <p className={body}>In this illustrative scenario, an item is priced at <strong>{formatMoney(inv.price)}</strong>, the buyer pays <strong>{formatMoney(inv.buyerShippingCharge)}</strong> shipping, your actual carrier cost is <strong>{formatMoney(inv.actualCarrierCost)}</strong> (a {formatMoney(inversion.currentShortfall)} shipping shortfall you already absorb), and the US baseline referral fee is <strong>{percent(inv.referralRate)}</strong> (<a className={extLink} href={referralSource} rel="noopener noreferrer" target="_blank">Category Referral Rates</a>, updated December 1, 2026). Compare keeping the setup as-is against lowering buyer shipping by {formatMoney(inversion.shippingCut)} to {formatMoney(inv.loweredShippingCharge)}:</p>
+      <MoneyTable
+        scrollHint
+        caption="Illustrative comparison of cost-inverted buyer shipping vs. rebalancing shipping into item price or cutting shipping alone"
+        columns={[
+          `A: Current (${formatMoney(inv.price)} + ${formatMoney(inv.buyerShippingCharge)} ship)`,
+          `B: Rebalance (${formatMoney(inversion.offsetPrice)} + ${formatMoney(inv.loweredShippingCharge)} ship)`,
+          `C: Cut shipping only (${formatMoney(inv.price)} + ${formatMoney(inv.loweredShippingCharge)} ship)`,
+        ]}
+        rows={[
+          { label: "Collected from buyer (referral fee base)", values: [formatMoney(inversion.current.collected), formatMoney(inversion.rebalanced.collected), formatMoney(inversion.cutOnly.collected)] },
+          { label: `− Referral fee (${percent(inv.referralRate)})`, values: [formatMoney(inversion.current.referralFee), formatMoney(inversion.rebalanced.referralFee), formatMoney(inversion.cutOnly.referralFee)] },
+          { label: "− Actual carrier cost (seller expense)", values: [formatMoney(inv.actualCarrierCost), formatMoney(inv.actualCarrierCost), formatMoney(inv.actualCarrierCost)] },
+          { label: "Seller shipping shortfall (carrier − buyer paid)", values: [formatMoney(inversion.currentShortfall), formatMoney(inversion.loweredShortfall), formatMoney(inversion.loweredShortfall)] },
+          { label: "Kept, before product cost", values: [formatMoney(inversion.current.kept), formatMoney(inversion.rebalanced.kept), formatMoney(inversion.cutOnly.kept)], total: true },
+        ]}
+      />
+      <p className={body}><strong>Derived from the official formula:</strong> because the US referral fee is calculated on customer payment plus platform discount minus tax — which includes <strong>buyer-paid shipping</strong>, not your actual carrier cost — shifting {formatMoney(inversion.shippingCut)} from shipping into the item price (setup B) leaves the buyer&apos;s total ({formatMoney(inversion.rebalanced.collected)}), the referral fee ({formatMoney(inversion.rebalanced.referralFee)}), and what you keep ({formatMoney(inversion.rebalanced.kept)}) unchanged. Cutting buyer shipping without raising the item price (setup C) trims the referral fee by {formatMoney(inversion.cutOnlyReferralDiff)}, but reduces what you keep by <strong>{formatMoney(inversion.cutOnlyKeptDrop)} per order</strong>.</p>
+      <p className={body}><strong>Policy caution:</strong> if you adjust shipping and item prices, keep both compliant with the <OfficialLink id="fairPricing" /> and <OfficialLink id="customShippingTemplate" /> rules — offering free or low shipping alongside an inflated product price to mislead buyers is prohibited, and shipping fees must reflect reasonable delivery costs rather than replacing product price or carrying product profit.</p>
     </section>
 
     <section className={card} aria-labelledby="margin-heading">

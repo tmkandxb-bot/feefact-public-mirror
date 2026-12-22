@@ -70,7 +70,7 @@ export default function ReferralFeePage() {
       <h2 id="base-heading" className="text-2xl font-bold">How the referral fee is calculated</h2>
       <p className="mt-4 rounded-xl bg-slate-50 p-4 font-semibold">Referral fee = referral fee rate × (customer payment + platform discount − tax)</p>
       <ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-slate-700">
-        <li><strong>Shipping counts.</strong> The official page states that the base includes the shipping fee paid by the customer.</li>
+        <li><strong>Shipping counts.</strong> The official page states that the base includes the shipping fee paid by the customer. Derived from that formula, the base counts what the buyer pays for shipping — not what the seller actually pays the carrier (see the <a className={link} href="/tiktok-shop-shipping-fees/#shipping-cost-inversion-heading">shipping cost inversion example</a>).</li>
         <li><strong>Platform discounts count.</strong> A discount TikTok funds is added back to the base.</li>
         <li><strong>Tax does not count.</strong> It is subtracted from the base.</li>
       </ul>
