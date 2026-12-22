@@ -38,3 +38,36 @@ export function compareSellerShippedWithFbt({ price, carrierCost, itemWeightOz }
   const fbt = keptAfterShipping({ price, shippingCost: fbtFee });
   return { sellerShipped, fbt, difference: roundCents(fbt.kept - sellerShipped.kept) };
 }
+
+export const liveAuctionPolicy = {
+  window: "October 1, 2026 – December 31, 2026 (PT)",
+  newAuctionSellerRate: 0.04,
+  qualifyingExistingSellerRate: 0.03,
+  weeklyGmvCap: 400_000,
+  sourceUrl: "https://seller-us.tiktok.com/university/essay?knowledge_id=6219480922474258",
+  sourceUpdated: "December 4, 2026",
+  guidelinesUrl: "https://seller-us.tiktok.com/university/essay?knowledge_id=6110392477746958",
+  fairPricingUrl: "https://seller-us.tiktok.com/university/essay?knowledge_id=8519326693148462",
+} as const;
+
+// Illustrative low-ticket scenario ($15 order, ~$3 thin margin) for comparing free shipping vs buyer-paid shipping.
+export const lowTicketAuctionExample = {
+  freeShippingPrice: 15.0,
+  sameTotalBuyerPaidPrice: 11.01,
+  buyerShippingCharge: 3.99,
+  carrierCost: 3.99,
+  productCost: 7.11,
+} as const;
+
+export function compareLowTicketShipping(referralRate: number = referralRates.verified) {
+  const { freeShippingPrice, sameTotalBuyerPaidPrice, buyerShippingCharge, carrierCost, productCost } = lowTicketAuctionExample;
+  const freeShipping = keptAfterShipping({ price: freeShippingPrice, shippingCost: carrierCost, referralRate });
+  const sameTotalBuyerPaid = keptAfterShipping({ price: sameTotalBuyerPaidPrice, shippingCost: carrierCost, buyerShippingCharge, referralRate });
+  const unchangedPricePlusShipping = keptAfterShipping({ price: freeShippingPrice, shippingCost: carrierCost, buyerShippingCharge, referralRate });
+  const net = (kept: number) => roundCents(kept - productCost);
+  return {
+    freeShipping: { ...freeShipping, net: net(freeShipping.kept) },
+    sameTotalBuyerPaid: { ...sameTotalBuyerPaid, net: net(sameTotalBuyerPaid.kept) },
+    unchangedPricePlusShipping: { ...unchangedPricePlusShipping, net: net(unchangedPricePlusShipping.kept) },
+  };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amazonDimensionalWeightOz, amazonFba, amazonReferralCategories, amazonStandardSizeTier, calcAmazonReferralFee, calcAmazonRefundAdminFee, compareFeeStacks } from "./amazon";
+import { amazonDimensionalWeightOz, amazonFba, amazonReferralCategories, amazonStandardSizeTier, calcAmazonCouponFee, calcAmazonReferralFee, calcAmazonRefundAdminFee, compareFeeStacks } from "./amazon";
 
 const category = (name: string) => amazonReferralCategories.find(entry => entry.category === name)!;
 
@@ -66,5 +66,20 @@ describe("amazonStandardSizeTier", () => {
     expect(amazonStandardSizeTier(320, [18, 14, 8])).toBe("Large standard");
     expect(amazonStandardSizeTier(12, [18.5, 6, 1])).toBeUndefined();
     expect(amazonStandardSizeTier(321, [9, 6, 1])).toBeUndefined();
+  });
+});
+
+describe("calcAmazonCouponFee", () => {
+  it("charges $5 upfront plus 2.5% of redeemed coupon sales", () => {
+    expect(calcAmazonCouponFee(0)).toEqual({ upfront: 5, variable: 0, total: 5, capped: false });
+    expect(calcAmazonCouponFee(2500)).toEqual({ upfront: 5, variable: 62.5, total: 67.5, capped: false });
+  });
+
+  it("caps the variable coupon fee at $2,000", () => {
+    expect(calcAmazonCouponFee(100_000)).toEqual({ upfront: 5, variable: 2000, total: 2005, capped: true });
+  });
+
+  it("rejects invalid sales inputs", () => {
+    expect(() => calcAmazonCouponFee(-10)).toThrow(RangeError);
   });
 });

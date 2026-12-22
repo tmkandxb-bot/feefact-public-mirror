@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { fbtFeePerUnit, fbtRateCard, findFbtTier } from "../../lib/fbt";
 import { verifiedOn } from "../../lib/feeChanges";
 import { formatMoney } from "../../lib/fees";
-import { compareSellerShippedWithFbt, keptAfterShipping, priceToKeep, referralRates, shippingExample } from "../../lib/shipping";
+import { compareLowTicketShipping, compareSellerShippedWithFbt, keptAfterShipping, liveAuctionPolicy, lowTicketAuctionExample, priceToKeep, referralRates, shippingExample } from "../../lib/shipping";
 
 const title = "TikTok Shop Shipping Fees: Who Pays? (2026)";
 
@@ -49,6 +50,7 @@ export default function ShippingFeesPage() {
   const effective = longDate(fbtRateCard.effectiveDate);
   const { actualWeightOnly, dimensionalDivisor, maxItemLb, maxSideInches } = fbtRateCard;
   const twoUnitFee = fbtFeePerUnit(itemWeightOz / 16, 2)!;
+  const lowTicket = compareLowTicketShipping(rate);
 
   const faqs = [
     { question: "Who pays for shipping on TikTok Shop?", answer: "It depends on how you set the listing up. With buyer-paid shipping, the buyer pays a shipping charge at checkout — but if your actual carrier cost is higher, you absorb the difference. With free shipping, you absorb the whole cost. Either way, your real shipping cost is a number from your carrier, not from TikTok." },
@@ -57,6 +59,18 @@ export default function ShippingFeesPage() {
     { question: "How is FBT billable weight worked out?", answer: `If the item weighs ${actualWeightOnly.maxLb} lb or less and its length × width × height is ${actualWeightOnly.maxCubicInches} cubic inches or less, FBT bills on actual weight. Otherwise it bills on the greater of actual weight and dimensional weight (length × width × height in inches ÷ ${dimensionalDivisor}).` },
     { question: "Why does free shipping hurt low-priced items more?", answer: `Because shipping is a fixed cost per order while the price is not. A ${formatMoney(carrierCost)} shipping cost is ${percent(carrierCost / lowest, 1)} of a ${formatMoney(lowest)} item but only ${percent(carrierCost / highest, 1)} of a ${formatMoney(highest)} item.` },
     { question: "How do I find my real average shipping cost per order?", answer: "Take what you actually paid carriers over a recent period — a month is a good window — and divide it by the number of orders shipped in that same period. That average is your number: it already reflects your real weights, zones and surcharges." },
+    {
+      question: "Does switching from free shipping to buyer-paid shipping save on the referral fee?",
+      answer: "Only if the buyer pays less in total. Under TikTok Shop US official rules, the referral fee base includes buyer-paid shipping. If you lower a $15.00 free-shipping item to $11.01 + $3.99 buyer-paid shipping, the buyer still pays $15.00 and the 6% referral fee is still $0.90. The referral fee changes only when the buyer's total payment changes.",
+    },
+    {
+      question: "What is the TikTok Shop LIVE Auction referral fee?",
+      answer: "Under the 26Q4 Seller LIVE Auction Referral Fee Reduction Policy (October 1–December 31, 2026 PT, body table), qualifying $1 starting-bid LIVE Auction orders are 4% for new auction sellers and 3% for eligible existing T3–T5 auction sellers meeting volume and category thresholds (up to $400K/week eligible GMV). Non-qualifying orders pay the standard platform fee rate (6% in most US categories). 2027 auction rates have not been published.",
+    },
+    {
+      question: "Why would a self-shipped order show an unexpected $0.77 FBT fee?",
+      answer: "TikTok Shop's published US documentation and 24 FBT rate-card tables do not state a $0.77 FBT fee or any rule charging FBT fulfillment fees on Seller Shipping orders. Check the exact line-item name and fulfillment method in Finances > Statements, check whether Seller Shipping Protection (1.2% pre-tax, $0.01 min) or an adjustment applies, and open a Seller Center ticket if it cannot be matched to published rates.",
+    },
   ];
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
@@ -150,6 +164,43 @@ export default function ShippingFeesPage() {
       <p className={body}><strong>Pricing on referral fee alone.</strong> A {percent(rate)} fee sounds small; a {formatMoney(carrierCost)} shipping cost on a {formatMoney(price)} item is {percent(carrierCost / price)}. Sellers who price to cover &quot;the TikTok fee&quot; and treat shipping as an afterthought systematically underprice.</p>
       <p className={body}><strong>Returns.</strong> When an order is refunded, the outbound postage you already paid the carrier is generally gone. That is on top of TikTok&apos;s <a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-refund-fee">refund administration fee</a> (20% of the referral fee, capped at $5 per SKU in the US).</p>
       <p className={body}><strong>Weight and distance.</strong> Your real per-order cost depends on your product&apos;s weight, dimensions and where your buyers live. Use your own average from your carrier invoices — a network-wide &quot;typical shipping cost&quot; would be a made-up number, and we do not publish those.</p>
+    </section>
+
+
+    <section id="free-shipping-vs-buyer-paid" className={card} aria-labelledby="auction-shipping-heading">
+      <div className="inline-flex items-center rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800 border border-indigo-200">Official Rule + Illustrative Example ($15 Order)</div>
+      <h2 id="auction-shipping-heading" className="mt-3 text-2xl font-bold">Free shipping with a higher price vs. charging shipping (including LIVE auctions)</h2>
+      <p className={body}><strong>Official rule:</strong> Both <a className="font-semibold text-indigo-700 underline" href={referralSource} rel="noopener noreferrer" target="_blank">TikTok Shop Referral Fees by Category</a> (updated December 1, 2026) and the <a className="font-semibold text-indigo-700 underline" href={liveAuctionPolicy.sourceUrl} rel="noopener noreferrer" target="_blank">26Q4 Seller LIVE Auction Referral Fee Reduction Policy</a> (updated {liveAuctionPolicy.sourceUpdated}) explicitly state: <em>&ldquo;The Referral Fee calculation base includes the shipping fee paid by the customer.&rdquo;</em> Platform-funded discounts are added back to the base and taxes are subtracted.</p>
+      <p className={body}><strong>What that means for your margin:</strong> As long as the buyer&apos;s total payment (item price + buyer-paid shipping) is the same, <strong>rolling shipping into a free-shipping price and charging shipping separately produce the exact same referral fee</strong>. The real profit difference comes from whether you absorb the carrier cost or pass it to the buyer.</p>
+      <p className={body}><strong>Illustrative Example (Example Scenario — not a published margin):</strong> Consider a thin-margin {formatMoney(lowTicketAuctionExample.freeShippingPrice)} item with {formatMoney(lowTicketAuctionExample.productCost)} COGS and {formatMoney(lowTicketAuctionExample.carrierCost)} actual carrier cost at the official US {percent(rate)} referral fee baseline:</p>
+      <MoneyTable
+        caption="Illustrative $15 order comparing free shipping versus buyer-paid shipping"
+        columns={[
+          "A: $15.00 Free shipping",
+          "B: $11.01 + $3.99 buyer shipping",
+          "C: $15.00 + $3.99 buyer shipping",
+        ]}
+        rows={[
+          { label: "Buyer total (referral fee base)", values: [formatMoney(lowTicket.freeShipping.collected), formatMoney(lowTicket.sameTotalBuyerPaid.collected), formatMoney(lowTicket.unchangedPricePlusShipping.collected)] },
+          { label: `− Referral fee (${percent(rate)} official US baseline)`, values: [formatMoney(lowTicket.freeShipping.referralFee), formatMoney(lowTicket.sameTotalBuyerPaid.referralFee), formatMoney(lowTicket.unchangedPricePlusShipping.referralFee)] },
+          { label: "− Actual carrier cost (example)", values: [formatMoney(lowTicketAuctionExample.carrierCost), formatMoney(lowTicketAuctionExample.carrierCost), formatMoney(lowTicketAuctionExample.carrierCost)] },
+          { label: "− Product cost (example COGS)", values: [formatMoney(lowTicketAuctionExample.productCost), formatMoney(lowTicketAuctionExample.productCost), formatMoney(lowTicketAuctionExample.productCost)] },
+          { label: "Illustrative net profit per order", values: [formatMoney(lowTicket.freeShipping.net), formatMoney(lowTicket.sameTotalBuyerPaid.net), formatMoney(lowTicket.unchangedPricePlusShipping.net)], total: true },
+        ]}
+      />
+      <p className={body}>Columns A and B both collect {formatMoney(lowTicket.freeShipping.collected)} from the buyer, so both pay <strong>{formatMoney(lowTicket.freeShipping.referralFee)}</strong> in referral fees and net <strong>{formatMoney(lowTicket.freeShipping.net)}</strong>. Only Column C raises the buyer&apos;s total payment to {formatMoney(lowTicket.unchangedPricePlusShipping.collected)}—increasing the referral fee by $0.24 while improving seller net profit by $3.75.</p>
+      <h3 className="mt-6 font-semibold">LIVE Auction shipping compliance &amp; Q4 fee reduction (official rules)</h3>
+      <ul className="mt-3 list-disc space-y-2 pl-5 leading-relaxed text-slate-700">
+        <li><strong>Shipping must reflect actual cost:</strong> Per <a className="font-semibold text-indigo-700 underline" href={liveAuctionPolicy.guidelinesUrl} rel="noopener noreferrer" target="_blank">LIVE Auction: Requirements &amp; Guidelines</a> (updated Dec 10, 2026) and the <a className="font-semibold text-indigo-700 underline" href={liveAuctionPolicy.fairPricingUrl} rel="noopener noreferrer" target="_blank">Fair Pricing Policy</a> (updated Nov 9, 2026), shipping fees must reflect actual package weight, dimensions, shipping method, and cost. Pairing a low starting bid with excessive shipping (such as a $1 bid + $20 shipping) or pairing free shipping with an inflated price to mislead buyers is prohibited.</li>
+        <li><strong>26Q4 LIVE Auction reduction ({liveAuctionPolicy.window}):</strong> Per the body table of the <a className="font-semibold text-indigo-700 underline" href={liveAuctionPolicy.sourceUrl} rel="noopener noreferrer" target="_blank">26Q4 Seller LIVE Auction Referral Fee Reduction Policy</a> (updated {liveAuctionPolicy.sourceUpdated}), qualifying $1 starting-bid LIVE Auction orders automatically receive <strong>{percent(liveAuctionPolicy.newAuctionSellerRate)}</strong> for new auction sellers and <strong>{percent(liveAuctionPolicy.qualifyingExistingSellerRate)}</strong> for eligible existing T3–T5 sellers (L30D LIVE GMV &ge; $65K, L30D auction GMV &gt; 0, SPS &ge; 3.5) on high-ticket orders across 7 target categories, up to $400,000 qualifying auction GMV per seller per week. Non-qualifying orders pay the standard platform fee rate (6% in most US categories). This promotion ends December 31, 2026 23:59 PT; 2027 auction rates have not been published.</li>
+      </ul>
+    </section>
+
+    <section id="fbt-billing-and-unrecognized-charges" className={card} aria-labelledby="fbt-unexpected-heading">
+      <div className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 border border-amber-200">Official Policy vs. Community Report</div>
+      <h2 id="fbt-unexpected-heading" className="mt-3 text-2xl font-bold">Seeing an unexpected FBT charge (such as &ldquo;$0.77&rdquo;) on a self-shipped order?</h2>
+      <p className={body}><strong>Official rule:</strong> Per the <a className="font-semibold text-indigo-700 underline" href={fbtRateCard.source.url} rel="noopener noreferrer" target="_blank">FBT Rate Card &amp; FAQ</a>, <em>FBT Fulfillment Fee (Debit)</em> applies to FBT orders when delivered. Across TikTok Shop US&apos;s published documentation and all 24 FBT rate-card tables checked December 18, 2026, <strong>no &ldquo;$0.77 FBT fee&rdquo; is published</strong>, and no official rule states that Seller Shipping orders are charged FBT fulfillment fees.</p>
+      <p className={body}>Do not assume a $0.77 line comes from nearby published figures: the official <strong>$0.75</strong> FBT opt-out reimbursement (and historical $0.75 FBT / $0.80 Seller Shipping subsidies discontinued May 29, 2025) are reimbursements or subsidies, not debits, and neither equals $0.77. If you see an unfamiliar deduction on a self-shipped order, follow our <Link className="font-semibold text-indigo-700 underline" href="/how-to-check-tiktok-shop-settlement#troubleshooting-checklist">5-step settlement statement troubleshooting checklist</Link> to inspect the exact line-item name, fulfillment method, optional Seller Shipping Protection (1.2% pre-tax, $0.01 min), or adjustments in Finances &gt; Statements.</p>
     </section>
 
     <section className="mt-14" aria-labelledby="faq-heading"><h2 id="faq-heading" className="text-2xl font-bold">Frequently asked questions</h2>{faqs.map(faq => <div key={faq.question} className="mt-6"><h3 className="font-semibold">{faq.question}</h3><p className="mt-2 leading-relaxed text-slate-600">{faq.answer}</p></div>)}</section>

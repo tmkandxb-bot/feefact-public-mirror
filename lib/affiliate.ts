@@ -32,3 +32,41 @@ export function calcAffiliateStack(sale: number, commissionRate: number, referra
   const total = roundCents(referral + commission);
   return { referral, commission, total, totalRate: commissionRate + referralRate, payout: roundCents(sale - total) };
 }
+
+// Illustrative new-vs-returning buyer LTV scenario (£10 first order, £40 LTV across 4 orders)
+export const ltvCommissionExample = {
+  currencySymbol: "£",
+  firstOrderValue: 10,
+  totalOrders: 4,
+  ltv: 40,
+  commissionRate: 0.15,
+} as const;
+
+export function calcLtvCommission(firstOrderValue: number, totalOrders: number, commissionRate: number) {
+  if (![firstOrderValue, totalOrders, commissionRate].every(v => Number.isFinite(v) && v >= 0) || totalOrders < 1) {
+    throw new RangeError("Values must be finite non-negative numbers and totalOrders >= 1.");
+  }
+  const ltv = roundCents(firstOrderValue * totalOrders);
+  const firstOrderOnlyCommission = roundCents(firstOrderValue * commissionRate);
+  const allOrdersCommission = roundCents(ltv * commissionRate);
+  return {
+    ltv,
+    firstOrderOnlyCommission,
+    firstOrderEffectiveLtvRate: ltv > 0 ? firstOrderOnlyCommission / ltv : 0,
+    allOrdersCommission,
+    allOrdersEffectiveLtvRate: ltv > 0 ? allOrdersCommission / ltv : 0,
+  };
+}
+
+// Illustrative creator video amortization scenario ($92 per video)
+export const creatorVideoCostExample = {
+  videoCost: 92,
+  orderCounts: [5, 20, 50] as const,
+};
+
+export function calcAmortizedVideoCost(videoCost: number, attributedOrders: number) {
+  if (!Number.isFinite(videoCost) || videoCost < 0 || !Number.isFinite(attributedOrders) || attributedOrders <= 0) {
+    throw new RangeError("Video cost must be >= 0 and attributedOrders must be > 0.");
+  }
+  return roundCents(videoCost / attributedOrders);
+}

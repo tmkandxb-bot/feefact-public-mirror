@@ -120,3 +120,38 @@ export function compareFeeStacks({ price, weightOz, packagedIn, amazonCategory, 
   const amazon = { referral: amazonReferral, referralRate: category.rateAt(price), fulfillment: fba, surcharge, total: roundCents(amazonReferral + fba + surcharge), kept: roundCents(price - amazonReferral - fba - surcharge), refundAdmin: calcAmazonRefundAdminFee(amazonReferral) };
   return { tiktok, amazon, difference: roundCents(tiktok.kept - amazon.kept) };
 }
+
+export const amazonCouponFees = {
+  effectiveDate: "November 5, 2025",
+  upfrontPerCoupon: 5,
+  redemptionSalesRate: 0.025,
+  maxVariablePerCoupon: 2000,
+  announcementUrl: "https://globalselling.amazon.com/en/news/news-brand-251101",
+  promotionsGuideUrl: "https://sell.amazon.com/blog/seller-promotions",
+  forumReplyUrl: "https://sellercentral.amazon.com/seller-forums/discussions/t/326f1585-8d16-454c-8c51-d7d5ec6219f3",
+  forumReplyDate: "October 12, 2026 (UTC)",
+} as const;
+
+export function calcAmazonCouponFee(redeemedCouponSales: number) {
+  if (!Number.isFinite(redeemedCouponSales) || redeemedCouponSales < 0) {
+    throw new RangeError("Redeemed coupon sales must be a finite non-negative number.");
+  }
+  const upfront = amazonCouponFees.upfrontPerCoupon;
+  const rawVariable = roundCents(redeemedCouponSales * amazonCouponFees.redemptionSalesRate);
+  const variable = Math.min(amazonCouponFees.maxVariablePerCoupon, rawVariable);
+  return {
+    upfront,
+    variable,
+    total: roundCents(upfront + variable),
+    capped: rawVariable > amazonCouponFees.maxVariablePerCoupon,
+  };
+}
+
+// Illustrative scenario comparing a $4.99 straight price cut vs a $4.99 coupon on a $29.99 item (15% category, 100 redemptions).
+export const amazonCouponExample = {
+  listPrice: 29.99,
+  discount: 4.99,
+  effectivePrice: 25.0,
+  categoryRate: 0.15,
+  redeemedUnits: 100,
+} as const;
