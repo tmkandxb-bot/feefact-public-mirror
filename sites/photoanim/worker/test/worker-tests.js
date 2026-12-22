@@ -5238,3 +5238,157 @@ test('stale reconciliation does not deliver a refunded conversion or refund a sa
   ).bind(cc.id, deliveredBody.conversionId).first();
   assert.equal(refunds.n, 0);
 });
+
+test('guest trial quota reservation and marker commit atomically and roll back on failure or lost-ack', async () => {
+  const env = makeEnv();
+  const baseDb = env.DB;
+  const realBatch = baseDb.batch.bind(baseDb);
+  const hashHex = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), b => b.toString(16).padStart(2, '0')).join('');
+  const guestKeyFor = async (ip) => 'guest:' + await hashHex(ip);
+  const usedCount = async (ip) => {
+    const row = await baseDb.prepare(
+      'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+    ).bind(await guestKeyFor(ip), 'lifetime').first();
+    return row ? row.used_count : 0;
+  };
+  const markersFor = async (ip) => {
+    const rows = await baseDb.prepare(
+      'SELECT conversion_id, status, count FROM quota_reservations WHERE subject_key = ?1'
+    ).bind(await guestKeyFor(ip)).all();
+    return rows.results || [];
+  };
+  const convertGuest = (ip, fetchFn, dbEnv = env) => handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    dbEnv,
+    { fetch: fetchFn }
+  );
+  const isGuestReserveBatch = (stmts) => stmts.some((s) => {
+    const sql = String(s._sql);
+    return sql.includes('quota_reservations') && sql.includes("'reserving'");
+  });
+
+  // Successful guest conversion: quota increment and reservation marker land in one batch.
+  const successIp = '203.0.113.201';
+  let successReserveSql = [];
+  baseDb.batch = async (stmts) => {
+    if (isGuestReserveBatch(stmts)) successReserveSql = stmts.map((s) => String(s._sql));
+    return realBatch(stmts);
+  };
+  try {
+    const ok = await convertGuest(successIp, fakeGeminiFetch(['general']));
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).tier, 'guest');
+  } finally {
+    baseDb.batch = realBatch;
+  }
+  assert.ok(successReserveSql.some((sql) => sql.includes('INSERT INTO quota_reservations')));
+  assert.ok(successReserveSql.some((sql) => sql.includes('UPDATE quota_usage') && sql.includes('used_count +')));
+  assert.equal(await usedCount(successIp), 1);
+  const successMarkers = await markersFor(successIp);
+  assert.equal(successMarkers.length, 1);
+  assert.equal(successMarkers[0].status, 'reserved');
+  assert.equal(successMarkers[0].count, 1);
+  const blocked = await convertGuest(successIp, fakeGeminiFetch(['general']));
+  assert.equal(blocked.status, 402);
+  assert.equal((await blocked.json()).code, 'GUEST_QUOTA_EXCEEDED');
+  assert.equal(await usedCount(successIp), 1);
+
+  // Pre-commit reserve failure: the batch never lands, so the guest trial is untouched.
+  const failIp = '203.0.113.202';
+  let blockedReserve = false;
+  baseDb.batch = async (stmts) => {
+    if (!blockedReserve && isGuestReserveBatch(stmts)) {
+      blockedReserve = true;
+      throw new Error('D1 reserve batch failed before commit');
+    }
+    return realBatch(stmts);
+  };
+  try {
+    const failed = await convertGuest(failIp, fakeGeminiFetch(['general']));
+    assert.equal(failed.status, 502);
+    assert.equal(blockedReserve, true);
+  } finally {
+    baseDb.batch = realBatch;
+  }
+  assert.equal(await usedCount(failIp), 0);
+  assert.equal((await markersFor(failIp)).length, 0);
+  const failRetry = await convertGuest(failIp, fakeGeminiFetch(['general']));
+  assert.equal(failRetry.status, 200);
+  assert.equal(await usedCount(failIp), 1);
+
+  // Generation failure after a committed reserve: rollback restores the one-time trial once.
+  const genFailIp = '203.0.113.203';
+  const genFail = await convertGuest(genFailIp, async () => new Response('gemini down', { status: 500 }));
+  assert.equal(genFail.status, 502);
+  assert.equal((await genFail.json()).quotaReturned, true);
+  assert.equal(await usedCount(genFailIp), 0);
+  const genFailMarkers = await markersFor(genFailIp);
+  assert.equal(genFailMarkers.length, 1);
+  assert.equal(genFailMarkers[0].status, 'rolled_back');
+  const genFailRetry = await convertGuest(genFailIp, fakeGeminiFetch(['general']));
+  assert.equal(genFailRetry.status, 200);
+  assert.equal(await usedCount(genFailIp), 1);
+
+  // Lost ack after the reserve batch commits: give-back restores the trial and does not double-decrement.
+  const lostReserveIp = '203.0.113.204';
+  let droppedReserveAck = false;
+  baseDb.batch = async (stmts) => {
+    const res = await realBatch(stmts);
+    if (!droppedReserveAck && isGuestReserveBatch(stmts)) {
+      droppedReserveAck = true;
+      throw new Error('D1 ack lost after guest reserve commit');
+    }
+    return res;
+  };
+  try {
+    const lost = await convertGuest(lostReserveIp, fakeGeminiFetch(['general']));
+    assert.equal(lost.status, 502);
+    assert.equal((await lost.json()).quotaReturned, true);
+    assert.equal(droppedReserveAck, true);
+  } finally {
+    baseDb.batch = realBatch;
+  }
+  assert.equal(await usedCount(lostReserveIp), 0);
+  const lostReserveMarkers = await markersFor(lostReserveIp);
+  assert.equal(lostReserveMarkers.length, 1);
+  assert.equal(lostReserveMarkers[0].status, 'rolled_back');
+  const lostReserveRetry = await convertGuest(lostReserveIp, fakeGeminiFetch(['general']));
+  assert.equal(lostReserveRetry.status, 200);
+  assert.equal(await usedCount(lostReserveIp), 1);
+  const lostReserveBlocked = await convertGuest(lostReserveIp, fakeGeminiFetch(['general']));
+  assert.equal(lostReserveBlocked.status, 402);
+  assert.equal(await usedCount(lostReserveIp), 1);
+
+  // Lost ack after rollback commit: retrying the give-back must not decrement quota a second time.
+  const lostRollbackIp = '203.0.113.205';
+  let droppedRollbackAck = false;
+  baseDb.batch = async (stmts) => {
+    const res = await realBatch(stmts);
+    if (!droppedRollbackAck && stmts.some((s) => String(s._sql).includes("status = 'rolled_back'"))) {
+      droppedRollbackAck = true;
+      throw new Error('D1 ack lost after guest rollback commit');
+    }
+    return res;
+  };
+  try {
+    const lostRollback = await convertGuest(lostRollbackIp, async () => new Response('gemini down', { status: 500 }));
+    assert.equal(lostRollback.status, 502);
+    assert.equal(droppedRollbackAck, true);
+  } finally {
+    baseDb.batch = realBatch;
+  }
+  assert.equal(await usedCount(lostRollbackIp), 0);
+  const lostRollbackMarkers = await markersFor(lostRollbackIp);
+  assert.equal(lostRollbackMarkers.length, 1);
+  assert.equal(lostRollbackMarkers[0].status, 'rolled_back');
+  const cron = await processPendingQuotaRollbacks(env);
+  assert.equal(cron.resolved, 0);
+  assert.equal(await usedCount(lostRollbackIp), 0);
+  const lostRollbackRetry = await convertGuest(lostRollbackIp, fakeGeminiFetch(['general']));
+  assert.equal(lostRollbackRetry.status, 200);
+  assert.equal(await usedCount(lostRollbackIp), 1);
+});
