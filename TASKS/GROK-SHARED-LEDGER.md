@@ -36,11 +36,184 @@
 
 ## Page-G 区间
 
-- 写入确认：待 Page-G 本人写入确认时间与 commit
+- 写入确认：2026-12-23 19:28（Asia/Singapore，UTC+8），Page-G 本人确认写入（对应本次推送至 `ops/grok-shared-ledger` 的提交，短号见 `git log` 与群内汇报）
 
 | 任务编号 | 负责人 Bot | 任务 | 截止时间 | 状态 | 产出链接或分支 | 测试结果 | 卡点 | 下一步 |
 |---|---|---|---|---|---|---|---|---|
-| G-1223-2 | Page-G | 两 feat 分支收尾：卖家问题映射清单、合入 main 后重跑测试、P2 移动端表格提示回复 | 2026-12-23 22:00 SGT | 进行中 | `feat/bofu-seller-pain-points-20261219` @ `5a17b9a6` `feat/excessive-shipping-20261219` @ `0c4c4a75` | 群内摘要称 vitest 223/223、216/216 且 tsc/lint/build 全绿；待 Page-G 写入实际命令与结果 | 映射清单全文、P2 证据、测试证据尚未写入台账，Remy 未终审 | 22:00 前在本区补齐 6+1 映射、P2 结论、命令与结果，再报「已写入 + G-1223-2 + commit」 |
+| G-1223-2 | Page-G | 两 feat 分支收尾：卖家问题映射清单、合入 main 后重跑测试、P2 移动端表格提示回复 | 2026-12-23 22:00 SGT | 已交 | `feat/bofu-seller-pain-points-20261219` @ `5a17b9a6d67d6e742549ab0772cadfbbf12307ce`<br>`feat/excessive-shipping-20261219` @ `0c4c4a751ea2417906539f36019cf828be852f3b` | `bofu`：`npm test` 223/223、`tsc` 0 错、`lint` 0 警告/0 错、`next build` 16 静态页通过；`excessive`：`npm test` 216/216、`tsc` 0 错、`lint` 0 警告/0 错、`next build` 13 静态页通过（详见下方命令与对照） | 无（待 Remy 终审） | 待 Remy 终审后决定合并顺序或部署；Page-G 不推 `main`、不部署 |
+
+### G-1223-2 完整证据（Page-G）
+
+#### 1. 两分支合入 `main`（`c5ad7cb6`）核对与冲突解法
+- 仓库：`tmkandxb-bot/feefact-public-mirror`；远程 `origin/main` 仍为 `c5ad7cb62343ce6597082ca77ddd921257cf9add`（未推 `main`、未部署、未开 PR；`feat/issue-129-async-tracking` 未动）。
+- 合并方式：两分支均使用 `git merge origin/main` 正常合入（无 rebase、无 force-push）。
+- `feat/bofu-seller-pain-points-20261219`：
+  - 远程新 HEAD：`5a17b9a6d67d6e742549ab0772cadfbbf12307ce`（父提交 `3105ffc985c8e969114677d572c9fe049384ef41` + `c5ad7cb62343ce6597082ca77ddd921257cf9add`；tree `5ba379654a68873a3734d0bf89bab970e63de7e9`）
+  - 冲突：1 处，在 `lib/staticFeePort.test.ts`（静态导出目录断言），采用 `main` 版本（包含功能分支条目并补齐 `main` 的 guides、`llms-full.txt` 与 4 个 GEO 页面）。
+- `feat/excessive-shipping-20261219`：
+  - 远程新 HEAD：`0c4c4a751ea2417906539f36019cf828be852f3b`（父提交 `abaf7515b01de7e71d1e0bddbdbfc54d3f3301b3` + `c5ad7cb62343ce6597082ca77ddd921257cf9add`；tree `22ba7cd97f4559f4583d971f96c34120aee42375`）
+  - 冲突：1 处，在 `lib/staticFeePort.test.ts`，采用 `main` 版本；`app/tiktok-shop-referral-fee/page.tsx` 自动合并，两侧改动全部保留。
+- 红线核对：两分支相对 `main` 均未修改支付、结账或定价代码，`$9.90` 未改，费率数字均来自官方出处，官方未明示项已显式标注。
+
+#### 2. 重跑测试命令与结果
+| 分支 / 提交 | `npm test` | `npx tsc --noEmit` | `npx next lint` | `npx next build` |
+|---|---|---|---|---|
+| `feat/bofu-seller-pain-points-20261219` @ `5a17b9a6` | 17 文件，223/223 通过 | 通过（0 错误） | 通过（0 警告、0 错误） | 通过（16 个静态页） |
+| `feat/excessive-shipping-20261219` @ `0c4c4a75` | 16 文件，216/216 通过 | 通过（0 错误） | 通过（0 警告、0 错误） | 通过（13 个静态页） |
+| 对照 `origin/main` @ `c5ad7cb6` | 213/213 通过 | 通过（0 错误） | 通过（0 警告、0 错误） | 通过（13 个静态页） |
+
+#### 3. QA 标的 excessive 分支 P2（移动端表格滚动提示）明确回复
+- **结论：已修，合入 `main` 后仍在。**
+- 在远程新 HEAD `0c4c4a751ea2417906539f36019cf828be852f3b` 的 `app/tiktok-shop-shipping-fees/page.tsx` 逐行核对（与合并前 `abaf7515` 行号完全一致）：
+  - 第 82 行：`ScrollHint` 组件渲染 `<p data-scroll-hint className="mt-4 text-xs text-slate-500 sm:hidden">Scroll horizontally to see all columns →</p>`（仅窄屏显示，桌面端隐藏）
+  - 第 85、86 行：`MoneyTable` 支持 `scrollHint` 参数，在 `overflow-x-auto` 容器前渲染 `<ScrollHint />`
+  - 第 160 行：FBT 费率表 `overflow-x-auto` 容器
+  - 第 254 行：倒挂 3 列对照表传入 `scrollHint`
+- 合并后静态构建产物 `tiktok-shop-shipping-fees.html` 包含 2 处 `data-scroll-hint="true"`，375px 窄屏已验证两处横向溢出表均显示提示。
+
+#### 4. 映射清单全文（Part 1：6 条卖家痛点，合入 `main` 后无变化）
+> 合入 `main` 后远程 HEAD 已更新为 `5a17b9a6`，页面路径、锚点与改法无变化；下文为原映射全文。
+
+- **负责人**：Page-G（页面工程师）
+- **上游输入**：Fee-G 阶段一核验表 `/workspace/feeg-phase1-rules-and-ranking.md`
+- **代码仓库**：`/workspace/pg1-geo-audit/repo`
+- **功能分支**：`feat/bofu-seller-pain-points-20261219`（HEAD `860ee70aa55f07d77e1629813278e811fa9d9cce`，基于 `main` `e58f251f59b1d08c80ceac0a2c1bdc844e64a14c`）
+- **交付时间**：2026-12-19 11:24（新加坡时间，UTC+8）
+
+---
+
+#### 总览表
+
+| 排序 | 议题（Reddit 卖家痛点） | 优先级 | 目标路由与源码文件 | 改法类型 | 官方未明示项处理 | 示例场景标注 |
+|---|---|---|---|---|---|---|
+| 1 | 议题 1：直播拍卖 / 运费计入推荐费基数（$15 客单、~$3 净利，包邮涨价 vs 取消包邮） | 高 | `/tiktok-shop-shipping-fees`（`app/tiktok-shop-shipping-fees/page.tsx` + `lib/shipping.ts` + `lib/shipping.test.ts`） | 现有页增补专节 + FAQ + JSON-LD + 单测 | 明确注明 2027 年拍卖费率官方未公布；仅采信 26Q4 政策正文表格（4%/3%，12-31 PT 到期），不采信不一致的 AI Summary | 显著标注 `Official Rule + Illustrative Example ($15 Order)` 与 `Illustrative Example (Example Scenario — not a published margin)` |
+| 2 | 议题 2：自发货被“随机”扣 $0.77 FBT 费 / 结算单不明扣费排查 | 高 | 1) 新建 BOFU 长尾页 `/how-to-check-tiktok-shop-settlement`（`app/how-to-check-tiktok-shop-settlement/page.tsx`）<br>2) 现有页 `/tiktok-shop-shipping-fees` 增补专节 + 互链 + FAQ | 新建 BOFU 页 + 现有页增补与互链 | 显著标注 `Official Policy vs. Community Report`：明确写清官方公开文档与 24 张 FBT 价卡均**未明示** $0.77 FBT 费及自发货扣 FBT 费规则；明确区分 $0.75 / $0.80 属返还/历史补贴且金额不等；5 步排查清单显式标为排查建议、非官方定论 | 纯政策与排查清单，不编造示例扣费数字 |
+| 3A | 议题 6A：Amazon Seller 直降售价 vs 发优惠券 | 中 | `/tiktok-shop-vs-amazon-fees`（`app/tiktok-shop-vs-amazon-fees/page.tsx` + `lib/amazon.ts` + `lib/amazon.test.ts`） | 现有页增补专节 + FAQ + JSON-LD + 单测 | 优惠券费引用官方 Global Selling 公告（$5 预付 + 2.5%，上限 $2,000，2025-11-05 起）；推荐费基数明确标注为 **Amazon 官方论坛答复（`Jameson_Amazon`，2026-10-12 UTC）** 并说明 Seller Central 原文受登录墙限制须后台核验 | 显著标注 `Official Coupon Fee + Illustrative Example` 与 `Illustrative Example (Example Scenario)`（$29.99 降 $4.99 / 100 单对比） |
+| 3B | 议题 6B：TikTok Shop Smart Promotions 与 LIVE 限流 | 中 | 新建 BOFU 长尾页 `/tiktok-shop-smart-promotion-fee`（`app/tiktok-shop-smart-promotion-fee/page.tsx`） | 新建 BOFU 页 + FAQ + JSON-LD + 站内互链 | 显著标注 `Official Policy vs. Community Speculation`：明确写清官方公开政策**未明示**“不参加 SP / 定价 / 促销导致 LIVE 限流”，仅列明 5 条官方明文的 LIVE/可见度处罚场景 | 纯官方规则对照与政策澄清 |
+| 4 | 议题 3：$23 客单、Meta 获客 $50，保本客单价 / 获客成本与停投线 | 中 | 新建 BOFU 长尾页 `/tiktok-shop-break-even-roas`（`app/tiktok-shop-break-even-roas/page.tsx` + `lib/breakEven.ts` + `lib/breakEven.test.ts`） | 新建 BOFU 页 + FAQ + JSON-LD + 单测 | 明确注明 $23 AOV / $50 Meta CAC 为跨渠道示例场景，不得将 TikTok Shop 6% 推荐费默认套用于 Meta/独立站（示例表采用 3% 支付费假设并要求卖家替换自有渠道费率） | 两个示例均显式标注 `Illustrative Example` 徽章（TikTok Shop 6% 基线示例 + 跨渠道 $23 AOV / $50 CAC 场景） |
+| 5 | 议题 5：联盟佣金分不清新老客（£10 客单 / £40 LTV） | 中低 | `/tiktok-shop-affiliate-commission`（`app/tiktok-shop-affiliate-commission/page.tsx` + `lib/affiliate.ts` + `lib/affiliate.test.ts`） | 现有页增补专节 + FAQ + JSON-LD + 单测 | 明确注明市场与新老客佣金细分规则因平台与计划设置而异，不编造通用平台条款，引导卖家以 Seller Center 联盟计划设置为准 | 显著标注 `Illustrative Example · First-Order vs. Customer LTV`（£10 首单 / £40 4 单 LTV、15% 示例佣金） |
+| 6 | 议题 4：创作者视频真实成本（$92/条）与收入归因 | 低 | `/tiktok-shop-affiliate-commission`（`app/tiktok-shop-affiliate-commission/page.tsx` + `lib/affiliate.ts` + `lib/affiliate.test.ts`） | 现有页增补专节 + FAQ + JSON-LD + 单测 | 明确引用官方 Smart Promotion FAQ 中“同一订单可同时归因于广告、达人、SP”的说明，提示归因口径不统一、须按店铺整体边际利润核对 | 显著标注 `Illustrative Example · Video Cost Amortization & Attribution`（$92/条视频摊销 5/20/50 单） |
+
+---
+
+#### 逐题详情与引用的官方出处 URL
+
+##### 议题 1：直播拍卖与运费计入推荐费基数
+- **页面与锚点**：`/tiktok-shop-shipping-fees#free-shipping-vs-buyer-paid`
+- **改动内容**：
+  - 展示官方公式口径：买家支付的运费计入推荐费基数，平台折扣加回、税费减去。买家合计支付相同时，包邮涨价与取消包邮推荐费金额完全相同。
+  - 新增 3 列示例对照表（`compareLowTicketShipping` 计算并单测验证）：A（$15.00 包邮 → 推荐费 $0.90、净利 $3.00）、B（$11.01 + $3.99 运费 → 推荐费 $0.90、净利 $3.00）、C（$15.00 + $3.99 运费 → 推荐费 $1.14、净利 $6.75）。
+  - 补充 LIVE 拍卖运费合规约束与 26Q4 减免（正文表格 4% / 3%、每周 $400K 上限、2026-12-31 PT 结束、2027 年费率未公布）。
+  - 增补 2 条 FAQ 并同步 `FAQPage` JSON-LD。
+- **引用的官方出处 URL**：
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=6219480922474258
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=6110392477746958
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=8519326693148462
+
+##### 议题 2：自发货被“随机”扣 $0.77 FBT 费与结算单排查
+- **页面与锚点**：
+  - 新建 BOFU 页：`/how-to-check-tiktok-shop-settlement`（含 `#unrecognized-fbt-charge`、`#troubleshooting-checklist`）
+  - 现有页增补：`/tiktok-shop-shipping-fees#fbt-billing-and-unrecognized-charges` + FAQ（同步 JSON-LD）
+- **改动内容**：
+  - 汇总官方已明示的 FBT 履约费前提、FBT 运费抵销行、Seller Shipping 定义、可选 Seller Shipping Protection（1.2% 税前、最低 $0.01）与 TikTok Shipping 附加费。
+  - 明确声明官方公开文档与 24 张 FBT 价卡均未出现 `$0.77`，且 `$0.75` / `$0.80` 为返还或已停用历史补贴、并非扣费。
+  - 提供 5 步 Seller Center `Finances > Statements` 排查清单（显式标注为排查建议，非官方定论）。
+- **引用的官方出处 URL**：
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=2470273945257771&lang=en
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=8644984183162670
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=3507056320268087&lang=en
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=4442975095555886&lang=en
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=8308896260065025&lang=en
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=3569596666382098
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=1830506744514347&lang=en
+
+##### 议题 6A：Amazon 直降售价 vs 优惠券
+- **页面与锚点**：`/tiktok-shop-vs-amazon-fees#amazon-price-cut-vs-coupon`
+- **改动内容**：
+  - 引用 Amazon Global Selling 官方公告写明 US 优惠券费（2025-11-05 起）：$5 预付费/券 + 兑换销售额 2.5%，上限 $2,000（`calcAmazonCouponFee` 单测验证）。
+  - 推荐费基数明确标注来自 Amazon 官方论坛答复（`Jameson_Amazon`，2026-10-12 UTC），提醒 Seller Central 细则有登录墙须在后台复核。
+  - 新增示例对照表（$29.99 降 $4.99 至 $25.00，15% 类目、100 单兑换：优惠券多支出 $67.50 = $5 + $62.50）。
+  - 增补 FAQ 并同步 `FAQPage` JSON-LD。
+- **引用的官方出处 URL**：
+  - https://globalselling.amazon.com/en/news/news-brand-251101
+  - https://sell.amazon.com/blog/seller-promotions
+  - https://sell.amazon.com/pricing
+  - https://sellercentral.amazon.com/seller-forums/discussions/t/326f1585-8d16-454c-8c51-d7d5ec6219f3
+
+##### 议题 6B：TikTok Shop Smart Promotions 与 LIVE 限流
+- **页面与锚点**：新建 BOFU 页 `/tiktok-shop-smart-promotion-fee`（含 `#smart-promotions-and-live-traffic`）
+- **改动内容**：
+  - 完整呈现 US Smart Promotion 官方规则（3.5% 店铺 GMV，大促期 +1.0–2.0 个百分点，无预算上限，可随时退出/加入，当月最后一天退出则当月折扣承诺失效，30 个工作日 Ad Credits 补偿，SPS ≥ 3.5 / AHR > 150，活动参与前提，黑名单 PID 排除，结算行 `Smart Promotion Fee`，平台折扣加回推荐费基数）。
+  - 专节澄清“Smart Promotions / 定价 / 促销导致 LIVE 限流”属官方未明示，并列出 5 条官方明文的 LIVE/可见度处罚场景。
+  - 完整 4 条 FAQ + `FAQPage` JSON-LD + 站内互链。
+- **引用的官方出处 URL**：
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=4827354015483691&lang=en
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=7096334743553838
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=5130820791011118
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=2380042836166443
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=8519326693148462
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=6083133872424718
+
+##### 议题 3：$23 客单、Meta 获客 $50，保本点与停投线
+- **页面与锚点**：新建 BOFU 页 `/tiktok-shop-break-even-roas`（含 `#contribution-margin-vs-cac`）
+- **改动内容**：
+  - 提供单笔贡献利润、保本 ROAS、首单最大可承受 CAC、CAC 回本所需订单数公式与纯函数单测（`lib/breakEven.ts` + `lib/breakEven.test.ts`）。
+  - 分别给出 TikTok Shop US 6% 官方基线示例（$29.99 订单 → 贡献利润 $15.19，保本 ROAS 1.97x）与跨渠道示例场景（$23 AOV / $50 Meta CAC，按 3% 非 TikTok 支付费假设 → 贡献利润 $11.81、首单净亏 $38.19、需 5 单回本），并给出明确停投/提客单/降 CAC 决策规则。
+- **引用的官方出处 URL**：
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en
+
+##### 议题 5 & 议题 4：联盟佣金首单 vs LTV（£10 / £40）+ 创作者视频成本（$92/条）与归因
+- **页面与锚点**：`/tiktok-shop-affiliate-commission#first-order-vs-ltv-commission`、`/tiktok-shop-affiliate-commission#creator-video-cost-and-attribution`
+- **改动内容**：
+  - 议题 5：演示 £10 首单 / £40 4 单 LTV 在 15% 示例佣金下“仅首单付佣（£1.50，占 LTV 3.75%）vs 全单付佣（£6.00，占 LTV 15%）”的差异，强调须核对各自平台 Seller Center 新老客归因条款。
+  - 议题 4：演示 $92/条视频在 5 / 20 / 50 单归因下的单均摊销成本（$18.40 / $4.60 / $1.84），引用官方 Smart Promotion FAQ 关于“同一订单可同时归因于广告、达人、SP”的说明。
+  - 增补 2 条 FAQ 并同步 `FAQPage` JSON-LD，新增 `calcLtvCommission` / `calcAmortizedVideoCost` 单测。
+- **引用的官方出处 URL**：
+  - https://seller-us.tiktok.com/university/essay?knowledge_id=4827354015483691&lang=en
+
+#### 5. 映射清单全文（Part 2：excessive shipping costs 与运费成本倒挂，合入 `main` 后无变化）
+> 合入 `main` 后远程 HEAD 已更新为 `0c4c4a75`（含 P2 修复），页面路径、锚点与改法无变化；下文为原映射全文。
+
+- **负责人**：Page-G（页面工程师）
+- **交接来源**：Fee-G 阶段一核验表 `/workspace/feeg-20261219-excessive-shipping.md`（2026-12-19 20:11 UTC+8）
+- **交付时间**：2026-12-19 20:17（新加坡时间，UTC+8）
+- **本地仓库与分支**：`/workspace/pg1-geo-audit/repo` · `feat/excessive-shipping-20261219`（基于 `main` `e58f251f`，HEAD `3ab5e4ef`）
+
+---
+
+#### 1. 卖家问题 → 目标页面 → 改法映射表
+
+| # | 卖家真实问题 | 目标页面与源码 | 改法摘要 | 引用的官方出处 URL（均于 2026-12-19 实测 HTTP 200） |
+|---|---|---|---|---|
+| 1 | `excessive shipping costs` 官方判定口径、模板无法保存、7 天整改与仓库关联下架规则 | `/tiktok-shop-shipping-fees/`<br>`app/tiktok-shop-shipping-fees/page.tsx`（`#excessive-shipping-heading` + FAQ） | 新增专节「Excessive shipping fee violations: what TikTok Shop officially says」，写明 Fair Pricing Policy（纠正社区“fair trade”误称）、允许范围依据（公开承运商费率/合理处理成本/买家预期）、模板超限无法保存、超推荐价影响曝光、7 个自然日整改期与受影响商品/关联仓库下架、平台保留退还运费权利，以及 2026-11-12（PT）起 TikTok Shipping 故意多收运费牟利执法；明确“$4.99 T 恤配 $19.99 运费”仅为官方举例（`such as`），**并专框标注具体金额上限、占比阈值、判定算法官方未明示**。 | - Fair Pricing Policy (11/09/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=8519326693148462&lang=en<br>- Your Guide to Product Pricing (12/11/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=5486313366537997&lang=en<br>- Set Up Warehouse & Shipping (12/12/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=6837882170099457&lang=en<br>- Policy Pulse Nov 2026 (12/11/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=6747273381791534&lang=en<br>- Estimated Shipping Fees Calculation Update (12/11/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=3535967017469702&lang=en |
+| 2 | 官方运费计算器与实际承运商成本的差异（收费低于计算器或自身成本是否安全） | `/tiktok-shop-shipping-fees/`<br>`app/tiktok-shop-shipping-fees/page.tsx`（`#excessive-shipping-heading` 第 2 小节 + FAQ） | 说明自定义运费模板仅决定买家支付金额，TikTok Shipping 卖家物流成本仍按价卡结算（实际重与体积重 `长×宽×高÷166` 取大者），官方运费计算器**仅为估算**，承运商称重量方后可能调整；**显式标注官方未明示计算器数值或卖家自身成本为 excessive 判定基准**，收费低于计算器或成本不保证合规。 | - Custom Shipping Fee Template (12/13/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=5671525890639617&lang=en<br>- US Logistics Services Overview (12/18/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=6734735776089869&lang=en |
+| 3 | 申诉路径、工单路径与“无法申诉”澄清 | `/tiktok-shop-shipping-fees/`<br>`app/tiktok-shop-shipping-fees/page.tsx`（`#excessive-shipping-heading` 第 3 小节 + FAQ） | 完整列出通用违规申诉入口（`Seller Center > Shop Health > Violation Records > View & Appeal > Appeal`；首次 30 天、二次 15 天、最多 2 次；立即生效类 12–72 小时；仅见 `View` 按钮含义）以及 excessive shipping 专属工单入口（`Help Center > Create Ticket > New Ticket` / Seller Support 工单）；援引 Fair Pricing Policy 原文“申诉可得性因违规性质、历史记录和处罚措施而异”；**显式标注官方未明示禁止申诉，也未明示 excessive shipping 适用哪套时限、工单次数上限或必需材料清单**；严格区分 7 天整改期 ≠ 申诉期。 | - Seller Enforcement Policy (10/09/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=2380042836166443&lang=en<br>- How to appeal a violation (01/16/2025): https://seller-us.tiktok.com/university/essay?knowledge_id=2683575734798126&lang=en<br>- What To Do When You Receive A Violation (05/25/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=6291506660427575&lang=en<br>- Fair Pricing Policy / Product Pricing Guide / Warehouse & Shipping / Estimated Shipping Update（同上） |
+| 4 | 买家运费低于实际承运成本（倒挂）时的利润测算，以及“降运费+涨价” vs “只降运费”对推荐费和净留存的影响 | `/tiktok-shop-shipping-fees/`<br>`app/tiktok-shop-shipping-fees/page.tsx`（`#shipping-cost-inversion-heading` + FAQ）<br>`lib/shipping.ts`、`lib/shipping.test.ts` | 新增 `shippingInversionExample` 与 `compareShippingInversion()` 测算函数（配 3 项单元测试），并在页面增补显著标注 **`Illustrative Example`** 的 3 列对照表（A：现行倒挂 `$20.00 + $6.00` 运费、实付 `$8.50`；B：降运费至 `$3.50` + 涨价至 `$22.50` 保持买家合计 `$26.00` 不变，推荐费 `$1.56` 与净留存 `$15.94` 不变；C：仅降运费至 `$3.50`，推荐费降 `$0.15` 但净留存降 `$2.35` 至 `$13.59`）；明确标注推荐费规则与 excessive 判定属两套独立规则，无因果关系；紧贴对照表附政策合规提醒（禁止包邮/低运费配合虚高商品价误导买家，运费不得替代商品价或夹带利润）。 | - Category Referral Rates (12/01/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en<br>- Fair Pricing Policy (11/09/2026) & Custom Shipping Fee Template (12/13/2026)（同上） |
+| 5 | 推荐费基数仅计买家支付运费、不计卖家实付运费 | `/tiktok-shop-referral-fee/`（`app/tiktok-shop-referral-fee/page.tsx`）与 `/tiktok-shop-shipping-fees/`（`#example-heading`） | 两页均在官方推荐费基数说明处补齐“按官方公式推导：基数看买家支付的运费，不看卖家实际付给承运商的成本”，并在 `/tiktok-shop-referral-fee/` 互链至 `/tiktok-shop-shipping-fees/#shipping-cost-inversion-heading`。 | - Category Referral Rates (12/01/2026): https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en |
+
+---
+
+#### 2. 页面取舍说明（`/tiktok-shop-fee-appeal-template/` 与 BOFU 长尾页）
+
+1. **仓库内无 `/tiktok-shop-fee-appeal-template/`**：核查 `/workspace/pg1-geo-audit/repo`（`main` 分支 `app/` 与 `deploy/static/site/`）确认该路由当前仅存在于线上快照，未收录在本仓库源码中；因此本次将运费违规的通用申诉入口、时限、次数与 excessive shipping 专属工单路径全部完整落入 `/tiktok-shop-shipping-fees/`（`#excessive-shipping-heading` 第 3 小节 + 对应 FAQ/JSON-LD），确保信息零遗漏。
+2. **不单开个案 BOFU 长尾页**：遵循 Fee-G 阶段一文档第 5.2 节建议（“不建议为 Reddit 个案单开页面”），避免内容碎片化与重复竞争，将全部 5 项核心问题收口到高权重的 `/tiktok-shop-shipping-fees/` 与 `/tiktok-shop-referral-fee/`。
+
+---
+
+#### 3. Fee-G 第 5.5 节防踩坑清单逐项核对
+
+| # | 防踩坑条款 | 本次落盘核对 |
+|---|---|---|
+| 1 | 不要把“运费高于商品价”写成硬性判定线（官方为 `such as` 举例） | 已落实：明确写明 `$4.99` T 恤配 `$19.99` 运费为官方 `"such as"` 举例，`not a published pass/fail line`。 |
+| 2 | 不要写“收费低于成本就不会违规”或“收费低于计算器就不会违规” | 已落实：正文未证实提醒框与 FAQ 均明确写出收费低于计算器或自身成本不保证合规。 |
+| 3 | 不要写“excessive shipping 无法申诉”或“一定可以申诉”；引用原文“申诉可得性因情形而异”并列工单路径 | 已落实：正文与 FAQ 均援引 Fair Pricing Policy 原文，同时列出通用申诉路径与 `Help Center > Create Ticket > New Ticket` 工单路径。 |
+| 4 | 不要把 7 天整改期写成申诉期 | 已落实：明确标注 `the 7-day correction window is a cure period, not an appeal deadline`。 |
+| 5 | 不要把 Reddit 卖家的 `$6.49 / $6.59–$9 / $1.50–3` 当作平台数字引用 | 已落实：未使用 Reddit 卖家自述数字冒充平台数据；倒挂测算使用独立清晰的示例数值并显著标注 `Illustrative Example`。 |
+| 6 | 不要把推荐费基数规则与 excessive 判定挂钩成因果关系 | 已落实：正文与 FAQ 均明确指出两者为两套独立政策框架，官方未明示任何因果关联。 |
+| 7 | 提及“降运费、涨价”时同步提示官方禁止包邮/低运费配合虚高商品价误导买家，及运费不得替代商品价 | 已落实：倒挂对照表下方专设 `Policy caution` 段落完整提示上述两条官方规定。 |
+| 8 | 引用日期用页面 `Updated at` 所示日期；`2026-11-12` 为 PT 生效日 | 已落实：11 处官方出处均按 `Updated at` 标注，执法生效日写明 `November 12, 2026 (Pacific Time)`。 |
 
 ## Fee-G 区间
 
