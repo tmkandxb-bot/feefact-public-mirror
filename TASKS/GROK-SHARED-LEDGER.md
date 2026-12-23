@@ -32,7 +32,7 @@ Grok 台账对应关系：
 | G-1223-3 | 2.9% 促销到期与保证金核验 | 待 Remy 终审 | Fee-G | 2026-12-23 22:00 SGT | 只列清单不改站，费率只认官方出处 | 全文见 Fee-G 区间；正本 `/workspace/feeg-20261223-highvalue-and-deposit.md` | 4 个官方页与 feefact 57 个线上 URL 复核 HTTP 200 | 不适用，待 Remy 核官方原文 | 2027 延期官方未明示；到期后 5%/6% 为推断口径 | Remy | 已汇总，待终审定 11 个 URL 改站排期 | 待终审 |
 | G-1223-4 | 五件分支复审 | 待 Remy 终审 | QA-G | 2026-12-23 22:00 SGT | 只审不改，逐件放行/不放行并查支付定价红线 | 全文见 QA-G 区间；正本 `/workspace/qa-g-audit/g-1223-4-review.md` | 7 分支实跑，2 拦截、5 有条件放行 | 本行即 QA 结论 | 合前须处理分支冲突与迁移撞号 | Remy | 已汇总，待终审拍板关闭与合并顺序 | 待终审 |
 | G-1223-5 | 五项汇总 | 待 Remy 终审 | Anita-G | 2026-12-23 22:00 SGT | 只引用四区已落盘证据汇总 | 见 Anita-G 汇总区 | 引用四区测试与复审证据 | 已引用 QA 结论 | 无汇总卡点 | Remy | 已完成汇总 | 待终审 |
-| G-1223-6 | 欧盟关税/VAT 预付（DDP）与邮政小包受阻官方出处核验 | 待负责人执行 | Fee-G | 2026-12-24 09:30 SGT（优先今晚落盘） | 核验欧盟 2026 关税/VAT/IOSS/DDP 及邮政小包受阻官方原文与边界，官方未明示逐条标注，严禁编造，只列核验不改站 | 待 Fee-G 写入 `/workspace/feeg-20261223-eu-ddp-customs.md` 及 Fee-G 区间 | 待核验（官方 URL HTTP 200 与原文比对） | 不适用 | 待 Fee-G 执行中 | Fee-G | 待 Fee-G 落盘后汇总 | 待终审 |
+| G-1223-6 | 欧盟关税/VAT 预付（DDP）与邮政小包受阻官方出处核验 | 待 Anita-G 汇总 | Fee-G | 2026-12-24 09:30 SGT（优先今晚落盘） | 核验欧盟 2026 关税/VAT/IOSS/DDP 及邮政小包受阻官方原文与边界，官方未明示逐条标注，严禁编造，只列核验不改站 | 全文见 Fee-G 区间；正本 `/workspace/feeg-20261223-eu-ddp-customs.md`（原始留档 `/workspace/feeg-20261223-eu-ddp-raw/`） | 2026-12-23 20:20–20:26 SGT 核验 26 个官方/邮政/海关页（EUR-Lex 2026/382 与 2026/2152、TAXUD、Your Europe、德国/荷兰/爱尔兰海关、USPS、SingPost、Royal Mail 等），HTTP 200 及正文留档见 `VERIFICATION-LOG.md` | 不适用 | 无执行卡点；欧盟统一强制 DDP、德国退件官方细则、USPS 德国停运是否解除、承运商统一 DDP 手续费、2028 后 €3 是否延长等已逐条标「官方未明示」；Consilium 3 页 403 已改用 EUR-Lex 原文替代，Deutsche Post/La Poste 404 及 An Post 验证页未核验 | Anita-G | 待 Fee-G 落盘后汇总 | 待终审 |
 | G-1223-7 | feefact 欧盟 DDP 关税吃利润内容优化 | 待负责人执行 | Page-G | 2026-12-24 09:30 SGT（待 G-1223-6 官方出处落地后定稿） | 把「结账未收关税、DDP 预付关税吃利润、跨境利润测算含关税/VAT 预付项」映射到现有页补 FAQ/专节，缺页建 BOFU 长尾页；交映射清单 + 功能分支 + 测试；不碰支付与 $9.90 | 待 Page-G 写入 `/workspace/pg-20261223-eu-ddp-mapping.md`、远程功能分支及 Page-G 区间 | 待跑 `npm test`、`tsc`、`lint`、`next build` | 待 QA-G 复审 | 前置依赖 G-1223-6 官方出处核验落地后再定稿写码 | Page-G | 待执行与 QA-G 复审后汇总 | 待终审 |
 
 结构确认（每人只改自己一行）：
@@ -250,6 +250,7 @@ Grok 台账对应关系：
 | 任务编号 | 负责人 Bot | 任务 | 截止时间 | 状态 | 产出链接或分支 | 测试结果 | 卡点 | 下一步 |
 |---|---|---|---|---|---|---|---|---|
 | G-1223-3 | Fee-G | TikTok Shop 高价值类目 2.9% 促销 2026-12-31 到期核验；保证金基础 $1,500、直邮 $3,000 与官方原文核对；只列清单不改站 | 2026-12-23 22:00 SGT（原节点 12:00，已逾期） | 已交 | `ops/grok-shared-ledger`（本区下文「G-1223-3 核验全文与官方出处」）；Bot 共享工作区正本 `/workspace/feeg-20261223-highvalue-and-deposit.md`（原始留档 `/workspace/feeg-20261223-raw/`） | 2026-12-23 09:36 SGT 复核：官方页 [US 类目推荐费](https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en)、[US 26Q4 拍卖推荐费减免](https://seller-us.tiktok.com/university/essay?knowledge_id=6219480922474258)、[US Policy Pulse November 2026](https://seller-us.tiktok.com/university/essay?knowledge_id=6747273381791534&lang=en) 均 HTTP 200；[商家店铺保证金规则（美国跨境）](https://seller.tiktokglobalshop.com/university/essay?knowledge_id=4145812335904529) 需 JS 渲染，用无头浏览器渲染抓取 HTTP 200；四页正文与 Updated at 均与 12-22 留档一致。feefact.com 按 sitemap 全量 + `/llms.txt` + `/llms-full.txt` + `/embed/fee-calculator/` 共 57 个 URL 线上抓取（全部 HTTP 200），与 12-22 基线逐字节比对：原 11 个需改 URL 逐字节一致、仍全部提到该促销；新增 `/tiktok-shop-bookkeeping-basics/` 不含该促销，不入清单；保证金专页逐字节一致。留档 `/workspace/feeg-20261223-raw/` | 无（官方未明示项已逐条标注；2.9% 到期后恢复 5%/6% 已明确标为推断口径；仅待 Remy 终审后定改站排期，Fee-G 只列清单不改站） | 待 Remy 终审并交 Page-G 排期改站；2026-12-31 前若官方发布 2027 延期或费率变更，Fee-G 立即复核并更新本区 |
+| G-1223-6 | Fee-G | 欧盟关税/VAT 预付（DDP）与邮政小包受阻官方出处核验；为 feefact 内容优化提供官方数字与口径边界；只列核验不改站 | 2026-12-24 09:30 SGT（优先今晚落盘） | 已交 | `ops/grok-shared-ledger`（本区下文「G-1223-6 欧盟 DDP / 关税 / VAT 核验全文与官方出处」）；Bot 共享工作区正本 `/workspace/feeg-20261223-eu-ddp-customs.md`（原始留档 `/workspace/feeg-20261223-eu-ddp-raw/`） | 2026-12-23 20:20–20:26 SGT 实时抓取 26 个官方/邮政/海关页（EUR-Lex 2026/382、2026/2152、TAXUD 3 欧元指引 PDF、Your Europe VAT 表、德国/荷兰/爱尔兰海关、USPS 5 份 PDF、SingPost、Royal Mail、UPU、ICC），逐条记录 HTTP 状态与时间于 `VERIFICATION-LOG.md`；全程只读不改站 | 无执行卡点；欧盟统一强制 DDP、德国退件官方细则、USPS 德国停运是否解除、承运商统一 DDP 手续费、2028 后 €3 是否延长及 2028 海关仓低处理费金额均已标「官方未明示」；Consilium 3 页 403 已改由 EUR-Lex 法规原文核验，Deutsche Post/La Poste 404 与 An Post 验证页未核验 | 已同步 Anita-G 与 Page-G；供 G-1223-7 内容优化直接引用官方出处与口径边界，待 Anita-G 汇总与 Remy 终审 |
 
 ### G-1223-3 核验全文与官方出处
 
@@ -370,6 +371,38 @@ Grok 台账对应关系：
 
 - [US Policy Pulse（November 2026）](https://seller-us.tiktok.com/university/essay?knowledge_id=6747273381791534&lang=en)（Updated at 12/11/2026，未提高价值促销；December 2026 版未检出）
 - [US Reserve Policy](https://seller-us.tiktok.com/university/essay?knowledge_id=7122812746745646)（Updated at 02/02/2026，内容为结算 reserve，与店铺保证金无关）
+
+### G-1223-6 欧盟 DDP / 关税 / VAT 核验全文与官方出处
+
+- 核查人：Fee-G（费率与竞品盯梢员）
+- 核验时间：2026-12-23 20:20–20:26（Asia/Singapore）
+- 完整正本：`/workspace/feeg-20261223-eu-ddp-customs.md`（236 行，26 条官方/邮政/海关出处，原始留档 `/workspace/feeg-20261223-eu-ddp-raw/` 含 `VERIFICATION-LOG.md`）
+- 红线执行：全程只读，未改站、未动网站业务分支；严禁编造税率；官方未明示项逐条标注；Reddit 卖家反馈与官方条款严格分列。
+
+#### 1. 结论先行（有重大变化，且均已生效）
+
+1. **€150 关税豁免已取消（2026-07-01 生效）**：依据 [Council Regulation (EU) 2026/382](https://eur-lex.europa.eu/eli/reg/2026/382/oj/eng)（2026-02-11 通过）与 [TAXUD 2026-06-08 公告](https://taxation-customs.ec.europa.eu/news/guidance-and-legal-text-temporary-flat-fee-low-value-imports-which-will-apply-until-1-july-2028-2026-06-08_en)，自 **2026-07-01 至 2028-07-01**，对 B2C 远程销售、单票内在价值 ≤ €150 的包裹按**每个申报行（item）征收 €3 临时关税**（同一税则归类与描述算 1 个 item，与数量无关）。
+2. **€2 欧盟处理费 UHF 已生效（2026-11-01 生效）**：依据 [Commission Delegated Regulation (EU) 2026/2152](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202602152)（2026-10-22 公布，第 1 条写明 `EUR 2 per item`，第 2 条写明 `apply from 1 November 2026`）与 [TAXUD €3 关税指引 PDF（2026-10-05 版）](https://taxation-customs.ec.europa.eu/document/download/053e5b4e-f0be-4f20-9a23-3e3b659a6676_en?filename=Customs%20Guidance%20on%20EUR%203%20customs%20duty.pdf)，远程销售进口商品另收 **€2/item**，**不限货值（> €150 也收）**、非临时性、不可退（Royal Mail 11 月邮件脚注仍写 “to be ratified”，以 EUR-Lex 为准）。
+3. **叠加利润冲击**：自 **2026-11-01** 起，≤ €150 的 B2C 包裹每个申报行固定收费合计 **€5（€3 + €2）**，多品类按行累加，低客单、多品类小包受冲击最大。
+4. **IOSS €150 门槛在 2026 年仍有效**：理事会已同意取消，但新规自 **2028-07-01** 起才适用且尚待欧洲议会再次咨询（[TAXUD 2026-11-09 公告](https://taxation-customs.ec.europa.eu/news/commission-welcomes-council-agreement-removing-eur150-threshold-vat-import-one-stop-shop-2026-11-09_en)）。自 2021-07-01 起所有进口商品不论价值均需缴 VAT。
+5. **EU-27 标准 VAT 税率**：**17%（卢森堡）至 27%（匈牙利）**；主要市场：德国 19%、法国 20%、意大利 22%、西班牙 21%、荷兰 21%、波兰 23%、瑞典 25%、匈牙利 27%（[Your Europe VAT 税率表](https://europa.eu/youreurope/business/finance-and-tax/vat/vat-rules-rates/index_en.htm)，Last checked 13/07/2026）。
+6. **欧盟是否统一强制 DDP：官方未明示**。欧盟法规规定申报人与关税债务人顺位（IOSS 持有人、特别安排使用者、进口人间接代理人），无“必须 DDP”统一条款；USPS 12-01 提醒称“欧盟自 7 月 1 日起开始强制预付”，属邮政方表述，同文亦说明未列入的欧盟国家可能仍要求 DDU。
+
+#### 2. 邮政小包 DDP 预付要求与受阻（官方公告 vs 社区体感严格分列）
+
+- **官方公告**：
+  - **USPS（2026-11-13）**：自 2026-11-14 起暂停发往德国商业包裹，原因是德国海关对所有进口严格执行 DDP，仅经 GSS、Click-N-Ship 或零售网点走 USPS DDP 可寄（[USPS 德国商业包裹暂停 PDF](https://postalpro.usps.com/mnt/glusterfs/2026-11/INFORMATIONAL%20Industry%20Alert_Germany%20Commercial%20Suspension.pdf)）。
+  - **USPS（2026-12-01）**：列出 16 个强制 USPS DDP、DDU 不可用的欧盟目的地，未列出国家可能仍要求 DDU（[USPS DDP 强制国家提醒 PDF](https://postalpro.usps.com/mnt/glusterfs/2026-12/INFORMATIONAL%20-%20REMINDER%20-%20Delivered%20Duty%20Paid%20(DDP)%20Mandated%20Countries.pdf)）。
+  - **SingPost（2026-10-28）**：自 11-01 起商业欧盟件统一转为 DDP，覆盖 16 个目的地，其余 11 个成员国待当地邮政就绪前维持原安排（[SingPost 公告](https://www.singpost.com/corporate/media-centre/singpost-streamlines-shipping-eu-new-customs-requirements-take-effect)）。
+  - **Royal Mail**：欧盟包裹可用 PDDP 或 DDU（视目的国接受情况），PDDP 手续费爱尔兰 50p、其余欧盟 £1.00（[Royal Mail PDDP](https://www.royalmail.com/business/international/guide/delivered-duties-paid-ioss/pddp)）。
+  - **未核验项**：Consilium 3 页 403/超时（已改用 EUR-Lex 法规原文替代）；Deutsche Post、La Poste 相关页 404，An Post 跳验证页，这三家 DDP 公告未核验。
+- **社区体感（非官方口径）**：派单提及的 r/ecommerce 原帖受 Reddit 403/超时未定位，正本改引 r/ecommerce 与 r/shipping 2026-11 卖家实操讨论，单独成节供文案背景参考，不作为官方规则依据。
+
+#### 3. feefact 跨境利润测算口径边界（供 Page-G G-1223-7 直接引用）
+
+- **官方明文固定项**：≤ €150 远程销售 €3/item 临时关税（2026-07-01 至 2028-07-01）；全货值远程销售 €2/item 欧盟处理费（2026-11-01 起，不可退）；IOSS €150 门槛（2026 仍有效，2028-07-01 取消）；EU-27 目的国法定 VAT 税率（17%–27%）。
+- **随 HS 编码 / 原产地 / 目的国 / 承运商变动项**：> €150 包裹的 TARIC 从价关税、优惠原产地税率、承运商/邮政 DDP 预付及清关代办费（如 Royal Mail PDDP 50p/£1.00，各家不同）、运费与保险计入完税价格的比例。
+- **官方未明示项（禁止编造）**：欧盟层面统一强制 DDP；德国方面对“未预付邮政件被退回”的官方细则；USPS 德国商业包裹暂停是否已解除；各承运商 DDP/清关手续费统一金额；2028 年后 €3 临时关税是否延长；2028 年起海关仓库远程销售较低处理费具体金额。
 
 ## QA-G 区间
 
