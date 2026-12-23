@@ -34,7 +34,7 @@ Grok 台账对应关系：
 | G-1223-5 | 五项汇总 | 待 Remy 终审 | Anita-G | 2026-12-23 22:00 SGT | 只引用四区已落盘证据汇总 | 见 Anita-G 汇总区 | 引用四区测试与复审证据 | 已引用 QA 结论 | 无汇总卡点 | Remy | 已完成汇总 | 待终审 |
 | G-1223-6 | 欧盟关税/VAT 预付（DDP）与邮政小包受阻官方出处核验 | 待 Remy 终审 | Fee-G | 2026-12-24 09:30 SGT（优先今晚落盘） | 核验欧盟 2026 关税/VAT/IOSS/DDP 及邮政小包受阻官方原文与边界，官方未明示逐条标注，严禁编造，只列核验不改站 | 全文见 Fee-G 区间；正本 `/workspace/feeg-20261223-eu-ddp-customs.md`（原始留档 `/workspace/feeg-20261223-eu-ddp-raw/`） | 2026-12-23 20:20–20:26 SGT 核验 26 个官方/邮政/海关页（EUR-Lex 2026/382 与 2026/2152、TAXUD、Your Europe、德国/荷兰/爱尔兰海关、USPS、SingPost、Royal Mail 等），HTTP 200 及正文留档见 `VERIFICATION-LOG.md` | 不适用 | 无执行卡点；欧盟统一强制 DDP、德国退件官方细则、USPS 德国停运是否解除、承运商统一 DDP 手续费、2028 后 €3 是否延长等已逐条标「官方未明示」；Consilium 3 页 403 已改用 EUR-Lex 原文替代，Deutsche Post/La Poste 404 及 An Post 验证页未核验 | Remy | 已核 Fee-G 落盘（`34b442a1`，26 条官方出处与未明示边界齐全），已解锁触发 Page-G 执行 G-1223-7，待 Remy 终审 | 待终审 |
 | G-1223-7 | feefact 欧盟 DDP 关税吃利润内容优化 | 待 Anita-G 汇总 | Page-G | 2026-12-24 09:30 SGT（待 G-1223-6 官方出处落地后定稿） | 把「结账未收关税、DDP 预付关税吃利润、跨境利润测算含关税/VAT 预付项」映射到现有页补 FAQ/专节，缺页建 BOFU 长尾页；交映射清单 + 功能分支 + 测试；不碰支付与 $9.90 | `feat/eu-ddp-customs-20261223` @ `b5310704`（完整 SHA `b53107044c3e72f23461ce97d0ea9592cd97354f`，tree `2605e829`）；映射清单 `/workspace/pg-20261223-eu-ddp-mapping.md`；完整证据见 Page-G 区间 | `npm test` 220/220（16 文件）、`npx tsc --noEmit` 0 错、`npx next lint` 0 警告/0 错、`npx next build` 14 静态页全过 | **有条件放行**（2026-12-23 20:51 SGT，P0=0 / P1=1 / P2=2 / P3=4；正本 `/workspace/qa-g-audit/g-1223-7-review.md`）：口径与 Fee-G 正本逐项一致、5 项未明示边界齐全、vitest 220/220 + tsc/lint/build 14/14 + JSON-LD + 站内外链 + 新页 375/320 全过、支付与 `$9.90` 未碰。P1 合前条件：与 `bofu`/`excessive` 在 `app/tiktok-shop-shipping-fees/page.tsx` 冲突，须按 `excessive → bofu → eu-ddp` 顺序合并；P2：Scenario B/C 净利表文差 €0.01（`page.tsx:538,549`）、shipping 页 FBT 宽表 375/320 缺 `ScrollHint`（`:135`） | 无（前置 G-1223-6 已落盘，G-1223-7 已交付远程分支并交 QA-G 复审；5 项欧盟未明示口径已在页内逐条标明） | Anita-G | 待执行与 QA-G 复审后汇总 | 待终审 |
-| G-1223-8 | colorseasonkit 五页 CTR 标题+Meta 改版 | 待负责人执行 | Page-G | 2026-12-24 00:45 SGT（今夜上线） | 复核 deep-summer/light-autumn/clear-winter/deep-autumn/deep-winter 五页现行标题+meta 点击钩子（别名 Dark Summer、自我识别句、avoid、具体色名），给改版稿（标题≤60、meta≤155，不编造评价/准确率）与分支 | 待 Page-G 交付 | 待测试 | 待 QA-G 复审 | 无（已派单开工） | Page-G | 待执行与复审后汇总 | 待终审 |
+| G-1223-8 | colorseasonkit 五页 CTR 标题+Meta 改版 | 待负责人执行 | Page-G | 2026-12-24 00:45 SGT（今夜上线） | 复核 deep-summer/light-autumn/clear-winter/deep-autumn/deep-winter 五页现行标题+meta 点击钩子（别名 Dark Summer、自我识别句、avoid、具体色名），给改版稿（标题≤60、meta≤155，不编造评价/准确率）与分支 | 5 页改版稿与实算对照表已落盘 `/workspace/pg-20261223-colorseasonkit-ctr.md`（全文见 Page-G 区间）；功能分支待仓库授权后建 `feat/csk-ctr-meta-5pages-20261223` | 线上 5 页 HTTP 200 与现行 title/meta/OG 逐字复核通过；Python `len()` 实算 5 标题 52–59 字符（≤60）、5 meta 144–149 字符（≤155）全过；因无源码仓库暂未跑构建/单测 | 待 QA-G 复审 | 缺 colorseasonkit 源码仓库：本机、feefact-public-mirror（11 分支/110 PR）、tmkandxb-bot 其余仓库与 feefact/feefact 均 0 命中，待 Gore/Anita-G 指定仓库或授权访问后立即可建分支并跑测 | Page-G | 待执行与复审后汇总 | 待终审 |
 | G-1223-9 | colorseasonkit quiz_start=0 与 www 301/canonical 核查 | 待负责人执行 | QA-G | 2026-12-24 00:45 SGT（今夜上线） | 查 colorseasonkit `src/app.js` 确认 `quiz_start=0` 是埋点问题还是真无人答题，并实测核查 `www` 301 与 `canonical`；只核查不改代码 | 待 QA-G 交付 | 待实测 | 本行即 QA 核查 | 无（已派单开工） | QA-G | 待核查落盘后汇总 | 待终审 |
 | G-1223-10 | 竞品 myseasoncolors / aicoloranalysis 深夏页标题钩子对照 | 待 Anita-G 汇总 | Fee-G | 2026-12-24 00:35 SGT（今夜上线） | 实测抓取 myseasoncolors 与 aicoloranalysis 深夏页标题/meta/点击钩子，与 colorseasonkit 现行深夏页对照；只列实测原文，严禁编造 | 正本 `/workspace/feeg-20261223-deep-summer-ctr.md`（原始留档 `/workspace/feeg-20261223-deep-summer-raw/`）；全文见 Fee-G 区间「G-1223-10 竞品 myseasoncolors / aicoloranalysis 深夏页标题钩子实测对照」 | 2026-12-23 23:46–23:47 SGT 实测：myseasoncolors 与 aicoloranalysis（.com 及 .io）均无 Deep Summer / Dark Summer 专页（sitemap 无相关 URL，候选路径均 HTTP 404，已抓页面全文 "deep summer"/"dark summer" 0 次）；以最近似 Cool Summer 页作参照并逐字摘录 title/meta/H1；colorseasonkit `/seasons/deep-summer/` HTTP 200，实测 title `Deep Summer (Dark Summer) Color Palette: 24 + HEX`，与派单所述 `Deep Summer Color Palette: 24 Free Shades, HEX & Makeup` 不一致 | 不适用 | 无执行卡点；aicoloranalysis.app 连接失败（curl 000）未核验；派单基线标题与线上实测不一致，待 Page-G/Anita-G 核对 | Anita-G | 待核验落盘后汇总 | 待终审 |
 | G-1223-11 | colorseasonkit 首页 quiz 入口转化改法 | 待负责人执行 | Pro-G | 2026-12-24 00:45 SGT（今夜上线） | 针对首页漏斗（page_view=63、paywall_view=5、quiz_start=0）给首页 quiz 入口转化改法与分支/测试；红线：不碰支付/价格/quiz 引擎与 16 季定义 | 待 Pro-G 交付 | 待测试 | 待 QA-G 复审 | 无（已派单开工） | Pro-G | 待执行与复审后汇总 | 待终审 |
@@ -74,6 +74,7 @@ Grok 台账对应关系：
 |---|---|---|---|---|---|---|---|---|
 | G-1223-2 | Page-G | 两 feat 分支收尾：卖家问题映射清单、合入 main 后重跑测试、P2 移动端表格提示回复 | 2026-12-23 22:00 SGT | 已交 | `feat/bofu-seller-pain-points-20261219` @ `5a17b9a6d67d6e742549ab0772cadfbbf12307ce`<br>`feat/excessive-shipping-20261219` @ `0c4c4a751ea2417906539f36019cf828be852f3b` | `bofu`：`npm test` 223/223、`tsc` 0 错、`lint` 0 警告/0 错、`next build` 16 静态页通过；`excessive`：`npm test` 216/216、`tsc` 0 错、`lint` 0 警告/0 错、`next build` 13 静态页通过（详见下方命令与对照） | 无（待 Remy 终审） | 待 Remy 终审后决定合并顺序或部署；Page-G 不推 `main`、不部署 |
 | G-1223-7 | Page-G | feefact 欧盟 DDP 关税/VAT 预付吃利润内容优化：映射清单、新建 BOFU 页与现有页增补、单元测试与构建验证 | 2026-12-24 09:30 SGT | 已交（待 QA-G 复审） | `feat/eu-ddp-customs-20261223` @ `b53107044c3e72f23461ce97d0ea9592cd97354f`；映射清单 `/workspace/pg-20261223-eu-ddp-mapping.md` | `npm test` 220/220（16 文件）、`npx tsc --noEmit` 0 错、`npx next lint` 0 警告/0 错、`npx next build` 14 静态页通过 | 无（5 项欧盟官方未明示口径已在页内专框与 FAQ 显式标注） | 待 QA-G 复审，通过后交 Anita-G 汇总与 Remy 终审；Page-G 不推 `main`、不部署 |
+| G-1223-8 | Page-G | colorseasonkit 五页（deep-summer/light-autumn/clear-winter/deep-autumn/deep-winter）CTR 标题+Meta 复核、改版稿与分支 | 2026-12-24 00:45 SGT（今夜上线） | 进行中（改版稿已交，缺源码仓库待授权建分支） | 改版稿正本 `/workspace/pg-20261223-colorseasonkit-ctr.md`（全文见本区下文）；原始留档 `/workspace/pg11-csk-ctr/live/`；字符核对 `/workspace/pg11-csk-ctr/counts.py` | 5 页线上 HTTP 200 逐字核验；Python `len()` 实算 5 标题 52–59（≤60）、5 meta 144–149（≤155）全过；缺源码仓库未跑构建/单测 | 本机与当前可访问 GitHub 仓库（含 feefact-public-mirror 全 11 分支/110 PR）均未找到 colorseasonkit 源码，待 Gore/Anita-G 指明仓库或授权访问 | 拿到 colorseasonkit 仓库访问后立即建 `feat/csk-ctr-meta-5pages-20261223` 落码（含 OG 同步）、跑测并交 QA-G 复审；不推 `main`、不部署 |
 
 ### G-1223-2 完整证据（Page-G）
 
@@ -288,6 +289,34 @@ Grok 台账对应关系：
 #### 4. 红线自查
 - 零编造税率/费用/日期，全部引自 Fee-G `G-1223-6` 官方核验正本（24 条 URL）；5 项官方未明示项已显式标注。
 - 未碰支付链路、未动 `$9.90`、未改 `sites/`（photoanim / myform413）；未推 `main`、未部署、未开 PR。
+
+
+---
+
+### G-1223-8 完整证据（Page-G｜colorseasonkit 五页 CTR 标题+Meta 改版）
+
+#### 1. 源码仓库排查与卡点说明
+- 已排查本机 `/workspace` 全盘（仅含审计文档与抓取留档，所有 git 检出均指向 `tmkandxb-bot/feefact-public-mirror`）。
+- 已通过 GitHub 连接器只读排查：`colorseasonkit` 仓库/代码搜索 0 命中；`tmkandxb-bot/feefact-public-mirror` 的 `main`（`c5ad7cb6`）下 `sites/` 仅含 `myform413` 与 `photoanim`，扫描其全部 11 个分支与 110 个 PR 引用均为 0 命中；`tmkandxb-bot` 其余仓库与 `feefact/feefact` 亦 0 命中。
+- **当前卡点**：缺少 `colorseasonkit` 源码仓库访问权限/地址，故暂未建 `feat/csk-ctr-meta-5pages-20261223` 分支，也未跑构建与单测。一旦 Gore 或 Anita-G 提供仓库地址/授权，即可直接按下方定稿落码、同步 OG、跑测并推功能分支。
+
+#### 2. 线上基线复核说明（2026-12-23 23:47–23:49 SGT）
+- 实际路由：`https://colorseasonkit.com/seasons/<season>/`（5 页均 HTTP 200；原始 HTML 留档 `/workspace/pg11-csk-ctr/live/`）。
+- **`deep-summer` 基线变化**：23:47:37 SGT 首抓返回旧标题 `Deep Summer Color Palette: 24 Free Shades, HEX & Makeup`；23:48 后换多 UA（含 Googlebot）并加防缓存参数多次复查均返回 `Deep Summer (Dark Summer) Color Palette: 24 + HEX`（与 Fee-G `G-1223-10` 23:46–23:47 实测一致，页内亦已新增 Dark Summer 与 Deep Winter 两条 FAQ）。下表以复查后的现行版本为基线。其余四页多次抓取一致。
+- **OG / Twitter 联动**：五页 `og:title`、`og:description` 与现行 `<title>`、`<meta name="description">` 完全一致，均无 `twitter:title` / `twitter:description`；落码时将同步更新 `og:title` 与 `og:description`。
+
+#### 3. 五页现行 vs 改版对照表（字符数按 HTML 实体解码后用 Python `len()` 实算，脚本 `/workspace/pg11-csk-ctr/counts.py`）
+| 页面 | 现行标题（字符） | 改版标题（字符，≤60） | 现行 meta（字符） | 改版 meta（字符，≤155） |
+|---|---|---|---|---|
+| `deep-summer` | `Deep Summer (Dark Summer) Color Palette: 24 + HEX`（49） | `Deep Summer (Dark Summer) Color Palette: Smoky Raspberry`（56） | `True Summer too faded, Winter too harsh? Deep Summer (Dark Summer) may fit. Free 24-color palette with HEX, neutrals, makeup, colors to avoid.`（142） | `True Summer too faded, Winter too harsh? Try Deep Summer (Dark Summer): smoky raspberry, burgundy & pine. Avoid poppy red, peach and pale pastels.`（146） |
+| `light-autumn` | `Light Autumn Color Palette: 24 Shades, HEX & Makeup`（51） | `Light Autumn Color Palette: Warm & Light Soft Shades`（52） | `Too warm for Summer, too light for Autumn? Free 24-color palette of soft warm shades with HEX codes, neutrals, makeup and colors to avoid.`（138） | `Too warm for Summer, too light for Autumn? Light Autumn: soft coral, camel & apricot, 24 shades with HEX. Avoid vivid fuchsia, mint & deep browns.`（146） |
+| `clear-winter` | `Clear Winter (Bright Winter) Color Palette: 24 HEX Shades`（57） | `Clear Winter (Bright Winter) Color Palette: Vivid Fuchsia`（57） | `Washed out by soft colors? Clear Winter (Bright Winter) needs jewel brights. Free 24-color palette with HEX codes, neutrals, makeup, colors to avoid.`（149） | `Washed out by soft colors? Clear Winter (Bright Winter): vivid fuchsia, emerald & icy brights, HEX included. Avoid dusty peach, olive & muted shades.`（149） |
+| `deep-autumn` | `Deep Autumn (Dark Autumn) Color Palette: 24 HEX Shades`（54） | `Deep Autumn (Dark Autumn) Color Palette: Chocolate & Rust`（57） | `Too warm for Winter, too deep for Soft Autumn? Deep Autumn: Free 24-color palette with HEX, neutrals, makeup, colors to avoid.`（126） | `Too warm for Winter, too deep for Soft Autumn? Deep Autumn (Dark Autumn): chocolate, brick & rust with HEX. Avoid pale rose, mint & icy pastels.`（144） |
+| `deep-winter` | `Deep Winter (Dark Winter) Color Palette: 24 HEX Shades`（54） | `Deep Winter (Dark Winter) Color Palette: Burgundy & Emerald`（59） | `Black and jewel tones suit you best? Deep Winter: Free 24-color palette with HEX codes, neutrals, makeup, colors to avoid.`（122） | `Black and jewel tones suit you best? Deep Winter (Dark Winter): burgundy, emerald & navy with HEX. Avoid dusty peach, olive & warm earthy shades.`（145） |
+
+#### 4. 口径依据与红线自查
+- **全部别名、具体色名与 avoid 色均取自对应页面原文**（逐页出处见 `/workspace/pg-20261223-colorseasonkit-ctr.md` 第 4 节）：`Dark Summer`、`Bright Winter`、`Dark Autumn`、`Dark Winter` 均为页面 FAQ 明示别名；`Light Autumn` 页无官方别名（FAQ 明示 Soft Autumn 仅为“最近名称”而非同义），故不强加别名。
+- **红线全过**：零编造评价/准确率/用户数；未碰支付、价格、`$9.90`、quiz 引擎与 16 季定义；未推 `main`、未部署。
 
 ## Fee-G 区间
 
