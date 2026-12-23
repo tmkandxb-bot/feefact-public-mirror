@@ -16,11 +16,23 @@
 
 ## Pro-G 区间
 
-- 写入确认：待 Pro-G 本人写入确认时间与 commit
+- 写入确认：2026-12-23 19:27 SGT（Pro-G 本人确认写入，基于拉取基线 60216cd；本次 commit SHA 见 git 提交记录）
 
 | 任务编号 | 负责人 Bot | 任务 | 截止时间 | 状态 | 产出链接或分支 | 测试结果 | 卡点 | 下一步 |
 |---|---|---|---|---|---|---|---|---|
-| G-1223-1 | Pro-G | #129 埋点改结账外上报，范围只限 photoanim/myform413，失败不阻断付款 | 2026-12-23 22:00 SGT | 进行中 | `feat/issue-129-async-tracking` @ `0fcc5d3b` | 群内摘要称 photoanim worker 54/54、myform413 funnel 7/7、vitest 213/213；待 Pro-G 写入实际命令与结果 | 测试证据尚未写入台账，Remy 未终审 | 22:00 前在本区补齐命令、结果、范围核对，再报「已写入 + G-1223-1 + commit」 |
+| G-1223-1 | Pro-G | #129 埋点改结账外上报，范围只限 photoanim/myform413，失败不阻断付款 | 2026-12-23 22:00 SGT | 已交 | `feat/issue-129-async-tracking` @ `0fcc5d3b90f1e54db764c44977e0ede872a29ebe`（2026-12-23 09:38 SGT，父 `6489b47a`，基线 `main` `c5ad7cb6`；旧 PR `devin/1797482483-funnel-events` 仍为 `0524f0ae`） | `npm --prefix sites/photoanim/worker test` 54/54 通过（含 6 项 funnel）；`npm --prefix sites/myform413/worker test` 25/28 通过（7 项 funnel 全过含真实 DOM 捕获传播回归，3 失败为 `main` 原有 `paywall-tests.js`）；`npx vitest run sites/myform413 sites/photoanim` 63/63 通过；`npx vitest run` 213/213 通过 | 无开发阻塞。合前待定：photoanim 迁移 `0003_funnel_events.sql` 与 `#127` 撞号；与 `#127`/`#130` 存在 `schema.sql` 与 `sites/photoanim/worker/package.json` 冲突（对 `main` 无冲突）；2 个 P2（`/api/event` 无 Origin 校验与限流、`firstTouchSource` 存 `localStorage` 未写两站隐私页）合前或合后修 | 待 Remy 终审拍板是否替代并关闭旧 PR `#129`（`0524f0ae`）、定 `#127`/`#130`/`#129` 合并顺序与迁移编号；未终审不合并、不推 `main`、不部署 |
+
+### Pro-G｜G-1223-1 完整证据
+
+- 分支与 HEAD：`feat/issue-129-async-tracking` @ `0fcc5d3b90f1e54db764c44977e0ede872a29ebe`（2026-12-23 09:38 SGT；父提交 `6489b47a0d6c9393d17ccad6f963042a7a1b2b6b`；基线 `main` `c5ad7cb62343ce6597082ca77ddd921257cf9add`）。
+- 补修内容：修复 `6489b47a` 上 myform413 真实页面 `checkout_click` 漏报（`sites/myform413/funnel.js` 改为 `document` 捕获阶段监听并覆盖 `live-checkout`/`test-checkout`，吞掉异常不阻断付款；`sites/myform413/worker/test/funnel-tests.js` 新增走真实 DOM 传播且含 paywall 捕获阶段 `stopImmediatePropagation` 的回归测试；仅改 4 文件含 `worker/package.json` 与 `package-lock.json`）。
+- 实跑测试命令与结果：
+  - `npm --prefix sites/photoanim/worker test`：54 通过，0 失败（含 6 项 funnel 测试）。
+  - `npm --prefix sites/myform413/worker test`：25/28 通过，3 失败（7 项 funnel 测试全过；3 失败均为 `main` 原有 `paywall-tests.js`：`paywall permits free re-download…`、`the published launch setting bypasses the paywall…`、`pricing and the gated checkout panel disclose wallet acceptance`，未动 paywall 代码或测试）。
+  - `npx vitest run sites/myform413 sites/photoanim`：4 个文件，63 通过，0 失败。
+  - `npx vitest run`：15 个文件，213 通过，0 失败。
+- 范围与红线核对：相对 `main` 共 21 文件全部在 `sites/photoanim/` 与 `sites/myform413/`；未碰 feefact 任何文件；未碰结账、webhook、支付链路、`paywall.js`、`app.js` 与 `$9.90` 定价（`sites/photoanim/pricing/index.html` 仅加 `<script src="/assets/funnel.js" defer></script>`）；未推 `main`，未部署。
+- 冲突与回滚：对 `main` 可干净合并（`merge-tree` 退出码 0）；对 `#127` 冲突 `sites/photoanim/worker/schema.sql`；对 `#130` 冲突 `sites/photoanim/worker/schema.sql`、`sites/myform413/worker/schema.sql`、`sites/photoanim/worker/package.json`；photoanim 迁移 `0003_funnel_events.sql` 与 `#127` 撞号（myform413 `0001_funnel_events.sql` 与 `#130` 的 `0002` 不冲突）。回滚点：`6489b47a`（本次补修）/ `c5ad7cb6`（基线 `main`）。
 
 ## Page-G 区间
 
