@@ -20,15 +20,19 @@ const card = "mt-8 rounded-2xl border bg-white p-6 sm:p-8";
 const body = "mt-4 leading-relaxed text-slate-700";
 const num = "py-2 pl-4 text-right tabular-nums";
 
+function ScrollHint() {
+  return <p data-scroll-hint="true" className="mt-4 text-xs text-slate-500 sm:hidden">Scroll horizontally to see all columns →</p>;
+}
+
 function MoneyTable({ caption, columns, rows }: { caption: string; columns: string[]; rows: { label: string; values: string[]; total?: boolean }[] }) {
-  return <div className="mt-6 overflow-x-auto"><table className="w-full text-left text-sm">
+  return <><ScrollHint /><div className="mt-2 overflow-x-auto"><table className="w-full text-left text-sm">
     <caption className="sr-only">{caption}</caption>
     <thead><tr className="border-b text-slate-500"><td />{columns.map(column => <th key={column} scope="col" className={num}>{column}</th>)}</tr></thead>
     <tbody>{rows.map(row => <tr key={row.label} className={`border-b last:border-0 ${row.total ? "font-semibold" : ""}`}>
       <th scope="row" className="py-2 font-normal">{row.label}</th>
       {row.values.map((value, index) => <td key={index} className={num}>{value}</td>)}
     </tr>)}</tbody>
-  </table></div>;
+  </table></div></>;
 }
 
 export default function ShippingFeesPage() {
@@ -57,6 +61,7 @@ export default function ShippingFeesPage() {
     { question: "How is FBT billable weight worked out?", answer: `If the item weighs ${actualWeightOnly.maxLb} lb or less and its length × width × height is ${actualWeightOnly.maxCubicInches} cubic inches or less, FBT bills on actual weight. Otherwise it bills on the greater of actual weight and dimensional weight (length × width × height in inches ÷ ${dimensionalDivisor}).` },
     { question: "Why does free shipping hurt low-priced items more?", answer: `Because shipping is a fixed cost per order while the price is not. A ${formatMoney(carrierCost)} shipping cost is ${percent(carrierCost / lowest, 1)} of a ${formatMoney(lowest)} item but only ${percent(carrierCost / highest, 1)} of a ${formatMoney(highest)} item.` },
     { question: "How do I find my real average shipping cost per order?", answer: "Take what you actually paid carriers over a recent period — a month is a good window — and divide it by the number of orders shipped in that same period. That average is your number: it already reflects your real weights, zones and surcharges." },
+    { question: "How do EU DDP prepaid customs duties and VAT affect cross-border shipping profit?", answer: "For B2C parcels up to €150 shipped into the EU, official EU fixed charges now total €5 per declaration line item (€3 temporary customs duty effective July 1, 2026 through July 1, 2028 plus €2 permanent non-refundable Union Handling Fee effective November 1, 2026), before destination VAT (17%–27% standard rates across EU-27) and carrier DDP fees. EU law does not publish a blanket EU-wide DDP mandate, but postal operators such as USPS (16 EU destinations) and SingPost (16 EU destinations) require prepaid DDP on key lanes — if your checkout does not collect duties and VAT upfront, paying DDP out of pocket comes directly out of your margin." },
   ];
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
@@ -150,6 +155,13 @@ export default function ShippingFeesPage() {
       <p className={body}><strong>Pricing on referral fee alone.</strong> A {percent(rate)} fee sounds small; a {formatMoney(carrierCost)} shipping cost on a {formatMoney(price)} item is {percent(carrierCost / price)}. Sellers who price to cover &quot;the TikTok fee&quot; and treat shipping as an afterthought systematically underprice.</p>
       <p className={body}><strong>Returns.</strong> When an order is refunded, the outbound postage you already paid the carrier is generally gone. That is on top of TikTok&apos;s <a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-refund-fee">refund administration fee</a> (20% of the referral fee, capped at $5 per SKU in the US).</p>
       <p className={body}><strong>Weight and distance.</strong> Your real per-order cost depends on your product&apos;s weight, dimensions and where your buyers live. Use your own average from your carrier invoices — a network-wide &quot;typical shipping cost&quot; would be a made-up number, and we do not publish those.</p>
+    </section>
+
+
+    <section id="eu-ddp-cross-border" className={card} aria-labelledby="eu-ddp-heading">
+      <h2 id="eu-ddp-heading" className="text-2xl font-bold">Shipping cross-border to the EU? Factor in prepaid duties &amp; VAT</h2>
+      <p className={body}>Domestic US postage is only part of the picture if you also ship B2C parcels into the European Union. Under enacted EU rules (verified December 23, 2026), B2C consignments with intrinsic value up to €150 carry <strong>€5 per declaration line item</strong> in fixed EU charges — a temporary <strong>€3/item customs duty</strong> (July 1, 2026 – July 1, 2028) plus a permanent, non-refundable <strong>€2/item Union Handling Fee</strong> (from November 1, 2026, applying to all values including orders above €150) — on top of destination VAT (17%–27% standard rates across EU-27) and carrier DDP processing fees.</p>
+      <p className={body}>While EU regulations do not publish a blanket EU-wide DDP mandate, postal DDP requirements vary by destination lane: USPS requires DDP on 16 EU and related destinations (and suspended commercial non-DDP parcels to Germany starting November 14, 2026), SingPost shifted 16 EU destinations to DDP on November 1, 2026, and Royal Mail offers PDDP or DDU depending on what the receiving country accepts. If your checkout does not collect VAT and duties upfront, shipping prepaid DDP out of pocket can turn a profitable order into a loss. <a className="font-semibold text-indigo-700 underline" href="/eu-ddp-customs-vat-profit-impact">Read the full EU DDP customs, VAT &amp; profit impact breakdown →</a></p>
     </section>
 
     <section className="mt-14" aria-labelledby="faq-heading"><h2 id="faq-heading" className="text-2xl font-bold">Frequently asked questions</h2>{faqs.map(faq => <div key={faq.question} className="mt-6"><h3 className="font-semibold">{faq.question}</h3><p className="mt-2 leading-relaxed text-slate-600">{faq.answer}</p></div>)}</section>
