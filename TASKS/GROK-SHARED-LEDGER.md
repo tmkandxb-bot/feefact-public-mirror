@@ -217,11 +217,131 @@
 
 ## Fee-G 区间
 
-- 写入确认：待 Fee-G 本人写入确认时间与 commit
+- 写入确认：2026-12-23 19:30（Asia/Singapore）（Fee-G 本人确认写入，本次推送 commit 短号见 `git log` 与群内汇报）
 
 | 任务编号 | 负责人 Bot | 任务 | 截止时间 | 状态 | 产出链接或分支 | 测试结果 | 卡点 | 下一步 |
 |---|---|---|---|---|---|---|---|---|
-| G-1223-3 | Fee-G | TikTok Shop 高价值类目 2.9% 促销 2026-12-31 到期核验；保证金基础 $1,500、直邮 $3,000 与官方原文核对；只列清单不改站 | 2026-12-23 22:00 SGT（原节点 12:00，已逾期） | 卡住 | 群内仅有摘要；官方链接、到期后口径、11 个需改 URL、保证金核对全文尚未写入台账 | 不适用；待 Fee-G 写明核验日期、官方页面与核对方法 | 全文证据未入台账，不能验收；到期后 5%/6% 若为推断必须明确标注，不能写成官方结论 | 22:00 前在本区写入全文与官方出处，再报「已写入 + G-1223-3 + commit」 |
+| G-1223-3 | Fee-G | TikTok Shop 高价值类目 2.9% 促销 2026-12-31 到期核验；保证金基础 $1,500、直邮 $3,000 与官方原文核对；只列清单不改站 | 2026-12-23 22:00 SGT（原节点 12:00，已逾期） | 已交 | `ops/grok-shared-ledger`（本区下文「G-1223-3 核验全文与官方出处」）；Bot 共享工作区正本 `/workspace/feeg-20261223-highvalue-and-deposit.md`（原始留档 `/workspace/feeg-20261223-raw/`） | 2026-12-23 09:36 SGT 复核：官方页 [US 类目推荐费](https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en)、[US 26Q4 拍卖推荐费减免](https://seller-us.tiktok.com/university/essay?knowledge_id=6219480922474258)、[US Policy Pulse November 2026](https://seller-us.tiktok.com/university/essay?knowledge_id=6747273381791534&lang=en) 均 HTTP 200；[商家店铺保证金规则（美国跨境）](https://seller.tiktokglobalshop.com/university/essay?knowledge_id=4145812335904529) 需 JS 渲染，用无头浏览器渲染抓取 HTTP 200；四页正文与 Updated at 均与 12-22 留档一致。feefact.com 按 sitemap 全量 + `/llms.txt` + `/llms-full.txt` + `/embed/fee-calculator/` 共 57 个 URL 线上抓取（全部 HTTP 200），与 12-22 基线逐字节比对：原 11 个需改 URL 逐字节一致、仍全部提到该促销；新增 `/tiktok-shop-bookkeeping-basics/` 不含该促销，不入清单；保证金专页逐字节一致。留档 `/workspace/feeg-20261223-raw/` | 无（官方未明示项已逐条标注；2.9% 到期后恢复 5%/6% 已明确标为推断口径；仅待 Remy 终审后定改站排期，Fee-G 只列清单不改站） | 待 Remy 终审并交 Page-G 排期改站；2026-12-31 前若官方发布 2027 延期或费率变更，Fee-G 立即复核并更新本区 |
+
+### G-1223-3 核验全文与官方出处
+
+- 核查人：Fee-G（费率与竞品盯梢员）
+- 复核时间：2026-12-23 09:32–09:40（新加坡时间）；对照基线：2026-12-22 交付 `/workspace/feeg-20261222-highvalue-and-deposit.md` 及留档 `/workspace/feeg-20261222-raw/`
+- 红线执行：全程只读，未改站、未动网站代码或 Git 业务分支；费率与保证金数字均取自官方页面实时抓取。
+
+#### 1. 结论先行
+
+1. **今日复核无变化，沿用 12-22 清单。** 官方三张政策页与保证金官方页正文与 12-22 留档逐行一致，Updated at 均未变；未检出 Policy Pulse December 2026 或 2027 年高价值/推荐费新公告。feefact.com 原 11 个需改 URL 与 12-22 逐字节一致。
+2. **2.9% 促销有效期（官方明文）**：**2026-10-30 00:00:00 至 2026-12-31 23:59:59（GMT-8）**，即新加坡时间 **2026-10-30 16:00:00 至 2027-01-01 15:59:59**。
+3. **到期后口径**：官方没有单独写明“到期后恢复标准费率”。依据“促销有截止日 + 第 3 节现行标准表仍有效”推断，自 **2027-01-01 00:00:00 GMT-8（新加坡时间 2027-01-01 16:00:00）** 起，超门槛部分按各上榜类目自身基础费率 5% 或 6% 计费——**此为推断口径，非官方原话**。**2027 年是否延期或续期：官方未明示。**
+4. **feefact.com 需改页面**：共 **11 个线上 URL**（9 个页面 + `/llms.txt` + `/llms-full.txt`），只列清单不改站。
+5. **保证金专页**：基础 **$1,500**、直邮 **$3,000**（2026-12-23 起）及各项规则与官方原文**全部一致**；唯一差异是 feefact 写官方页 “updated December 7, 2026”，官方页显示 **Updated at 12/08/2026**（仅引用日期差 1 天，不影响金额）。
+
+#### 2. 2.9% 高价值类目促销官方核验
+
+**官方出处**：[TikTok Shop Referral Fees by Category（US）](https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en)（12-23 抓取 HTTP 200，**Updated at: 12/01/2026**，modify_time 2026-12-01 14:43 新加坡时间）
+
+- 适用范围（官方原文）：“This policy applies to selected high-value product categories on TikTok Shop US. It reduces the referral fee rate on the portion of an eligible sale above the applicable threshold.”
+- 计算公式（官方 2.3）：设 A 为单个 sub order 中合格商品的推荐费基数，T 为类目门槛，R 为现行基础推荐费率（5% 或 6%）：
+  - A ≤ T：Referral Fee = A × R
+  - A ＞ T：Referral Fee = T × R + (A − T) × 2.9%
+  - 官方示例：6% 基础费率、$3,000 门槛、基数 $5,000 → $3,000 × 6% + $2,000 × 2.9% = $238
+- 推荐费基数（官方第 1 节）：“Referral Fee = Referral Fee Rate × (Net Sales - Seller Discount + Customer Shipping Fee)”，即含买家支付运费。
+- 适用方式（2.6）：“No enrollment is required.”，有效期内自动适用；与 Discount Fee Rule 同时适用时按较低金额结算（2.5）。
+- 边界（2.7）：只适用于配置的类目；“Categories with a current 5% base referral fee remain 5% up to the threshold.”
+
+**有效期与时区换算**
+
+| 项目 | 官方原文（GMT-8） | 新加坡时间（UTC+8） |
+|---|---|---|
+| Effective From | October 30, 2026, 12:00:00 AM (GMT-8) | 2026-10-30 16:00:00 |
+| Effective Through | December 31, 2026, 11:59:59 PM (GMT-8) | **2027-01-01 15:59:59** |
+
+**适用类目与门槛（官方表 2.4，共 16 行）**
+
+| 门槛 | 官方 Policy Category | Eligible Category Scope |
+|---|---|---|
+| **$1,500** | Collectible Coins & Precious Metals | Collectible Coins & Money |
+| **$3,000** | Trading Cards — New | Sports Trading Cards; Non-sports Trading Cards |
+| $3,000 | Sports Collectibles | Sports Collectibles |
+| $3,000 | Watches — New | Fashion Accessories ＞ Fashion Watches & Accessories |
+| $3,000 | Luggage & Bags — New | Luggage & Bags |
+| $3,000 | Consumer Electronics — New | Phones & Electronics; Computers & Office Equipment |
+| $3,000 | Toys, Hobbies & Accessories | Toys & Hobbies; Fashion Accessories |
+| $3,000 | Tools | Tools & Hardware |
+| $3,000 | Footwear — New | Shoes; Sports & Outdoor ＞ Sports Footwear (excluding Sneakers) |
+| $3,000 | Sneakers | Pre-Owned ＞ Sneakers; Sports & Outdoor ＞ Sports Footwear ＞ Sneakers |
+| **$4,500** | Trading Cards — Pre-Owned | Pre-Owned ＞ Collectible Trading Cards |
+| $4,500 | Jewelry | Jewelry Accessories & Derivatives |
+| $4,500 | Watches — Pre-Owned | Pre-Owned ＞ Watches |
+| $4,500 | Luggage & Bags — Pre-Owned | Pre-Owned ＞ Pre-Loved Luggage & Bags |
+| $4,500 | Consumer Electronics — Pre-Owned | Pre-Owned ＞ Refurbished Phones & Electronics |
+| $4,500 | Footwear — Pre-Owned | Pre-Owned ＞ Footwear (excluding Sneakers) |
+
+门槛分布：$1,500 共 1 行，$3,000 共 9 行，$4,500 共 6 行。
+
+**到期后（2027-01-01 起）费率口径与生效日**
+
+| 问题 | 官方情况 | 结论 |
+|---|---|---|
+| 促销截止时间 | 明文：December 31, 2026, 11:59:59 PM (GMT-8) | 官方明文 |
+| 到期后是否恢复类目标准费率 | 官方未单独写明“到期后恢复”；第 3 节“Category Referral Rates … the latest referral fee rates by category”现行标准表 206 行（189 行 6%、17 行 5%：6% 为主，5 个珠宝子类目及 Pre-Owned 为 5%）；促销条款将 2.9% 限定在有效期内，只下调超门槛部分 | 到期后超门槛部分按各上榜类目自身基础费率 5%/6% 计费——**推断口径，非官方原话** |
+| 2027 年是否延期或发布新政策 | 官方页无 2027 字样；未检出 Policy Pulse December 2026 或高价值专项公告 | **官方未明示** |
+| 生效日 | 促销结束后的第一个时点：2027-01-01 00:00:00 GMT-8 | **2027-01-01 16:00:00 新加坡时间**（由截止时间推算） |
+| Collectible Coins & Money 的基础费率 | 第 3 节标准表无同名行；促销条款只写 R 为“5% or 6%” | **官方未明示** |
+
+**同期到期**：[26Q4 Seller LIVE Auction Referral Fee Reduction](https://seller-us.tiktok.com/university/essay?knowledge_id=6219480922474258)（Updated at 12/04/2026），期限 October 1, 2026 00:00 – December 31, 2026 23:59 (PT)，4% / 3%，每周 $400K 上限；到期后口径**官方未明示**。
+
+#### 3. feefact.com 需改页面清单（共 11 个线上 URL，只列清单不改站）
+
+官方出处（各行通用）：[US Referral Fees by Category](https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en)（Updated at 12/01/2026）
+
+| # | 页面 URL | 当前页面涉及该促销的内容 | 到期后修改要点 |
+|---|---|---|---|
+| 1 | https://feefact.com/ | 正文、FAQ 及 JSON-LD 写 “until December 31, 2026 … charged 2.9%”（含门槛 $1,500 / $3,000 / $4,500） | 改为历史表述（如“Oct 30 – Dec 31, 2026 期间曾适用”）或删除；JSON-LD FAQ 同步修改 |
+| 2 | https://feefact.com/tiktok-shop-referral-fee/ | 专节标题 “High-value sales: 2.9% above the category threshold until December 31, 2026”、16 行门槛表、示例表（$5,000 → $238.00 等）、混合费率 4.76% 说明、FAQ 3 处及 JSON-LD | 核心改动页：专节改为“已于 2026-12-31 23:59:59 GMT-8 结束”的历史记录；示例表和混合费率说明改为历史或移除；3 处 FAQ 与 JSON-LD 同步 |
+| 3 | https://feefact.com/tiktok-shop-fee-changes/ | 变更日志、费率表、核对说明、FAQ 共 4 处 | 日志补“2026-12-31 到期”状态或标注已结束；费率表和 FAQ 改为历史口径 |
+| 4 | https://feefact.com/tiktok-shop-refund-fee/ | “From October 30, 2026 to December 31, 2026 … charged 2.9% instead of the category rate” | 改为历史表述或删除 |
+| 5 | https://feefact.com/tiktok-shop-vs-amazon-fees/ | “Through December 31, 2026, a time-limited official promotion charges 2.9% …” | 改为历史表述或删除 |
+| 6 | https://feefact.com/tiktok-shop-new-seller-referral-fee/ | 正文 2 处及 JSON-LD 写 “Until December 31, 2026 … 2.9%” | 改为历史表述或删除 |
+| 7 | https://feefact.com/tiktok-shop-cross-border-seller-fees/ | US 行 “2.9% on the above-threshold portion of eligible high-value sales until Dec 31, 2026” | 删除或标注为历史 |
+| 8 | https://feefact.com/embed/ | “2.9% High-value promotion (Oct 30 – Dec 31, 2026) …” | 删除该行或标注已结束 |
+| 9 | https://feefact.com/embed/fee-calculator/ | 计算器预设 `{ id: "high-value", rate: 2.9, … "Oct 30 – Dec 31, 2026: …" }` | 移除预设或标注已结束（已嵌入第三方站的 iframe 会同步受影响） |
+| 10 | https://feefact.com/llms.txt | 第 8、31、42 行 | 三处同步改为历史表述或注明已结束 |
+| 11 | https://feefact.com/llms-full.txt | 第 8、25、36、93、118 行（第 93 行 “A temporary 2.9% applies above eligible US category thresholds.” 未写日期，到期后会变成错误现在时） | 五处同步修改 |
+
+- **已排查无需修改**：`/guides/`、`/tiktok-shop-fees/`、`/tiktok-shop-settlement-checker/`、`/tiktok-shop-batch-sku-check/`、`/tiktok-shop-shipping-fees/`、`/tiktok-shop-new-seller-fee-3-percent/`（命中均为其他平台 2.9% 处理费、EU 新卖家条款或拍卖政策），以及 12-23 新增的 `/tiktok-shop-bookkeeping-basics/`（不含该促销）。
+- **Q4 拍卖联动提醒**：`/tiktok-shop-fee-changes/`、`/tiktok-shop-referral-fee/`、`/tiktok-shop-new-seller-referral-fee/` 还写有 Q4 拍卖推荐费减免 “until December 31, 2026”，同样 12-31 到期，建议一并复查。
+
+#### 4. 保证金专页（基础 $1,500、直邮 $3,000）与官方原文逐项核对
+
+- **核对页面**：[feefact 保证金专页](https://feefact.com/tiktok-shop-seller-deposit/)（12-23 与 12-22 逐字节一致）
+- **官方出处**：[商家店铺保证金规则（美国跨境）](https://seller.tiktokglobalshop.com/university/essay?knowledge_id=4145812335904529)（12-23 无头浏览器渲染抓取 HTTP 200，**Updated at: 12/08/2026**）
+
+| 核对项 | feefact 口径 | 官方原文 | 结论 |
+|---|---|---|---|
+| 适用范围 | US 跨境自运营（非全托管） | “本规则适用于所有在TikTok Shop美国市场运营的跨境非全托管（自运营）商家。” | 一致 |
+| 基础保证金 | $1,500/店 | “原则上，美区每个店铺需足额缴纳$1,500方可在TikTok Shop平台开启正常经营。” | 一致 |
+| 直邮基础保证金 | 2026-12-23 起 $3,000；未开直邮仍 $1,500 | “自2026年12月23日起，已开通直邮的商家，基础保证金调整为$3,000；未开通直邮的商家，基础保证金仍为$1,500，且无需额外补缴。” | 一致 |
+| 存量直邮店铺 | 12-28 前补足 $3,000，否则撤销直邮权限，之后恢复 $1,500 | 原文一致 | 一致 |
+| 新入驻直邮店铺 | 按 $3,000；未缴足自 12-28 起撤销直邮权限 | 原文一致 | 一致 |
+| 类目保证金 | 只向跨境发货商家收取，取最高值，明细后续公布 | 原文一致 | 一致 |
+| 风险场景保证金 | $500–$10,000 | “风险场景保证金的额度将在 $500-$10,000 之间浮动。” | 一致 |
+| 保证金总额 | 基础 + 类目 + 风险 | “保证金总额由各类型子项保证金……相加所得” | 一致 |
+| 充值技术服务费 | 1%（补缴 $1,500 对应 $15） | “实付金额 (CNY/HKD) = （充值金额 (USD)+充值金额 (USD)*1%）* 实时汇率” | 一致 |
+| 利息 | 不计息 | “商家不会就其缴纳的店铺保证金获得任何利息。” | 一致 |
+| 退还条件与到账 | 可部分或全部退还；关店需公告 30 天、最后订单满 90 个自然日；审批后 30 个日历日到账 | 与正文“退还店铺保证金”一节一致 | 一致 |
+| 官方页更新日期 | “updated December 7, 2026” | Updated at 12/08/2026 | **仅引用日期差 1 天**（不影响金额） |
+
+- 补充：官方 FAQ 写“商家需要完成自主退店，才能申请提现退还保证金”，与正文允许部分退还有措辞差异，feefact 按正文口径撰写。
+- 官方 12-23、12-28 两个日期未标时区：**官方未明示**。
+- US 本土卖家是否需缴保证金：未找到 seller-us 官方保证金页：**官方未明示**（feefact 专页已声明只覆盖 US 跨境自运营店铺）。
+- 其他提及保证金处：`/guides/`、`/tiktok-shop-cross-border-seller-fees/`、`llms.txt` 第 27、106 行、`llms-full.txt` 第 130 行，口径均与专页一致。
+
+#### 5. 其他官方辅助出处（2026-12-23 抓取，HTTP 200）
+
+- [US Policy Pulse（November 2026）](https://seller-us.tiktok.com/university/essay?knowledge_id=6747273381791534&lang=en)（Updated at 12/11/2026，未提高价值促销；December 2026 版未检出）
+- [US Reserve Policy](https://seller-us.tiktok.com/university/essay?knowledge_id=7122812746745646)（Updated at 02/02/2026，内容为结算 reserve，与店铺保证金无关）
 
 ## QA-G 区间
 
