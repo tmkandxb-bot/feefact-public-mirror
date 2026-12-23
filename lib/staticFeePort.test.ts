@@ -16,8 +16,22 @@ const pages = [
 ] as const;
 
 describe("static fee page handoff", () => {
-  it("ships the five fee routes and the separate pricing route", () => {
-    expect(readdirSync(join(root, "site")).sort()).toEqual(["embed", "index.html", "llms.txt", "pricing", "sitemap.xml", ...pages.map(([route]) => route)].sort());
+  it("ships the five fee routes, the pricing route, and the synced embed, home, llms, sitemap, and v36 GEO pages", () => {
+    expect(readdirSync(join(root, "site")).sort()).toEqual([
+      "embed",
+      "guides",
+      "how-to-check-tiktok-shop-settlement",
+      "index.html",
+      "llms-full.txt",
+      "llms.txt",
+      "pricing",
+      "sitemap.xml",
+      "tiktok-shop-cross-border-seller-fees",
+      "tiktok-shop-fees",
+      "tiktok-shop-return-shipping-who-pays",
+      "why-tiktok-shop-deducted-more-than-6-percent",
+      ...pages.map(([route]) => route),
+    ].sort());
     expect(manifest.trim().split("\n")).toHaveLength(pages.length);
   });
 
@@ -65,7 +79,35 @@ describe("static fee page handoff", () => {
       }
       expect(html).toContain("One entry currently carries this label.");
     }
-    expect(officialHtml).not.toMatch(/\/_next\/|(?<![\d.])8%/i);
+    expect(officialHtml).not.toMatch(/\/_next\//);
+    if (route === "tiktok-shop-referral-fee") {
+      expect(officialHtml).toContain("unconfirmed 8%");
+      // 8% is confined to the six-or-eight section, its FAQ, its JSON-LD entry, and the
+      // settlement-check note that links back to that section and calls a near-8% line a billing error.
+      const eightRegions = [
+        /<section\b[^>]*\bid="six-or-eight"[\s\S]*?<\/section>/,
+        /<h3 class="font-semibold">Is the TikTok Shop referral fee 6% or 8% in the US\?<\/h3><p class="mt-2 leading-relaxed text-slate-600">[\s\S]*?<\/p>/,
+        /\{"@type": "Question", "name": "Is the TikTok Shop referral fee 6% or 8% in the US\?", "acceptedAnswer": \{"@type": "Answer", "text": "(?:\\.|[^"])*"\}\}/,
+        /<p class="mt-4 text-sm leading-relaxed text-slate-500">If a line works out near 8%[\s\S]*?href="#six-or-eight"[\s\S]*?<\/p>/,
+      ];
+      let outside = officialHtml;
+      for (const pattern of eightRegions) {
+        const chunk = officialHtml.match(pattern)?.[0];
+        expect(chunk).toBeTruthy();
+        outside = outside.replace(chunk ?? "", "");
+      }
+      expect(outside).not.toMatch(/(?<![\d.])8%/i);
+      const json = JSON.parse(officialHtml.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)![1]);
+      const plain = `${officialHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, " ").replace(/<[^>]+>/g, " ")} ${json.mainEntity.map((item: { name: string; acceptedAnswer: { text: string } }) => `${item.name} ${item.acceptedAnswer.text}`).join(" ")}`;
+      for (const sentence of plain.split(/(?<=[.!?])\s+/)) {
+        if (!/(?<![\d.])8%/i.test(sentence)) continue;
+        expect(sentence).not.toMatch(/\b8%\s+(?:is|as)\s+(?:the\s+)?(?:official|standard)\b/i);
+        expect(sentence).not.toMatch(/\b(?:official|standard)\s+(?:us\s+|referral\s+|published\s+)*(?:fee|rate)\s+(?:is|of|:)\s+8%/i);
+        expect(sentence).not.toMatch(/\b(?:official|standard)\s+8%\b/i);
+      }
+    } else {
+      expect(officialHtml).not.toMatch(/(?<![\d.])8%/i);
+    }
     for (const figure of figures) expect(html).toContain(figure);
   });
 

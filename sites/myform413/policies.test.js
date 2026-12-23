@@ -15,7 +15,7 @@ it("links to the policies and support in every MyForm413 footer", () => {
     expect(footer, path).toContain('href="/terms/"');
     expect(footer, path).toContain('href="/refund/"');
     expect(footer, path).toMatch(/href="\/refund\/">Refund Policy<\/a>\s*(?:·\s*)?<a href="\/privacy\/">Privacy<\/a>/);
-    expect(footer, path).toContain('Questions or support: <a');
+    expect(footer, path).toContain('Questions or support: <!--email_off--><a');
     expect(footer, path).toContain('href="mailto:hello@myform413.com">hello@myform413.com</a>');
   }
 });
@@ -45,22 +45,23 @@ it("explains MyForm413 data handling and order record deletion", () => {
   expect(privacy).toContain("a buyer email in its payment notification (webhook), we use it to match the payment to an order and store its SHA-256 hash");
   expect(privacy).toContain("use that hash to check whether the email entered at checkout qualifies for the first-statement price");
   expect(privacy).toContain("Cloudflare D1 to store order and payment records");
-  expect(privacy).toContain('href="mailto:hello@myform413.com">hello@myform413.com</a> to exercise those rights or request deletion of order-related records');
-  expect(privacy).toContain("except those we are required by law to keep.");
-  expect(privacy).not.toMatch(/\b\d+\s+(?:(?:business|calendar)\s+)?days?\b/i);
+  expect(privacy).toContain('Email <!--email_off--><a href="mailto:hello@myform413.com">hello@myform413.com</a><!--/email_off--> from the address used at checkout to exercise those rights.');
+  expect(privacy).toContain("except those we are required by law to keep (for example, transaction records");
+  expect(privacy).toContain("we respond within 30 days");
+  expect(privacy.replace("we respond within 30 days", "")).not.toMatch(/\b\d+\s+(?:(?:business|calendar)\s+)?days?\b/i);
 });
 
-it("keeps the launch download offer on the homepage", () => {
+it("keeps paid checkout mode on the homepage", () => {
   const home = readFileSync(join(site, "index.html"), "utf8");
-  expect(home).toContain("Launch offer: downloads are free while we launch.");
-  expect(home).toContain("During our launch period, downloads are free.");
-  expect(home).toContain('data-download-mode="free-launch"');
+  expect(home).not.toContain("Launch offer: downloads are free while we launch.");
+  expect(home).not.toContain("During our launch period, downloads are free.");
+  expect(home).toContain('data-download-mode="live-checkout"');
 });
 
 it("discloses checkout data use in the wizard and comparison table", () => {
   const home = readFileSync(join(site, "index.html"), "utf8");
   const wizardPrivacy = home.match(/<div class="privacy">([^\n]+)/)?.[1];
-  expect(wizardPrivacy).toContain("When checkout is enabled, we use your email and a hash of the applicant name to manage downloads. See the privacy FAQ below for what is stored.");
+  expect(wizardPrivacy).toContain("At checkout, we use your email and a hash of the applicant name to manage downloads. See the privacy FAQ below for what is stored.");
   const comparisonPrivacy = home.match(/<tr><td>Where your data goes<\/td><td class="us">(.+?)<\/td>/)?.[1];
   expect(comparisonPrivacy).toContain("paid downloads use limited checkout data");
 });
@@ -73,7 +74,7 @@ it("states the refund rules and how to request a refund", () => {
   expect(refund).toContain("If a technical problem on our side prevents you from receiving or downloading your PDF after payment, we first try to deliver it again. If we cannot, we issue a full refund.");
   expect(refund).toContain("Unauthorized or mistaken transaction, or a defect we cannot fix:</strong> We issue a refund after verifying the issue.");
   expect(refund).toContain("We issue a refund where the law requires one.");
-  expect(refund).toContain('Email <a href="mailto:hello@myform413.com">hello@myform413.com</a> with the email address you used to pay and the payment date.');
+  expect(refund).toContain('Email <!--email_off--><a href="mailto:hello@myform413.com">hello@myform413.com</a><!--/email_off--> with the email address you used to pay and the payment date.');
   expect(refund).toContain("Refunds are sent through Waffo to your original payment method. When the refund appears depends on Waffo and your bank.");
   expect(refund).not.toMatch(/\b\d+\s+(?:(?:business|calendar)\s+)?days?\b/i);
 });
@@ -93,6 +94,6 @@ it("states the grounds for suspension or termination and how to request closure"
   const termination = terms.match(/<h2>Breach and termination<\/h2>\s*<p>([^\n]+)<\/p>/)?.[1];
   expect(termination).toContain("These Terms apply for as long as you use MyForm413.");
   expect(termination).toContain("We may suspend or terminate your access if you materially breach these Terms, if we reasonably suspect fraudulent activity, or if required by law.");
-  expect(termination).toContain('To request closure of your access, contact <a href="mailto:hello@myform413.com">hello@myform413.com</a>.');
+  expect(termination).toContain('To request closure of your access, contact <!--email_off--><a href="mailto:hello@myform413.com">hello@myform413.com</a><!--/email_off-->.');
   expect(termination).toContain('Any refund is subject to our <a href="/refund/">Refund Policy</a> and applicable law.');
 });

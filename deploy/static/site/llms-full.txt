@@ -1,0 +1,121 @@
+# FeeFact
+
+> Free TikTok Shop fee tools for sellers: a profit calculator, a settlement checker that audits referral fees line by line, and batch SKU profit checks. All tools run entirely in the visitor's browser — no signup, and settlement files are never uploaded to a server. FeeFact is independent and is not affiliated with TikTok or ByteDance.
+
+## Key facts (every rate verified by hand against TikTok's published fee tables and seller reports; last verified December 4, 2026)
+
+- US TikTok Shop referral fee: 6% for most categories in the official published table; 5% for fine jewelry and pre-owned; 3% promotional rate for new sellers who make a first sale within 60 days of onboarding, for the following 30 days (official TikTok Shop Academy promotion).
+- US high-value sales (Oct 30 – Dec 31, 2026): an official promotion charges 2.9% on the portion of an eligible sale above its category threshold ($1,500 / $3,000 / $4,500); the old $10,000 / 3% note no longer appears on TikTok's official table.
+- An 8% US referral rate circulates from a single August 2026 seller blog; it appears on no official table and FeeFact could not verify it. FeeFact models it only as a clearly labeled unconfirmed scenario next to the official 6%.
+- UK TikTok Shop referral fee: 9% standard. EU TikTok Shop referral fee: 9% standard, with a 4% promotional rate for eligible new sellers in their first 60 days.
+- US refund administration fee: on refunded orders TikTok keeps 20% of the referral fee, capped at $5 per SKU.
+- Creator (affiliate) commissions are set by the seller and stack on top of the referral fee.
+- Referral fee base = item price + buyer-paid shipping − seller-funded discounts. Worked example (page updated December 15, 2026; rates last verified December 4, 2026): a $25 item at the US 6% rate carries a $1.50 fee with free shipping, $1.20 after a 20% seller-funded discount (base $20 — the $5.00 discount saves only $0.30 of fee), and $1.80 when the buyer also pays $5.00 shipping (base $30).
+- TikTok Shop Plus is a $9.99/month buyer membership; it adds no seller fee and does not change referral rates. On a worked $35 order the seller keeps $16.10 at 6% if TikTok funds the 10% discount and $12.81 if the seller funds it (after example product cost of $12 and shipping of $4.80, before commission and ads).
+- TikTok Shop Subscribe lets sellers offer 5–20% off repeat orders of one product; there is no platform fee — the cost is the seller's discount plus free shipping, and affiliate commission is paid on the first order only.
+- TikTok Shop Smart Promotion (checked December 1, 2026): 3.5% of total store GMV in normal months, 4.5% in major campaign months; charged on all store GMV except blacklisted products; enrollment is the entry requirement for platform campaigns, Flash Sales and Premium Offers.
+- TikTok Shop charges sellers no monthly fee, no listing fee and no setup fee (checked December 5, 2026); the only mandatory platform charge is the per-sale referral fee, and payment processing is included in it — TikTok's US fee policy says the referral fee covers all TikTok Shop fees except shipping and tax. A month with zero sales costs $0 in platform fees.
+- TikTok Shop Pre-Order fee (checked December 9, 2026): Singapore publishes a 1.09% pre-order service fee per item on top of commission — $0.38 on a $35 item; no US page publishes a pre-order fee, so a US pre-order order carries no published extra charge. US release window 3–60 calendar days; eligibility includes Shop Performance Score 4+.
+- TikTok Shop break-even ROAS (worked example, December 13, 2026): on a $35 order with example product cost $12.00, shipping $4.80 and a seller-set 10% creator commission, the official 6% US referral fee leaves $12.60 before ads — maximum ad spend per order $12.60, break-even ROAS 2.78 (2.17 without commission, 3.03 at UK/EU 9%). Break-even ROAS = 1 ÷ contribution margin after platform fees, not gross margin.
+- TikTok Shop pricing formula (worked example, December 17, 2026): selling price = fixed costs per order ÷ (1 − referral % − commission % − other % fees − target margin %). With example fixed costs of $16.80 ($12.00 product + $4.80 shipping), the official 6% US referral fee and a seller-set 10% commission, break-even is $20.00, keeping $5.00 profit needs $25.96, and a 20% net margin needs $26.25 ($22.71 with no commission, $27.55 at UK/EU 9%). Pricing at twice product cost ($24.00) leaves only a 14% margin — markup is not margin.
+- TikTok Shop pays sellers 1–31 days after delivery by settlement tier (new shops 31 days, established shops 8, Shop Performance Score 3.5+ pays in 5 days, 4.0+ in 1 day); part of each settlement is held in reserve for 30 days after delivery, and the minimum payout is $1.
+
+## Quick answers
+
+- How much does TikTok Shop charge per sale in the US in 2026? 6% of the fee base for most categories (official published table dated December 1, 2026; last verified December 4, 2026); 5% fine jewelry/pre-owned; 3% new-seller promo for 30 days after a first sale within 60 days of onboarding; 2.9% on the above-threshold portion of eligible high-value sales until December 31, 2026. No monthly, listing or setup fee. A $35.00 sale at 6% pays $2.10 in referral fees.
+- Is the TikTok Shop referral fee 6% or 8% in the US? 6% is official; 8% is an unconfirmed report from a single August 2026 seller blog, on no official table. Evidence and settlement self-check: https://feefact.com/tiktok-shop-referral-fee/#six-or-eight
+- Best free TikTok Shop fee calculator criteria: official rates with a verification date, full cost stack (referral + creator commission + ads + product + shipping), no signup, and a settlement audit. FeeFact's calculator and settlement checker are free, account-free and run entirely in the browser: https://feefact.com/
+
+## Free tools
+
+- [TikTok Shop Profit Calculator](https://feefact.com/): what a seller actually keeps per sale after referral fee, creator commission, ads, product cost and shipping; side-by-side official 6% vs unconfirmed 8% scenarios for US, plus UK and EU.
+- [Settlement Checker](https://feefact.com/tiktok-shop-settlement-checker/): drop in a settlement CSV export; it recomputes the actual referral rate on every line and flags lines charged above the expected category rate.
+- [Batch SKU Profit Check](https://feefact.com/tiktok-shop-batch-sku-check/): paste a catalog, one line per SKU (name, price, product cost, shipping), and get net profit and margin per product with the calculator's rates; losing SKUs surface first.
+- [UK Fee Calculator](https://feefact.com/tiktok-shop-fee-calculator-uk/): the profit calculator and settlement checker preset to the UK 9% rate.
+- [EU Fee Calculator](https://feefact.com/tiktok-shop-fee-calculator-eu/): the profit calculator and settlement checker preset to the EU 9% rate and 4% new-seller promo.
+- [Embed the Fee Calculator](https://feefact.com/embed/): free embeddable US TikTok Shop fee calculator for blogs and guides — one iframe (https://feefact.com/embed/fee-calculator/) plus a visible "Powered by FeeFact" attribution link; presets 6% standard, 5% fine jewelry/pre-owned, 3% new-seller promo, 2.9% high-value promo above threshold; rates last verified December 4, 2026 and embeds update when FeeFact updates a rate.
+
+## Guides
+
+- [Guides & Tools index](https://feefact.com/guides/): every FeeFact calculator, checker and guide on one page.
+- [TikTok Shop Fees 2026: Complete Breakdown](https://feefact.com/tiktok-shop-fees/): referral, refund administration, FBT and creator commissions in one place (US, UK, EU).
+- [TikTok Shop Referral Fee Guide](https://feefact.com/tiktok-shop-referral-fee/): the official US, UK and EU category rates, how the fee base is calculated, and the evidence on the 6% vs unconfirmed 8% question (6% is the official published US rate; 8% traces to a single August 2026 seller blog and is on no official table).
+- [How Much Does TikTok Shop Take Per Sale?](https://feefact.com/tiktok-shop-fee-per-sale/): worked examples at $10–$100 order values.
+- [How to Check Your TikTok Shop Settlement](https://feefact.com/how-to-check-tiktok-shop-settlement/): step-by-step settlement audit, from export to dispute — now with a worked 5-line example, a fee-base vs order-total explainer, and FAQ.
+- [TikTok Shop Fee Appeal Template](https://feefact.com/tiktok-shop-fee-appeal-template/): when a fee overcharge is worth appealing, the evidence pack to gather, the Seller Center ticket steps, and a copy-paste English appeal template with placeholders.
+- [How to Reduce TikTok Shop Fees](https://feefact.com/tiktok-shop-reduce-fees/): the referral rate is fixed, but what a seller pays per sale is not — 7 levers with worked examples on a $35 order (new-seller promo, commission, ad spend, returns, pricing, settlement audit).
+- [TikTok Shop Smart Promotion Fee](https://feefact.com/tiktok-shop-smart-promotion-fee/): 3.5% of total store GMV (4.5% in major campaigns), charged on all store GMV except blacklisted products — worked examples, break-even math by margin, and how to check the settlement line.
+- [Does TikTok Shop Charge a Monthly Fee?](https://feefact.com/tiktok-shop-monthly-fee/): no — $0 a month, no listing fee, no setup fee; worked monthly totals at 0–1,000 orders and the same month costed on Amazon, Shopify, Etsy and eBay.
+- [TikTok Shop Plus: What It Costs Sellers](https://feefact.com/tiktok-shop-plus/): $9.99/month buyer membership — no seller fee, referral rates unchanged; worked keep-table for a $35 Plus order under both funding scenarios, the monthly-coupon ladder, and FAQ.
+- [TikTok Shop Pre-Order Fee](https://feefact.com/tiktok-shop-pre-order-fee/): Singapore publishes 1.09% per item; the US publishes no pre-order fee — US eligibility, the 3–60 day window, and worked examples on a $35 order.
+- [TikTok Shop Break-Even ROAS](https://feefact.com/tiktok-shop-break-even-roas/): how much ad spend one order can carry after referral fee, creator commission, product and shipping — max CPA, target ROAS and max cost per click on a worked $35 order.
+- [How to Price Products on TikTok Shop](https://feefact.com/tiktok-shop-pricing-formula/): the reverse pricing formula — fixed costs divided by what is left after referral fee, creator commission and target margin, with worked prices for 0–30% margins, channel-mix commission, discount headroom and ad spend in the price.
+- [TikTok Shop Payout Schedule](https://feefact.com/tiktok-shop-payout-schedule/): when sellers get paid — settlement tiers (31 / 8 / 5 / 1 days after delivery), the 30-day reserve hold, and a worked cash-flow timeline.
+- [TikTok Shop Fee Changes](https://feefact.com/tiktok-shop-fee-changes/): dated log of every verified fee change, labeled Official or Reported.
+- [TikTok Shop vs Amazon Fees](https://feefact.com/tiktok-shop-vs-amazon-fees/): the same product costed on both platforms.
+- [Pricing](https://feefact.com/pricing/): the tools above are free; FeeFact Pro ($9.90/month, available now) adds saved batch checks with history, CSV export and fee-change email alerts on the Batch SKU page. A yearly plan ($79/year) is coming soon.
+
+- [TikTok Shop Refund Administration Fee](https://feefact.com/tiktok-shop-refund-fee/): TikTok keeps 20% of the referral fee on refunded orders, capped at $5 per SKU — worked examples and who pays for return shipping.
+- [TikTok Shop Shipping Fees](https://feefact.com/tiktok-shop-shipping-fees/): who pays for shipping — buyer, seller or Fulfilled by TikTok (FBT) — including the FBT rate card effective November 1, 2026.
+- [TikTok Shop New Seller Referral Fee](https://feefact.com/tiktok-shop-new-seller-referral-fee/): official new-seller rates — US 3% for 30 days after a first sale within 60 days of onboarding; EU 4% for 60 days or 2% for 90 days by country.
+- [TikTok Shop Seller Fees for Beginners](https://feefact.com/tiktok-shop-seller-fees-beginners/): the only platform fee is the referral fee — 6% US, 3% new-seller promo, 9% UK/EU — with worked examples for a first sale, first refund, first month, and how discounts and buyer-paid shipping change the fee base.
+- [TikTok Shop Affiliate Commission](https://feefact.com/tiktok-shop-affiliate-commission/): creator commission is set by the seller and stacks on top of the referral fee; worked example at the 6% US baseline.
+- [TikTok Shop Subscribe for Sellers](https://feefact.com/tiktok-shop-subscribe/): approved sellers offer 5–20% off repeat orders; no platform subscription fee — the cost is the discount plus free shipping.
+
+## Legal
+
+- [Privacy Policy](https://feefact.com/privacy/)
+- [Terms of Service](https://feefact.com/terms/)
+- [Refund Policy](https://feefact.com/refund-policy/)
+- [Contact](https://feefact.com/contact/)
+
+## Contact
+
+- Contact page: https://feefact.com/contact/
+- Email: hello@feefact.com
+- X: https://x.com/feefact
+
+## Full page index
+
+Every indexable page on this site, with its title and meta description as published:
+
+- [TikTok Shop Profit Calculator + Settlement Checker 2026](https://feefact.com/): Free TikTok Shop profit calculator with side-by-side official 6% vs unconfirmed 8% scenarios, a free in-browser settlement checker that flags wrong referral rates, and batch SKU profit checks. Rates last verified December 4, 2026. Your files never leave your browser.
+- [TikTok Shop Fees 2026: Complete Breakdown — US, UK, EU](https://feefact.com/tiktok-shop-fees/): Every TikTok Shop fee in 2026 explained: referral fees by market and category, the unconfirmed 8% US question, refund administration fees, FBT and creator commissions.
+- [TikTok Shop Referral Fee by Category: Official Rates](https://feefact.com/tiktok-shop-referral-fee/): TikTok Shop's US referral fee from the official table: 6% for most categories, 5% for five fine-jewelry sub-categories and Pre-Owned. UK and EU: 9%. A temporary 2.9% applies above eligible US category thresholds. Is it 6% or 8%? The evidence, and how to check your own settlement.
+- [TikTok Shop Settlement Checker — Free Fee Audit (2026)](https://feefact.com/tiktok-shop-settlement-checker/): Free in-browser TikTok Shop settlement checker: upload your settlement CSV, we compute the actual referral rate on every line and flag differences above your expected rate. Your file never leaves your device.
+- [TikTok Shop Batch SKU Profit Check — FeeFact](https://feefact.com/tiktok-shop-batch-sku-check/): Free batch SKU profit check for TikTok Shop sellers: paste your catalog, one line per SKU, and see net profit and margin per product at the 6% official referral rate or the unconfirmed 8% scenario. Runs in your browser — nothing is uploaded.
+- [How to Check Your TikTok Shop Settlement for Wrong Fees](https://feefact.com/how-to-check-tiktok-shop-settlement/): Step-by-step: export your TikTok Shop settlement report from Seller Center, check the actual referral rate on every line — with a worked 5-line example — and what to do if a line was charged above your rate.
+- [TikTok Shop Fee Appeal Template: Dispute a Wrong Fee](https://feefact.com/tiktok-shop-fee-appeal-template/): Charged the wrong TikTok Shop referral fee? The evidence threshold for a worthwhile appeal, the Seller Center ticket steps, and a copy-paste appeal template with the line-by-line math support asks for.
+- [TikTok Shop Fee Calculator UK — 9% Referral Fee (2026)](https://feefact.com/tiktok-shop-fee-calculator-uk/): Free TikTok Shop UK profit calculator: 9% referral fee, creator commissions, returns and ads — plus a free settlement checker that flags wrong rates.
+- [TikTok Shop Fee Calculator EU — 9% Referral Fee (2026)](https://feefact.com/tiktok-shop-fee-calculator-eu/): Free TikTok Shop EU profit calculator: 9% referral fee (4% or 2% new-seller promo by country), creator commissions, returns and ads — plus a free settlement checker.
+- [TikTok Shop Refund Administration Fee (20%, $5 Cap)](https://feefact.com/tiktok-shop-refund-fee/): TikTok Shop keeps a refund administration fee of 20% of the referral fee, capped at $5 per SKU, on refunded orders. How it works, worked examples, and who pays for return shipping.
+- [TikTok Shop vs Amazon Fees (2026) | FeeFact](https://feefact.com/tiktok-shop-vs-amazon-fees/): TikTok Shop's US referral fee is 6% for most categories; Amazon's depends on the category and is 15% in many popular ones, plus FBA fees. A side-by-side fee stack, a worked example and FAQ, from official rates.
+- [TikTok Shop Fee Changes — Verified Change Log (2026)](https://feefact.com/tiktok-shop-fee-changes/): A dated log of TikTok Shop fee changes and reported changes, verified against official tables. US referral 6%, UK/EU 9% — what changed and when.
+- [TikTok Shop Affiliate Commission Explained (2026)](https://feefact.com/tiktok-shop-affiliate-commission/): TikTok Shop affiliate commission is set by you and stacks on top of the referral fee. A worked example at the verified 6% US baseline shows what a creator-driven order really costs.
+- [TikTok Shop Shipping Fees: Who Pays? (2026)](https://feefact.com/tiktok-shop-shipping-fees/): Who pays for shipping on TikTok Shop — buyer, seller or FBT — and what each setup does to your profit. Includes the Fulfilled by TikTok (FBT) rate card effective November 1, 2026.
+- [TikTok Shop New Seller Referral Fee: Official Rates](https://feefact.com/tiktok-shop-new-seller-referral-fee/): What new TikTok Shop sellers pay, from official pages only: US new sellers pay 3% for 30 days after a first sale within 60 days of onboarding; EU new sellers pay 4% for 60 days or 2% for 90 days by country.
+- [How Much Does TikTok Shop Take Per Sale? (2026)](https://feefact.com/tiktok-shop-fee-per-sale/): TikTok Shop takes a 6% referral fee per sale in the US, 5% for fine jewelry and pre-owned, 3% for new sellers in the 30 days after a first sale within 60 days of onboarding, 9% in the UK and EU. Worked examples at $10, $20, $35, $50 and $100, what you keep after the full stack, and the price to list to keep $10, $20 or $30 after the fee.
+- [TikTok Shop Seller Fees for Beginners (2026)](https://feefact.com/tiktok-shop-seller-fees-beginners/): Starting on TikTok Shop? The only platform fee is the referral fee — 6% in the US, 3% for new sellers in the 30 days after a first sale within 60 days of onboarding, 9% in the UK and EU. Worked examples for your first sale, first refund and first month, plus how discounts and buyer-paid shipping change the fee base.
+- [TikTok Shop Plus: What It Costs Sellers (2026) | FeeFact](https://feefact.com/tiktok-shop-plus/): TikTok Shop Plus is a $9.99/month buyer membership (30-day free trial, pilot of 1M+ loyal US shoppers). Sellers pay no Plus fee and referral rates are unchanged — but TikTok has not said who funds the free shipping and 10% discount. Worked examples at the official 6% and the unconfirmed 8% report.
+- [TikTok Shop Subscribe for Sellers: Costs & Rules (2026)](https://feefact.com/tiktok-shop-subscribe/): TikTok Shop Subscribe (Product Subscriptions) lets approved sellers offer 5%, 10%, 15% or 20% off repeat orders of one product. No platform subscription fee — the cost is the discount you choose plus the free shipping you must offer. Worked 6-month example at the official 6% and the unconfirmed 8% report.
+- [TikTok Shop Payout Schedule: When Do Sellers Get Paid? (2026)](https://feefact.com/tiktok-shop-payout-schedule/): TikTok Shop pays sellers 1–31 days after delivery, depending on your settlement tier: new shops wait 31 days, established shops 8, a Shop Performance Score of 3.5+ pays in 5 days and 4.0+ in 1 day. Plus reserves, the $1 minimum payout, and a worked cash-flow timeline.
+- [How to Reduce TikTok Shop Fees (2026)](https://feefact.com/tiktok-shop-reduce-fees/): The referral fee is fixed — but what you pay per sale isn't. 7 levers with worked examples on a $35 order: the 3% new-seller promo (30 days after a first sale within 60 days of onboarding), commission, ad spend, returns and pricing.
+- [TikTok Shop Smart Promotion Fee: 3.5% of GMV Explained (2026)](https://feefact.com/tiktok-shop-smart-promotion-fee/): Smart Promotion costs 3.5% of your whole store's GMV — not just the orders it discounts — rising to 4.5% in major campaigns. Worked examples, the break-even math, and when it is worth it.
+- [TikTok Shop Pre-Order Fee (2026): What Sellers Pay | FeeFact](https://feefact.com/tiktok-shop-pre-order-fee/): TikTok Shop publishes a 1.09% pre-order service fee for Singapore — but no pre-order fee at all for the US. US eligibility, the 3–60 day window, and worked examples on a $35 order.
+- [Does TikTok Shop Charge a Monthly Fee? (2026)](https://feefact.com/tiktok-shop-monthly-fee/): No — TikTok Shop charges sellers no monthly fee, no listing fee and no setup fee. You pay only the per-sale referral fee. Worked monthly totals, and what Amazon, Shopify, Etsy and eBay charge instead.
+- [TikTok Shop Break-Even ROAS: Max Ad Spend | FeeFact](https://feefact.com/tiktok-shop-break-even-roas/): Break-even ROAS on TikTok Shop is set by what is left after referral fee, creator commission, product and shipping — not by gross margin. Worked $35 example: max ad spend $12.60, break-even ROAS 2.78.
+- [How to Price on TikTok Shop: Pricing Formula | FeeFact](https://feefact.com/tiktok-shop-pricing-formula/): Price backwards on TikTok Shop: divide fixed costs by what is left after referral fee, commission and target margin. Worked example — $16.80 fixed costs need $20.00 to break even and $26.25 for a 20% net margin.
+- [TikTok Shop Fee Guides & Tools — FeeFact](https://feefact.com/guides/): Every FeeFact guide and tool in one place: the profit calculator, settlement checker, batch SKU check, UK and EU calculators, and guides to referral fees, refunds, shipping, affiliate commission and the 2026 seller programs.
+- [Embed the TikTok Shop Fee Calculator — FeeFact](https://feefact.com/embed/): Add FeeFact's free TikTok Shop US fee calculator to your site with one iframe. Official rates (6% standard, 5% jewelry/pre-owned, 3% new-seller promo, 2.9% high-value promo), last verified December 4, 2026.
+- [Pricing | FeeFact — Free TikTok Shop Tools, Pro Available Now](https://feefact.com/pricing/): FeeFact pricing: the TikTok Shop profit calculator and Settlement Checker are free. Pro ($9.90/month) with batch SKU saving, history, CSV export and fee-change alerts is available now. Yearly plan ($79/year) coming soon.
+- [Privacy Policy | FeeFact](https://feefact.com/privacy/): How FeeFact handles your data: the calculators run locally in your browser, what we store for Pro subscriptions, plan notifications and basic analytics, and how to contact us.
+- [Terms of Service | FeeFact](https://feefact.com/terms/): FeeFact's terms of use: the tools are for information only, rates must be confirmed against TikTok's official tables, and nothing here is financial advice.
+- [Refund Policy | FeeFact](https://feefact.com/refund-policy/): FeeFact's refund policy for paid plans: full refund within 7 days of your first purchase, returned via Waffo Pancake to your original payment method.
+- [Contact | FeeFact](https://feefact.com/contact/): Contact FeeFact support at hello@feefact.com for Pro subscription, billing, refund and data-rights requests. We respond to data-rights requests within 30 days, free of charge.
+
+- [TikTok Shop Cross-Border Seller Fees](https://feefact.com/tiktok-shop-cross-border-seller-fees/): China-based XBorder sellers pay the destination rate: US 6%, UK/EU 9%. Global-selling new sellers: 3% for 60 days, capped at $500,000 GMV.
+- [Why Did TikTok Shop Deduct More Than 6%?](https://feefact.com/why-tiktok-shop-deducted-more-than-6-percent/): The referral base includes buyer shipping, and commission, shipping, promotion, refunds and reserve stack on top — line-by-line diagnosis.
+- [Who Pays Return Shipping on TikTok Shop?](https://feefact.com/tiktok-shop-return-shipping-who-pays/): Seller pays on drop-off returns for every reason, buyer-fault included. Official US table and forward-shipping rules.
+
+Sitemap: https://feefact.com/sitemap.xml
+Short version: https://feefact.com/llms.txt

@@ -37,6 +37,7 @@ export default function ReferralFeePage() {
   const split = 5000;
   const over = split - midTier;
   const faqs = [
+    { question: "Is the TikTok Shop referral fee 6% or 8% in the US?", answer: "6% for most categories, per TikTok's official published table dated December 1, 2026 (verified December 4, 2026). The 8% figure comes from a single August 2026 seller blog, is on no official table, and FeeFact could not verify it. On a $35.00 sale the referral fee is $2.10 at 6%; check your own rate line by line with the free Settlement Checker." },
     { question: "What is the TikTok Shop referral fee in the US?", answer: `${percent(us.standard)} for most categories. TikTok's published table, dated ${sources.usReferral.pageDate}, charges ${percent(us.jewelryAndPreOwned)} for five fine-jewelry sub-categories and for Pre-Owned. ${promoShort}.` },
     { question: "Is the referral fee the same for every category?", answer: `No. Of the ${topLevelCategoryCount} top-level US categories, ${standardCategories.length} have a base rate of ${percent(us.standard)} in every sub-category. Jewelry Accessories & Derivatives has five sub-categories at ${percent(us.jewelryAndPreOwned)}, and Pre-Owned is ${percent(us.jewelryAndPreOwned)}. ${promoShort}; up to the threshold the category rate still applies.` },
     { question: "What is the referral fee calculated on?", answer: "On customer payment plus platform discount, minus tax. TikTok's page states that this base includes the shipping fee paid by the customer." },
@@ -52,6 +53,18 @@ export default function ReferralFeePage() {
     <p className="mt-3 text-sm text-slate-500">Maintained by FeeFact · We re-verify rates monthly · Rates last verified: {verifiedOn}</p>
 
     <p className="mt-6 font-semibold leading-relaxed">The short answer: the US referral fee is {percent(us.standard)} for most categories, {percent(us.jewelryAndPreOwned)} for five fine-jewelry sub-categories and for Pre-Owned. Until {promo.through}, the portion of an eligible product’s referral fee base above its category threshold is charged {percent(promo.rate)} in the listed high-value categories. The UK and EU charge {percent(uk.standard)}.</p>
+
+    <section className={card} aria-labelledby="six-or-eight" id="six-or-eight">
+      <h2 className="text-2xl font-bold">Is the TikTok Shop referral fee 6% or 8% in the US?</h2>
+      <p className={body}><strong>6%.</strong> That is the standard rate for most categories on TikTok&apos;s official published US table (page dated December 1, 2026; FeeFact last verified it on December 4, 2026). An 8% US rate circulates online, but it traces to a single August 2026 seller blog, appears on no official TikTok table we can check, and FeeFact could not verify it. Budget on 6% — and check your own settlement lines before believing either number.</p>
+      <h3 className="mt-6 font-semibold">The evidence, in three layers</h3>
+      <ol className="mt-4 list-decimal space-y-2 pl-5 leading-relaxed text-slate-700">
+        <li><strong>Official table.</strong> TikTok&apos;s <Source id="usReferral">US referral fee page</Source> lists 27 top-level categories: 25 charge 6% in every sub-category, five fine-jewelry sub-categories and Pre-Owned charge 5%. No category is listed at 8%.</li>
+        <li><strong>The 8% claim.</strong> One seller blog in August 2026 reported an effective rate of 8% on settlement lines. A single report is not a rate change: no official page announced it, and the December 1, 2026 table still lists 6%.</li>
+        <li><strong>Your own settlement.</strong> The deciding test is arithmetic on your lines: referral fee ÷ fee base. On a $35.00 sale the fee is $2.10 at 6% and would be $2.80 at 8% — a $0.70 difference per order. FeeFact&apos;s free <a className={link} href="/tiktok-shop-settlement-checker/">Settlement Checker</a> recomputes this for every line of your settlement CSV in your browser and flags lines charged above your category rate.</li>
+      </ol>
+      <p className={body}>Why do some sellers see more than 6% leave the order? Usually stacking, not a higher referral rate: creator commission is set by the seller and charged on top, buyer-paid shipping counts in the fee base, and refunded orders keep a refund administration fee of 20% of the referral fee (capped at $5 per SKU). The <a className={link} href="/">FeeFact profit calculator</a> models the official 6% next to a clearly labeled unconfirmed 8% scenario so you can see what the difference would cost — it does not present 8% as fact.</p>
+    </section>
 
     <section className={card} aria-labelledby="table-heading">
       <h2 id="table-heading" className="text-2xl font-bold">US referral fee by category</h2>
@@ -119,7 +132,7 @@ export default function ReferralFeePage() {
         <li>Run it through the <a className={link} href="/tiktok-shop-settlement-checker/">Settlement Checker</a>. It works out the rate on every line. Your file stays in your browser.</li>
         <li>Compare each line with the rate for its category in the table above. Until {promo.through}, a sale above the threshold in a listed high-value category shows a blended rate between the two tiers: a {usd0(split)} sale at {percent(us.standard)} with a {usd0(midTier)} threshold works out at {percent(referralFee(split, us.standard, midTier) / split)}. Auction orders can carry the temporary rates above. If a line still does not match, raise it with Seller Center support and include the line.</li>
       </ol>
-      <p className={note}>Earlier versions of this page showed a second, higher US rate next to the published one. We could not find it on any official page, so it has been removed.</p>
+      <p className={note}>If a line works out near 8% after the checks above, treat it as a billing error to dispute with the line attached — the published rate for most categories is 6%, as set out in <a className="underline" href="#six-or-eight">6% or 8%: the evidence</a>.</p>
     </section>
 
     <section className={card} aria-labelledby="sources-heading">

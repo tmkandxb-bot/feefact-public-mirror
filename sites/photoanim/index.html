@@ -11,6 +11,13 @@
 <meta property="og:title" content="Image to Prompt Generator — Photo to AI Prompt | PhotoAnim">
 <meta property="og:description" content="Convert any photo into ready-to-use prompts for Midjourney, Flux, Nano Banana, and General AI models. Images are processed in memory only and never stored on disk.">
 <meta property="og:url" content="https://photoanim.net/">
+<meta property="og:image" content="https://photoanim.net/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Image to Prompt Generator — Photo to AI Prompt | PhotoAnim">
+<meta name="twitter:description" content="Free image to prompt generator. Upload a photo to extract Midjourney, Flux, Nano Banana, and General AI prompts. Processed in memory only, never stored on disk.">
+<meta name="twitter:image" content="https://photoanim.net/assets/og.png">
 <link rel="stylesheet" href="/assets/style.css">
 <script type="application/ld+json">
 {
@@ -79,6 +86,14 @@
       "acceptedAnswer": {
         "@type": "Answer",
         "text": "General chat models can describe photos, but they often add conversational filler and require manual reformatting for each generator. PhotoAnim's image to prompt generator returns clean, model-native syntax across all four formats in one step, processes files strictly in memory, and supports 10-image batches."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Why not just use Midjourney /describe?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Midjourney /describe returns Midjourney-style prompt suggestions for use inside Midjourney. PhotoAnim takes a different approach: from one uploaded image it returns four prompt formats at once (General, Midjourney, Flux and Nano Banana), supports batch upload of up to 10 images on paid plans, keeps a prompt history tied to your credit code, and processes uploaded images in memory only, never stored on disk. If you only work inside Midjourney, /describe may be all you need; if you move prompts between generators, PhotoAnim formats each version for its target model in one step."
       }
     },
     {
@@ -264,7 +279,7 @@
           <button type="button" class="btn btn-secondary btn-sm" id="clear-history-btn" hidden>Clear history</button>
         </div>
         <div id="history-locked" class="small">
-          Prompt history automatically saves your recent conversions in your browser when you activate a <strong>$4.99 / 200 credits</strong> pack or <strong>$9.99/month Pro</strong> subscription. <a href="#upgrade-panel">Unlock history</a> or <a href="#restore-panel" id="history-restore-link">restore an existing credit code</a>.
+          Prompt history automatically saves your recent conversions to your credit code on our server (with a copy in your browser) when you activate a <strong>$4.99 / 200 credits</strong> pack or <strong>$9.99/month Pro</strong> subscription. <a href="#upgrade-panel">Unlock history</a> or <a href="#restore-panel" id="history-restore-link">restore an existing credit code</a>.
         </div>
         <div class="history-list" id="history-list" hidden></div>
       </div>
@@ -440,8 +455,8 @@
               <td>Prompt history</td>
               <td>Not included</td>
               <td>Not included</td>
-              <td>Included (saved locally)</td>
-              <td>Included (saved locally)</td>
+              <td>Included (saved on our server, tied to your credit code)</td>
+              <td>Included (saved on our server, tied to your credit code)</td>
             </tr>
             <tr>
               <td>Credit code recovery</td>
@@ -485,6 +500,10 @@
         <details>
           <summary>Can ChatGPT turn an image into a prompt, or why use a dedicated image to prompt generator?</summary>
           <p>General chat models can describe photos, but they often add conversational filler and require manual reformatting for each generator. PhotoAnim's image to prompt generator returns clean, model-native syntax across all four formats in one step, processes files strictly in memory, and supports 10-image batches.</p>
+        </details>
+        <details>
+          <summary>Why not just use Midjourney /describe?</summary>
+          <p>Midjourney /describe returns Midjourney-style prompt suggestions for use inside Midjourney. PhotoAnim takes a different approach: from one uploaded image it returns four prompt formats at once (General, Midjourney, Flux and Nano Banana), supports batch upload of up to 10 images on paid plans, keeps a prompt history tied to your credit code, and processes uploaded images in memory only, never stored on disk. If you only work inside Midjourney, /describe may be all you need; if you move prompts between generators, PhotoAnim formats each version for its target model in one step.</p>
         </details>
         <details>
           <summary>What happens to my uploaded images, and which formats are supported?</summary>
@@ -550,11 +569,13 @@
           <li><a href="/terms/">Terms of Service</a></li>
           <li><a href="/refund/">Refund Policy</a></li>
           <li><a href="/disclaimer/">Disclaimer</a></li>
+          <li><a href="/contact/">Contact</a></li>
           <li><a href="mailto:admin@photoanim.net">admin@photoanim.net</a></li>
         </ul>
       </div>
     </div>
     <div class="footer-bottom">
+      <span>More tools: <a href="https://feefact.com/">FeeFact — TikTok Shop fee &amp; profit calculator</a></span>
       <span>© 2026 PhotoAnim (photoanim.net)</span>
       <span>Payments via Waffo</span>
       <span>Questions or support: <a href="mailto:admin@photoanim.net">admin@photoanim.net</a></span>
