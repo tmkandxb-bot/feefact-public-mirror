@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How to Check Your TikTok Shop Settlement for Wrong Fees</title>
+<meta name="description" content="Step-by-step: export your TikTok Shop settlement report from Seller Center, check the actual referral rate on every line — with a worked 5-line example — and what to do if a line was charged above your rate.">
+<link rel="canonical" href="https://feefact.com/how-to-check-tiktok-shop-settlement/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="FeeFact">
+<meta property="og:title" content="How to Check Your TikTok Shop Settlement for Wrong Fees">
+<meta property="og:description" content="Step-by-step: export your TikTok Shop settlement report from Seller Center, check the actual referral rate on every line — with a worked 5-line example — and what to do if a line was charged above your rate.">
+<meta property="og:url" content="https://feefact.com/how-to-check-tiktok-shop-settlement/">
+<meta property="og:image" content="https://feefact.com/assets/og-default.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://feefact.com/assets/og-default.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='44' font-family='Arial' font-size='36' font-weight='bold' fill='%2325f4ee' text-anchor='middle'%3EF%3C/text%3E%3C/svg%3E">
+<style>
+  :root{--ink:#111;--mut:#666;--line:#e5e5e5;--accent:#fe2c55;--ok:#0a7d3b;--bg:#fafafa;--card:#fff}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  .wrap{max-width:880px;margin:0 auto;padding:24px 16px 64px}
+  h1{font-size:28px;line-height:1.2;margin:8px 0 6px} h2{font-size:21px;margin:28px 0 6px}
+  .sub{color:var(--mut);margin:0 0 4px}.verified{font-size:13px;color:var(--ok);margin-bottom:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px}@media(max-width:640px){.grid{grid-template-columns:1fr}}
+  label{font-size:13px;font-weight:600;display:block;margin-bottom:6px}
+  input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-family:inherit}
+  textarea{font-size:13px;line-height:1.5}
+  .seg{display:flex;gap:8px;flex-wrap:wrap}
+  .seg button{flex:1;padding:10px;border:1px solid var(--line);background:#fff;border-radius:10px;font-size:15px;cursor:pointer}
+  .seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .btn{display:inline-block;background:var(--ink);color:#fff;border:none;padding:11px 18px;border-radius:10px;font-size:15px;cursor:pointer;margin-right:8px}
+  .btn.alt{background:#fff;color:var(--ink);border:1px solid var(--ink)}
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  td,th{padding:7px 6px;border-bottom:1px dashed var(--line);text-align:left} td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+  .big{font-size:30px;font-weight:800}.pos{color:var(--ok)}.neg{color:var(--accent)}
+  .note{font-size:13px;color:var(--mut);line-height:1.55}
+  .flag{color:var(--accent);font-weight:700}.diffbox{background:#fff7f8;border:1px solid #ffd9e0;border-radius:12px;padding:14px 16px;margin-top:14px}
+  .cta{background:#111;color:#fff;border-radius:14px;padding:20px}.cta a{color:#25f4ee;font-weight:700}
+
+  /* v4 site frame */
+  .sitehead{position:sticky;top:0;z-index:60;background:#111;color:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18)}
+  .headin{max-width:880px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .wordmark{color:#fff;text-decoration:none;font-weight:800;font-size:19px;display:flex;align-items:center;gap:8px}
+  .flogo{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;background:#000;border:1px solid #3a3a3a;color:#25f4ee;font-size:16px;font-weight:800}
+  .mainnav{display:flex;gap:16px;flex:1;flex-wrap:wrap}
+  .mainnav a{color:#ddd;text-decoration:none;font-size:14.5px}
+  .mainnav a:hover{color:#fff;text-decoration:underline}
+  .vbadge{color:#111;background:#25f4ee;text-decoration:none;font-size:12.5px;font-weight:700;padding:5px 11px;border-radius:999px;white-space:nowrap}
+  @media(max-width:640px){.headin{gap:10px}.mainnav{order:3;flex-basis:100%}}
+  .sitefoot{border-top:1px solid var(--line);margin-top:36px;padding-top:16px}
+  .sitefoot p{margin:0 0 8px}
+  .quick{font-size:16px;line-height:1.55;margin:0 0 16px}
+  .relgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:10px}@media(max-width:700px){.relgrid{grid-template-columns:1fr}}
+  .relcard{display:block;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff;text-decoration:none;color:var(--ink)}
+  .relcard:hover{border-color:var(--ink)}
+  .relcard h3{margin:0 0 4px;font-size:15px}
+  .relcard p{margin:0;font-size:13px;color:var(--mut);line-height:1.45}
+  table.zebra tbody tr:nth-child(even) td{background:#fafafa}
+</style>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "HowTo",
+ "name": "How to Check Your TikTok Shop Settlement for Wrong Fees",
+ "description": "Step-by-step: export your TikTok Shop settlement report from Seller Center, check the actual referral rate on every line — with a worked 5-line example — and what to do if a line was charged above your rate.",
+ "url": "https://feefact.com/how-to-check-tiktok-shop-settlement/",
+ "step": [
+  {
+   "@type": "HowToStep",
+   "name": "Step 1 — Export the report",
+   "text": "In Seller Center, go to Finance → Settlements (wording varies slightly by market), open the settlement period you want to audit, and use Export / Download to get the CSV or Excel file. If it downloads as Excel, save it as CSV before the next step."
+  },
+  {
+   "@type": "HowToStep",
+   "name": "Step 2 — Run the free checker",
+   "text": "Open the FeeFact Settlement Checker, set your category's expected referral rate (US standard is 6% — see the referral fee guide), and drop the file in. The checker computes the actual rate charged on every line: fee ÷ fee base."
+  },
+  {
+   "@type": "HowToStep",
+   "name": "Step 3 — Read the flags",
+   "text": "Lines more than 0.3 points away from the expected rate are flagged, with the estimated difference per line and in total. A few flagged lines can be category mix-ups in your own catalog; a whole file flagged at exactly 2 points higher usually means your account is being charged the higher reported rate."
+  },
+  {
+   "@type": "HowToStep",
+   "name": "Step 4 — Dispute with evidence",
+   "text": "Open a Seller Center ticket, attach the flagged summary (order IDs, fee base, fee charged, actual vs expected rate). Sellers report the best results when the math is attached line by line rather than as a general complaint."
+  },
+  {
+   "@type": "HowToStep",
+   "name": "Step 5 — Repeat every cycle",
+   "text": "Rates change and mistakes recur. Checking each settlement takes minutes and is the only way to know what you actually paid — the fee table alone won't tell you."
+  }
+ ]
+}
+</script>
+</head>
+<body>
+<header class="sitehead">
+  <div class="headin">
+    <a class="wordmark" href="/"><span class="flogo">F</span>FeeFact</a>
+    <nav class="mainnav">
+      <a href="/">Calculator</a>
+      <a href="/tiktok-shop-settlement-checker/">Settlement Checker</a>
+      <a href="/tiktok-shop-fee-changes/">Fee Changes</a>
+      <a href="/guides/">Guides</a>
+      <a href="/pricing/">Pricing</a>
+    </nav>
+    <a class="vbadge" href="/tiktok-shop-fee-changes/">✓ Rates verified Dec 4, 2026</a>
+  </div>
+</header>
+<div class="wrap">
+<h1>How to Check Your TikTok Shop Settlement</h1>
+<p class="sub">Five minutes, once per settlement cycle. This is how sellers catch referral fees charged at the wrong rate.</p>
+<p class="verified">Rates last verified: December 4, 2026</p>
+<p class="quick"><strong>The short answer: export your settlement report, divide each line's referral fee by its fee base, and compare the result with your category rate. Lines above it are differences to verify — this page walks through the full check, step by step.</strong></p>
+<div class="card">
+<h2 style="margin-top:0">Step 1 — Export the report</h2>
+<p class="note" style="font-size:14.5px;color:#111">In Seller Center, go to <strong>Finance → Settlements</strong> (wording varies slightly by market), open the settlement period you want to audit, and use <strong>Export / Download</strong> to get the CSV or Excel file. If it downloads as Excel, save it as CSV before the next step.</p>
+<h2>Step 2 — Run the free checker</h2>
+<p class="note" style="font-size:14.5px;color:#111">Open the <a href="/tiktok-shop-settlement-checker/">FeeFact Settlement Checker</a>, set your category's expected referral rate (US standard is 6% — see the <a href="/tiktok-shop-referral-fee/">referral fee guide</a>), and drop the file in. The checker computes the actual rate charged on every line: fee ÷ fee base.</p>
+<h2>Step 3 — Read the flags</h2>
+<p class="note" style="font-size:14.5px;color:#111">Lines more than 0.3 points away from the expected rate are flagged, with the estimated difference per line and in total. A few flagged lines can be category mix-ups in your own catalog; a whole file flagged at exactly 2 points higher usually means your account is being charged the higher reported rate.</p>
+<h2>Step 4 — Dispute with evidence</h2>
+<p class="note" style="font-size:14.5px;color:#111">Open a Seller Center ticket, attach the flagged summary (order IDs, fee base, fee charged, actual vs expected rate). Sellers report the best results when the math is attached line by line rather than as a general complaint.</p>
+<h2>Step 5 — Repeat every cycle</h2>
+<p class="note" style="font-size:14.5px;color:#111">Rates change and mistakes recur. Checking each settlement takes minutes and is the only way to know what you actually paid — the fee table alone won't tell you.</p>
+</div>
+
+<div class="card">
+<h2 style="margin-top:0">Worked example: a 5-line settlement, checked by hand</h2>
+<p class="note" style="font-size:14.5px;color:#111">The check is one division per line: <strong>referral fee ÷ fee base = actual rate</strong>. Here is a five-line example settlement (order IDs and figures are illustrative — use your own lines the same way). The seller's expected rate is the US standard 6%.</p>
+<table>
+<tr><th>Order</th><th class="n">Fee base</th><th class="n">Referral fee charged</th><th class="n">Actual rate</th><th>Verdict</th></tr>
+<tr><td>A001</td><td class="n">$35.00</td><td class="n">$2.10</td><td class="n">6.00%</td><td>Correct</td></tr>
+<tr><td>A002</td><td class="n">$35.00</td><td class="n">$2.80</td><td class="n">8.00%</td><td><span class="flag">Flagged — $0.70 over</span></td></tr>
+<tr><td>A003</td><td class="n">$20.00</td><td class="n">$1.00</td><td class="n">5.00%</td><td>Correct — fine jewelry / pre-owned category pays 5%</td></tr>
+<tr><td>A004</td><td class="n">$50.00</td><td class="n">$1.50</td><td class="n">3.00%</td><td>Correct — inside the 3% new-seller promo window (30 days after a first sale within 60 days of onboarding)</td></tr>
+<tr><td>A005</td><td class="n">$100.00</td><td class="n">$8.00</td><td class="n">8.00%</td><td><span class="flag">Flagged — $2.00 over</span></td></tr>
+</table>
+<p class="note" style="font-size:14.5px;color:#111">Three things this example shows. <strong>First, the total:</strong> the two flagged lines overcharge by $0.70 + $2.00 = <strong>$2.70</strong> on just five orders. If that higher rate held across the whole month, that is $0.70 per $35 order — $70 a month at 100 orders. <strong>Second, a flag is not automatically an error:</strong> A003 and A004 would both flag against a blanket 6% expectation (they sit 1 and 3 points away), yet both are correct — one is a 5% category, the other a 3% promo window. That is why the "three usual causes" section below comes before any dispute. <strong>Third, the pattern matters more than any single line:</strong> A002 and A005 flag at exactly the same 8.00% — the signature of an account-level rate, not a one-off mistake.</p>
+</div>
+<div class="card">
+<h2 style="margin-top:0">Fee base vs order total: divide by the right number</h2>
+<p class="note" style="font-size:14.5px;color:#111">The most common arithmetic mistake in a manual check is dividing the fee by the <strong>order total</strong> instead of the <strong>fee base</strong> — the amount TikTok actually computed the fee on. The two differ when a discount changes the base, and the wrong divisor understates the rate you were charged.</p>
+<p class="note" style="font-size:14.5px;color:#111">Example (figures illustrative): an item priced at $35.00 with a fee base of $30.00 and a referral fee of $1.80. The correct check is $1.80 ÷ $30.00 = <strong>6.00%</strong>. Dividing by the order total instead gives $1.80 ÷ $35.00 = 5.14% — it looks cheaper than it is. The same mistake can hide a real overcharge: a $2.40 fee on that $30.00 base is 8.00%, but $2.40 ÷ $35.00 = 6.86%, which looks close enough to 6% to ignore. Always use the fee-base column from the settlement export; if a line has no fee-base column, use the item price shown for that order and treat the result as approximate.</p>
+</div>
+<div class="card">
+<h2 style="margin-top:0">If your numbers don't match: the three usual causes</h2>
+<p class="note" style="font-size:14.5px;color:#111"><strong>A promo window ended.</strong> New US sellers who make a first sale within 60 days of onboarding pay 3% for the following 30 days under TikTok's official <a href="https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&amp;lang=en" rel="noopener noreferrer" target="_blank">new-seller promotion</a>, then the standard category rate applies. A settlement that straddles the change will show two different rates — both correct. Check the dates before disputing.</p>
+<p class="note" style="font-size:14.5px;color:#111"><strong>The listing sits in the wrong category.</strong> Referral rates differ by category (fine jewelry and pre-owned pay 5% in the US, for example). If one product line flags and the rest don't, look at that listing's category first.</p>
+<p class="note" style="font-size:14.5px;color:#111"><strong>Every line flags at the same higher rate.</strong> That is an account-level pattern, not a per-order error. An 8% US figure circulates from a single August 2026 seller blog, but it is on no official table — if your lines really come back at 8% against the 6% table, document it line by line and dispute it. The <a href="/tiktok-shop-referral-fee/">referral fee guide</a> covers the official rates.</p>
+<h2>What a good dispute ticket includes</h2>
+<p class="note" style="font-size:14.5px;color:#111">Order ID · fee base · fee charged · the actual rate (fee ÷ base) · your category's expected rate · the difference per line and in total. Tickets with the math attached, line by line, are the ones sellers report getting corrected — a general "my fees look wrong" complaint rarely goes anywhere. When the lines are documented, file them with the <a href="/tiktok-shop-fee-appeal-template/">fee overcharge appeal template</a>.</p>
+</div>
+<div class="card">
+<h2 style="margin-top:0">Frequently asked questions</h2>
+<p class="note" style="font-size:14.5px;color:#111;margin-bottom:12px"><strong>How often should I check my settlement?</strong><br>Every settlement cycle — it takes about five minutes once you have the routine, and it is the only way to know what you actually paid. Rates change, promo windows end, and mistakes recur; the fee table alone will not tell you what your account was charged.</p>
+<p class="note" style="font-size:14.5px;color:#111;margin-bottom:12px"><strong>The checker flagged a line — does that mean TikTok overcharged me?</strong><br>Not necessarily. A flag means the line sits more than 0.3 points from the expected rate you set — but a 5% fine-jewelry or pre-owned listing and a 3% new-seller promo order both flag against a blanket 6% expectation and are both correct. Check the listing's category and the order date against your promo window first, and only dispute what is still unexplained after that.</p>
+<p class="note" style="font-size:14.5px;color:#111;margin-bottom:12px"><strong>What if every line flags at the same higher rate?</strong><br>That is an account-level pattern, not a per-order error. An 8% US figure circulates from a single August 2026 seller blog; it is on no official table and we could not verify it. If your lines really are charged above your category rate, document it with the line-by-line math and dispute it — and read the <a href="/tiktok-shop-referral-fee/">referral fee guide</a> before you file.</p>
+<p class="note" style="font-size:14.5px;color:#111;margin-bottom:12px"><strong>My export is an Excel file, not a CSV — can I still use the checker?</strong><br>Yes: open it and save it as CSV first, then drop it into the <a href="/tiktok-shop-settlement-checker/">settlement checker</a>. Make sure the export is the detailed settlement report with per-order fee and fee-base columns — a summary export without line detail cannot be audited line by line.</p>
+<p class="note" style="font-size:14.5px;color:#111;margin-bottom:0"><strong>Does checking cost anything, and does the checker upload my file?</strong><br>No to both. The settlement checker is free, runs entirely in your browser, and your settlement file is never uploaded to a server.</p>
+</div>
+<div class="card">
+<h2 style="margin-top:0">Sources &amp; method</h2>
+<p class="note" style="font-size:14.5px;color:#111">Worked example and FAQ added December 3, 2026. All rates are the FeeFact verified baseline (US 6% official; UK / EU 9%; US new-seller promo 3% for 30 days after a first sale within 60 days of onboarding; fine jewelry and pre-owned 5%), last verified December 4, 2026. Order IDs, prices and fee figures in the worked examples are illustrative — replace them with your own settlement lines. The 0.3-point flag threshold is the settlement checker's own rule, described in Step 3 above. See the <a href="/tiktok-shop-fee-changes/">fee change log</a> for updates.</p>
+</div>
+<div class="cta"><strong>Run your numbers</strong><p style="margin:8px 0">The free <a href="/">FeeFact calculator</a> stacks all of these fees and audits your settlement file for wrong rates. Audit every settlement? <a href="/pricing/">FeeFact Pro ($9.90/month)</a> saves named batch checks, keeps reloadable history, exports results and registers you for fee-change alerts — with a 7-day full refund. The settlement checker itself stays free.</p></div>
+
+<div class="card">
+<strong>Related FeeFact tools</strong>
+<div class="relgrid">
+  <a class="relcard" href="/why-tiktok-shop-deducted-more-than-6-percent/"><h3>Why More Than 6% Was Deducted</h3><p>The full deduction stack, line by line.</p></a>
+  <a class="relcard" href="/tiktok-shop-settlement-checker/"><h3>Settlement Checker</h3><p>Audit your settlement CSV line by line for wrong referral rates.</p></a>
+  <a class="relcard" href="/"><h3>Profit Calculator</h3><p>Stack every fee and see what you keep — per sale and per month.</p></a>
+  <a class="relcard" href="/tiktok-shop-fee-changes/"><h3>Fee Change Log</h3><p>Every verified fee change, dated and labeled Official or Reported.</p></a>
+</div>
+<p class="note" style="margin:10px 0 0">All tools: <a href="/">Profit Calculator + Settlement Checker</a> · <a href="/tiktok-shop-settlement-checker/">Settlement Checker</a> · <a href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a href="/tiktok-shop-fees/">All TikTok Shop Fees</a> · <a href="/tiktok-shop-fee-changes/">Fee Change Log</a> · <a href="/tiktok-shop-affiliate-commission/">Affiliate Commission</a> · <a href="/tiktok-shop-shipping-fees/">Shipping Fees</a></p>
+</div>
+<footer class="sitefoot">
+    <p class="note" style="font-size:14px;color:#333"><strong>How we verify:</strong> every rate on FeeFact is checked by hand against TikTok's official Seller Center tables and seller reports. See the <a href="/tiktok-shop-fee-changes/">fee change log</a>. Rates last verified December 4, 2026.</p>
+    <p class="note"><a href="/">US Calculator</a> · <a href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a href="/tiktok-shop-fees/">All TikTok Shop fees</a></p>
+    <p class="note"><a href="/pricing/">Pricing</a> · <a href="/privacy/">Privacy Policy</a> · <a href="/terms/">Terms of Service</a> · <a href="/refund-policy/">Refund Policy</a> · <a href="/contact/">Contact</a></p>
+    <p class="note">Questions or support: <a href="mailto:hello@feefact.com">hello@feefact.com</a></p>
+    <p class="note">FeeFact is an independent tool, not affiliated with TikTok or ByteDance.</p>
+  </footer>
+</div>
+</body>
+</html>

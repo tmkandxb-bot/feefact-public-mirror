@@ -2,34 +2,58 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://photoanim.net/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-15</lastmod>
   </url>
   <url>
     <loc>https://photoanim.net/image-prompt-generator/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-15</lastmod>
   </url>
   <url>
     <loc>https://photoanim.net/ai-prompt-optimizer/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-15</lastmod>
   </url>
   <url>
     <loc>https://photoanim.net/pricing/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-15</lastmod>
   </url>
   <url>
     <loc>https://photoanim.net/privacy/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-18</lastmod>
   </url>
   <url>
     <loc>https://photoanim.net/terms/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-18</lastmod>
   </url>
   <url>
     <loc>https://photoanim.net/refund/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-15</lastmod>
   </url>
   <url>
     <loc>https://photoanim.net/disclaimer/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://photoanim.net/contact/</loc>
+    <lastmod>2026-12-18</lastmod>
+  </url>
+  <url>
+    <loc>https://photoanim.net/photo-to-animation-prompt-generator/</loc>
+    <lastmod>2026-12-19</lastmod>
+  </url>
+  <url>
+    <loc>https://photoanim.net/image-to-video-prompt/</loc>
+    <lastmod>2026-12-19</lastmod>
+  </url>
+  <url>
+    <loc>https://photoanim.net/photo-to-anime-prompt/</loc>
+    <lastmod>2026-12-19</lastmod>
+  </url>
+  <url>
+    <loc>https://photoanim.net/product-photo-animation-prompt/</loc>
+    <lastmod>2026-12-19</lastmod>
+  </url>
+  <url>
+    <loc>https://photoanim.net/old-photo-animation-prompt/</loc>
+    <lastmod>2026-12-19</lastmod>
   </url>
 </urlset>
