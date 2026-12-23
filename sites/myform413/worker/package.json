@@ -4,5 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/worker-tests.js test/funnel-tests.js"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
   }
 }

@@ -137,15 +137,18 @@
         }
       } catch (err) {}
     }, { passive: true });
+    // Capture phase so paywall.js can stopImmediatePropagation on #downloadBtn
+    // without hiding the click from tracking. Never preventDefault/stopPropagation.
     document.addEventListener('click', function (e) {
       try {
         var t = e && e.target;
         var btn = t && t.closest ? t.closest('#downloadBtn') : (t && t.id === 'downloadBtn' ? t : null);
-        if (btn && btn.dataset && btn.dataset.downloadMode === 'test-checkout') {
-          trackFunnelEvent('checkout_click', { mode: 'test-checkout' });
+        var mode = btn && btn.dataset ? btn.dataset.downloadMode : '';
+        if (mode === 'live-checkout' || mode === 'test-checkout') {
+          trackFunnelEvent('checkout_click', { mode: mode });
         }
       } catch (err) {}
-    }, { passive: true });
+    }, { capture: true, passive: true });
   }
 
   if (typeof document !== 'undefined') {

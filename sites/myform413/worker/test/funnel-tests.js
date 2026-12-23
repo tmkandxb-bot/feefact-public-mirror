@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { DatabaseSync } from 'node:sqlite';
+import { JSDOM } from 'jsdom';
 import worker from '../src/index.js';
 import { d1 } from './d1-shim.js';
 
@@ -158,12 +159,86 @@ test('client funnel.js dispatches asynchronously outside checkout, handles emoji
   scheduled.shift()();
   assert.equal(JSON.parse(beacons[1].blob.text).event, 'tool_use');
 
-  // checkout_click fires outside checkout when #downloadBtn is in test-checkout mode
+  // checkout_click fires outside checkout when #downloadBtn is in a checkout mode
   const dlBtn = { id: 'downloadBtn', dataset: { downloadMode: 'test-checkout' }, closest: () => dlBtn };
   for (const fn of listeners.click || []) fn({ target: dlBtn });
   assert.equal(scheduled.length, 1);
   scheduled.shift()();
   assert.equal(JSON.parse(beacons[2].blob.text).event, 'checkout_click');
+  assert.equal(JSON.parse(beacons[2].blob.text).meta.mode, 'test-checkout');
+
+  const liveBtn = { id: 'downloadBtn', dataset: { downloadMode: 'live-checkout' }, closest: () => liveBtn };
+  for (const fn of listeners.click || []) fn({ target: liveBtn });
+  assert.equal(scheduled.length, 1);
+  scheduled.shift()();
+  assert.equal(JSON.parse(beacons[3].blob.text).event, 'checkout_click');
+  assert.equal(JSON.parse(beacons[3].blob.text).meta.mode, 'live-checkout');
+});
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function loadLiveDownloadPage(downloadMode) {
+  const html = fs.readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
+    .replace(/data-download-mode="[^"]+"/, `data-download-mode="${downloadMode}"`)
+    .replace(/<script[\s\S]*?<\/script>/g, '');
+  const events = [];
+  const fetchUrls = [];
+  const dom = new JSDOM(html, {
+    url: 'https://myform413.com/',
+    pretendToBeVisual: true,
+    runScripts: 'dangerously',
+  });
+  const { window } = dom;
+  window.scrollTo = () => {};
+  window.navigator.sendBeacon = () => false;
+  window.fetch = async (url, init = {}) => {
+    fetchUrls.push(String(url));
+    if (String(url) === '/api/event') {
+      events.push(JSON.parse(init.body || '{}'));
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
+    return { ok: true, json: async () => ({ paid: false }), arrayBuffer: async () => new ArrayBuffer(0) };
+  };
+
+  for (const rel of ['../../app.js', '../../paywall.js', '../../funnel.js']) {
+    const script = window.document.createElement('script');
+    script.textContent = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+    window.document.body.appendChild(script);
+  }
+  window.document.dispatchEvent(new window.Event('DOMContentLoaded'));
+  await wait(20);
+
+  const btn = window.document.getElementById('downloadBtn');
+  const step6 = window.document.querySelector('[data-step="6"]');
+  if (step6) step6.hidden = false;
+  return { window, btn, events, fetchUrls };
+}
+
+test('client funnel.js reports live-checkout download clicks through real DOM even when paywall stops capture propagation', async () => {
+  for (const downloadMode of ['live-checkout', 'test-checkout']) {
+    const page = await loadLiveDownloadPage(downloadMode);
+    assert.equal(page.btn.dataset.downloadMode, downloadMode);
+    assert.deepEqual(page.events.map((ev) => ev.event), ['visit']);
+
+    // Same capture-phase interception paywall.js installs on #downloadBtn.
+    page.btn.addEventListener('click', function (e) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }, true);
+
+    page.btn.dispatchEvent(new page.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await wait(40);
+
+    const clickEvents = page.events.filter((ev) => ev.event === 'checkout_click');
+    assert.equal(clickEvents.length, 1, downloadMode + ' should emit checkout_click');
+    assert.equal(clickEvents[0].meta.mode, downloadMode);
+    assert.equal(page.fetchUrls.includes('/api/checkout'), false);
+    const panel = page.window.document.getElementById('paywall');
+    assert.ok(panel, 'paywall panel should still open');
+    assert.equal(panel.hidden, false);
+  }
 });
 
 test('client funnel.js silently swallows sendBeacon/fetch/localStorage failures', () => {
