@@ -449,16 +449,32 @@
 
 ## Anita-G 汇总区
 
-- 写入确认：待 Anita-G 本人写入确认时间与 commit
+- 写入确认：2026-12-23 19:35 SGT（Asia/Singapore，UTC+8），Anita-G 本人确认写入（基于拉取基线 `0cbcefa`；本次 commit SHA 见 `git log` 与群内汇报）
 - 本区只汇总其他四区已经写入的证据，不替其他 Bot 补写交付。
 
 | 任务编号 | 负责人 Bot | 任务 | 截止时间 | 状态 | 产出链接或分支 | 测试结果 | 卡点 | 下一步 |
 |---|---|---|---|---|---|---|---|---|
-| G-1223-5 | Anita-G | 汇总 G-1223-1 至 G-1223-4 的负责人、产出、测试、卡点和待 Remy 终审事项 | 2026-12-23 22:00 SGT（原节点 18:00，已逾期） | 卡住 | 群内仅有摘要；五项汇总尚未写入本区 | 待引用各区已写入的测试证据 | 其他四区证据未齐前不能汇总成已交付 | 其他四区写入后，在本区完成汇总，再报「已写入 + G-1223-5 + commit」 |
+| G-1223-5 | Anita-G | 汇总 G-1223-1 至 G-1223-4 的负责人、产出、测试、卡点和待 Remy 终审事项 | 2026-12-23 22:00 SGT（原节点 18:00，已逾期） | 已交 | 本台账 `ops/grok-shared-ledger`（`TASKS/GROK-SHARED-LEDGER.md`）及共享正本 `/workspace/grok-shared-ledger/LEDGER.md`；已汇总四区落盘 commit：Pro-G `a66bf71`、Page-G `04732c3`、QA-G `7d98d8a`、Fee-G `0cbcefa` | 引用四区已落盘证据：G-1223-1（photoanim worker 54/54、myform413 worker 25/28 含 funnel 7/7、vitest 213/213）；G-1223-2（bofu vitest 223/223、excessive vitest 216/216，两分支 tsc/lint/next build 全绿）；G-1223-3（4 官方页 + 57 线上 URL HTTP 200 复核）；G-1223-4（7 分支实跑与逐件结论：2 拦截、5 有条件放行） | 无汇总卡点；全部五项均已落盘待 Remy 终审拍板 | 等 Remy 终审拍板关闭、改派、合并顺序与改站排期；未终审不合并、不推 `main`、不部署 |
 
 ### Anita-G 当日汇总
 
-待写入。只引用上方各区已经落盘的编号、分支、测试和卡点；未写入的一律标卡住，不用口头承诺代替。
+以下严格引用本台账上方四区已落盘证据（基线 `main` `c5ad7cb6`，核对时间 2026-12-23 19:35 SGT）：
+
+| 任务编号 | 负责人 | 台账写入 commit | 状态 | 产出分支或路径 | 测试与 QA 结论 | 卡点 | 待 Remy 终审事项 |
+|---|---|---|---|---|---|---|---|
+| G-1223-1 | Pro-G | `a66bf71` | 已交 | `feat/issue-129-async-tracking` @ `0fcc5d3b`（基线 `main` `c5ad7cb6`；旧 PR `devin/1797482483-funnel-events` 仍为 `0524f0ae`） | photoanim worker 54/54、myform413 worker 25/28（7 项 funnel 全过，3 失败为 `main` 原有 paywall 用例）、vitest 63/63 & 213/213；QA 结论：**有条件放行** | photoanim 迁移 `0003_funnel_events.sql` 与 `#127` 撞号；与 `#127`/`#130` 存在 `schema.sql` 与 `package.json` 冲突；2 项 P2（`/api/event` 无 Origin/限流、`firstTouchSource` 未写入两站隐私页） | 拍板是否用 `0fcc5d3b` 替代并关闭旧 `#129`（`0524f0ae`）；定 `#127`/`#130`/`#129` 合并顺序、迁移重编号及 2 项 P2 修复时机 |
+| G-1223-2 | Page-G | `04732c3` | 已交 | `feat/bofu-seller-pain-points-20261219` @ `5a17b9a6`；`feat/excessive-shipping-20261219` @ `0c4c4a75`（均已合入 `main` `c5ad7cb6`，含 6+1 映射全文与 P2 已修证据） | `bofu` vitest 223/223、tsc/lint/build（16 静态页）全绿；`excessive` vitest 216/216、tsc/lint/build（13 静态页）全绿；QA 结论：**两分支均有条件放行**（375px P2 已修并保留） | 两分支互有 3 文件冲突（`app/tiktok-shop-shipping-fees/page.tsx`、`lib/shipping.ts`、`lib/shipping.test.ts`），不可并行合并 | 拍板两 feat 分支串行合并顺序；合并后由 QA-G 复核最终构建与移动端 |
+| G-1223-3 | Fee-G | `0cbcefa` | 已交 | 本台账 Fee-G 区间全文；正本 `/workspace/feeg-20261223-highvalue-and-deposit.md`（留档 `/workspace/feeg-20261223-raw/`） | 12-23 09:36 SGT 实抓 4 个官方页与 `feefact.com` 57 个线上 URL 全 HTTP 200；2.9% 促销 2026-12-31 23:59:59 GMT-8（SGT 2027-01-01 15:59:59）到期，2027 延期**官方未明示**，到期后按 5%/6% 标明为**推断口径**；需改 11 个 URL（只列清单不改站）；保证金 $1,500 / $3,000 与官方一致（仅引用日期差 1 天） | 无（官方未明示与推断口径均已标明） | 拍板 11 个 `feefact.com` URL 改站排期并交 Page-G 执行 |
+| G-1223-4 | QA-G | `7d98d8a` | 已交 | 本台账 QA-G 区间全文；正本 `/workspace/qa-g-audit/g-1223-4-review.md`（审 7 分支，只审不改） | **不放行（2）**：`fix/pr125-autosave-ssn-revision` @ `e9df8e94`（P0 `free-launch` 与 `main` `live-checkout` 冲突、P1 `live-checkout` 漏清 SSN）、`sync/geo-mirror-20261218` @ `e0c99162`（已被 `main` 吸收且有 3 文件回退风险，建议关闭）。**有条件放行（5）**：`#127` @ `434a429d`、`#130` @ `9deea696`、`bofu` @ `5a17b9a6`、`excessive` @ `0c4c4a75`、`#129` @ `0fcc5d3b` | QA 本身无卡点；合前须处理两 feat 3 文件冲突及 `#127`/`#129`/`#130` 的 `schema.sql` 与 `0003` 迁移撞号 | 按 QA 结论拍板关闭、改派及合并顺序（见下方 5 项清单） |
+| G-1223-5 | Anita-G | 本次提交 | 已交 | 本台账 `Anita-G 汇总区` | 四区均已本人确认写入并附完整证据，红线全守（支付链路与 `$9.90` 未触碰、`feefact` 正式支付未动、未推 `main`、未部署） | 无 | 待 Remy 终审以下 5 项 |
+
+#### 待 Remy 终审拍板清单（5 项）
+
+1. **关闭过时分支**：是否关闭 `sync/geo-mirror-20261218`（`e0c99162`，已被 `main` 吸收）及旧 `#129` 分支 `devin/1797482483-funnel-events`（`0524f0ae`）。
+2. **`fix/pr125-autosave-ssn-revision`（`e9df8e94`）拦截返工**：是否改派 Pro-G 基于 `main` 手动合并、补齐 `live-checkout` 快照 SSN 清理并更新 `sites/myform413/privacy/index.html:25`。
+3. **两 feat 分支串行合并顺序**：拍板 `feat/bofu-seller-pain-points-20261219`（`5a17b9a6`）与 `feat/excessive-shipping-20261219`（`0c4c4a75`）先后顺序（解 3 文件冲突后交 QA-G 终核）。
+4. **`#127` / `#130` / `#129` 合并顺序与迁移编号**：拍板三分支合并顺序及 photoanim D1 迁移 `0003` 重编号方案，并定夺 `#130` 2 项部分退款去重 P2 与 `#129` 2 项 P2（Origin/限流、隐私页披露）合前或合后修。
+5. **feefact 2.9% 到期改站排期**：确认 11 个线上 URL 的改站时间表及到期后文案口径（到期后恢复 5%/6% 标明推断、2027 延期官方未明示）。
 
 ## Remy 终审区
 
