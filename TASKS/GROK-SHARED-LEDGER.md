@@ -225,11 +225,107 @@
 
 ## QA-G 区间
 
-- 写入确认：待 QA-G 本人写入确认时间与 commit
+- 写入确认：2026-12-23 19:28 SGT（UTC+8，新加坡时间）（QA-G 本人确认写入，基于拉取基线 04732c3；本次 commit SHA 见 git 提交记录）
 
 | 任务编号 | 负责人 Bot | 任务 | 截止时间 | 状态 | 产出链接或分支 | 测试结果 | 卡点 | 下一步 |
 |---|---|---|---|---|---|---|---|---|
-| G-1223-4 | QA-G | 五件复审：fix/pr125、sync/geo-mirror、#127 新头、#130 新头、两 feat 分支，并补 #129；逐件放行/不放行，只审不改 | 2026-12-23 22:00 SGT（原节点 16:30，已逾期） | 卡住 | 群内仅有摘要：fix/pr125 与 sync/geo-mirror 不放行，其余有条件放行；逐件理由与证据尚未写入台账 | 待 QA-G 写入逐件检查方法、命令或证据链接 | 全文结论未入台账，不能终审 | 22:00 前在本区写入逐件结论、严重程度、证据与合并顺序建议，再报「已写入 + G-1223-4 + commit」 |
+| G-1223-4 | QA-G | 五件复审：fix/pr125、sync/geo-mirror、#127 新头、#130 新头、两 feat 分支，并补 #129；逐件放行/不放行，只审不改 | 2026-12-23 22:00 SGT（原节点 16:30，已逾期） | 已交 | 复审全文存 Bot 共享工作区 `/workspace/qa-g-audit/g-1223-4-review.md`；逐件结论与证据见下方「QA-G｜G-1223-4 复审全文」。审查对象：`fix/pr125-autosave-ssn-revision` @ `e9df8e94`、`sync/geo-mirror-20261218` @ `e0c99162`、#127 @ `434a429d`、#130 @ `9deea696`、`feat/excessive-shipping-20261219` @ `0c4c4a75`、`feat/bofu-seller-pain-points-20261219` @ `5a17b9a6`、`feat/issue-129-async-tracking` @ `0fcc5d3b`；基线 `main` `c5ad7cb6` | 结论：fix/pr125 不放行（拦截）；sync/geo-mirror 不放行（拦截，建议关闭）；#127、#130、两条 feat（已合入 main 的新头）、#129 均有条件放行。实跑：pr125 paywall 32/32；geo-mirror staticFeePort 12/12（过期基线）；#127 worker 55/55 + site 30/30；#130 photoanim 59/59、myform413 24/24、feefact-order-notify 3/3；excessive vitest 216/216；bofu vitest 223/223；两条 feat tsc/lint/build 全过；#129 myform413 funnel 7/7、photoanim 54/54 | QA 本身无卡点。待 Remy 终审。合前条件：两条 feat 互有 3 文件冲突须先后合并；#127/#129/#130 在 schema.sql 冲突且 #127/#129 同占 photoanim 迁移 0003，须定序重编号 | 待 Remy 终审；两条 feat 按顺序合并后由 QA-G 复核最终 deploy/static 与移动端；#127/#129/#130 合并后做联合回归 |
+
+### QA-G｜G-1223-4 复审全文
+
+- 审查人：QA-G · 质量审查员（只审不改；独立副本审查，未动原仓，未推 `main`、未部署、未评论 PR）。
+- 审查时间：2026-12-23 09:32–09:41（UTC+8，新加坡时间）；远端 HEAD 复核：2026-12-23 18:28:31 与 19:27:38（UTC+8），各分支及 `main` 均无新提交，结论仍有效。
+- 基线 `main`：`c5ad7cb6`（`c5ad7cb62343ce6597082ca77ddd921257cf9add`）。
+- 完整报告：`/workspace/qa-g-audit/g-1223-4-review.md`（Bot 共享工作区）。按台账规则 5，安全相关问题在此只写严重程度、结论、分支与位置，详细复现留在该报告。
+
+#### 总表（按严重程度）
+
+| 序号 | 审查对象 | 实际审查 HEAD | 相对 `main` `c5ad7cb6` | 结论 |
+|---|---|---|---|---|
+| 1 | `fix/pr125-autosave-ssn-revision`（PR #125） | `e9df8e94`（`e9df8e9419f46627dc761a0b294e5d8265e745d1`） | 落后 18 / 领先 18，3 文件冲突 | **不放行（拦截）** |
+| 2 | `sync/geo-mirror-20261218` | `e0c99162`（`e0c9916249803b078fe4027905aa8046ad0d104f`） | 落后 13 / 领先 2，3 文件冲突 | **不放行（拦截，建议关闭）** |
+| 3 | #127 `devin/1797482137-photoanim-credit-ledger-rollback` | `434a429d`（`434a429d6d95c9851a2eb26c9f2cb72080e83067`） | 落后 18 / 领先 7，与 main 无冲突 | **有条件放行** |
+| 4 | #130 `devin/1797483119-order-email-notifications` | `9deea696`（`9deea69687e3fc01698fc7b5d4f39cf3f7783d7c`） | 落后 18 / 领先 3，与 main 无冲突 | **有条件放行** |
+| 5A | `feat/excessive-shipping-20261219`（已合入 main） | `0c4c4a75`（`0c4c4a751ea2417906539f36019cf828be852f3b`，父 `abaf7515` + `c5ad7cb6`） | 落后 0 / 领先 2，与 main 无冲突 | **有条件放行** |
+| 5B | `feat/bofu-seller-pain-points-20261219`（已合入 main） | `5a17b9a6`（`5a17b9a6d67d6e742549ab0772cadfbbf12307ce`，父 `3105ffc9` + `c5ad7cb6`） | 落后 0 / 领先 2，与 main 无冲突 | **有条件放行** |
+| 6 | #129 `feat/issue-129-async-tracking` | `0fcc5d3b`（`0fcc5d3b90f1e54db764c44977e0ede872a29ebe`，父 `6489b47a`） | 落后 0 / 领先 2，与 main 无冲突 | **有条件放行** |
+
+#### 1. `fix/pr125-autosave-ssn-revision` @ `e9df8e94` —— 不放行（拦截）
+
+- 冲突：`git merge-tree` 与 `main` 在 `sites/myform413/index.html`、`sites/myform413/paywall.js`、`sites/myform413/worker/test/paywall-tests.js` 共 3 处内容冲突。
+- **P0（付费墙风险）**：`sites/myform413/index.html:224` 仍为 `data-download-mode="free-launch"`，而 `main` 第 227 行已是 `live-checkout`；冲突若按分支侧解决，会覆盖线上 `live-checkout`，存在绕过付费墙风险。
+- **P1（SSN 明文未彻底清净）**：`sites/myform413/paywall.js:141,443,457` 只判断 `test-checkout`；在 `main` 的 `live-checkout` 模式下，含 SSN 的 checkout 快照不会被读取、清洗或恢复。
+- **P2**：`sites/myform413/paywall.js:51-53,62-68` 遇损坏 JSON 草稿直接返回，不清理，历史 SSN 片段可能残留；`sites/myform413/privacy/index.html:25` 仍写 session storage，未随实现改为 `localStorage` 同步。
+- 测试：分支自身 `node --test test/paywall-tests.js` 32/32 通过，但基线为 `free-launch`/`test-checkout`，未覆盖 `live-checkout`。
+- 理由：P0 付费墙风险 + P1 SSN 未清净 + 与 main 冲突，不能合并。
+
+#### 2. `sync/geo-mirror-20261218` @ `e0c99162` —— 不放行（拦截，建议关闭）
+
+- **P0（回退风险）**：内容已被 `main` 吸收（`main` 上 `8a6e1ba`、`893ac0f`），`app/tiktok-shop-referral-fee/page.tsx` 相对 `main` 差异为空；与 `main` 在 `deploy/static/SHA256SUMS`、`deploy/static/site/tiktok-shop-referral-fee/index.html`、`lib/staticFeePort.test.ts` 冲突，冲突若按分支侧解决，会删掉 `lib/staticFeePort.test.ts:16-33` 中 `guides`、`llms-full.txt` 等 7 项断言并回退 v36 GEO 静态导出。
+- 测试：分支内 `npx vitest run lib/staticFeePort.test.ts` 12/12 通过，属过期基线，无合并价值。
+
+#### 3. #127 @ `434a429d` —— 有条件放行
+
+- 与 `main` 无冲突；12-18 提出的三个 P1（reserve 丢 ACK 恢复、免费层回滚幂等、stale `in_flight` 对账）已修；`sites/photoanim/privacy/index.html:46` 已补账本表披露，且 `434a429d` 恢复隐私页更新日期与 `main` 对齐。
+- **P1（合前条件）**：与 #130、#129 在 `sites/photoanim/worker/schema.sql` 冲突；`sites/photoanim/worker/migrations/0003_credit_ledger_and_rollback_safeguards.sql` 与 #129 的 `0003_funnel_events.sql` 撞号，须定合并顺序并由后合分支重编号。
+- **P2**：`sites/photoanim/index.html:196`、`sites/photoanim/pricing/index.html:121` 写 “automatically returned” 偏绝对，`sites/photoanim/worker/src/index.js:776,789,851,880,974` 在部分旧孤儿/异常场景标记 `skipped`。
+- **P3**：`sites/photoanim/worker/test/worker-tests.js:4832` 仍用 `X-Free-Token`；`0003` 迁移开发期曾原地改写，若测试库已跑旧版须核对表结构。
+- 测试：`node --test test/worker-tests.js test/waffo-tests.js` 55/55 通过；`npx vitest run test/site.test.js` 30/30 通过。
+
+#### 4. #130 @ `9deea696` —— 有条件放行
+
+- 与 `main` 无冲突；退款/失败幂等、Resend 超时与 `ctx.waitUntil` 已修。
+- **P1（合前条件）**：与 #127 冲突于 `sites/photoanim/worker/schema.sql`；与 #129 冲突于 `sites/myform413/worker/schema.sql`、`sites/photoanim/worker/schema.sql`、`sites/photoanim/worker/package.json`。
+- **P2（已实测复现）**：`sites/photoanim/worker/src/index.js:3318-3344` 的 Dodo 订阅退款 fallback 额外按 `order_id` 查旧记录；同一 `pro_monthly` 订单先后两笔不同 `payment_id`/`webhook-id` 退款时，`processed_refunds` 写入 2 条，但只发出 1 封退款邮件。
+- **P2（已实测复现）**：`sites/myform413/worker/schema.sql:37` 的 `UNIQUE(waffo_order_id)` 配合 `sites/myform413/worker/src/index.js:156,214-223`，同一订单第 2 笔部分退款返回 `duplicate: true`，第 2 封退款邮件被压掉（共 1 封）。
+- **P2**：`sites/myform413/worker/wrangler.toml` 缺 Resend/发件人配置；`sites/feefact-order-notify/src/notify.js` 为独立模块，未接入任何线上 webhook。
+- **P3**：发送失败不重试；缺 `sourceEventId` 时 `notify.js:65,198` 用随机 ID，无法跨重试去重；`0005_order_notifications.sql` 在 `main`（当前到 `0002`）上跳号。
+- 测试：photoanim `npm test` 59/59；myform413 `node --test test/worker-tests.js` 24/24；feefact-order-notify `node --test test/notify-tests.js` 3/3，全部通过。
+
+#### 5A. `feat/excessive-shipping-20261219` @ `0c4c4a75`（已合入 main）—— 有条件放行
+
+- 父提交 `abaf7515` + `c5ad7cb6`；`git diff origin/main 0c4c4a75 -- lib/staticFeePort.test.ts` 为空，合并冲突已按 `main` 正确解决（保留 v36 GEO 断言）；与 `main` 无冲突。
+- 官方口径合规：`app/tiktok-shop-shipping-fees/page.tsx:124,224` 的 `$4.99`/`$19.99` 标明为官方示例；`:225` 引用三处官方来源；`:239-246` 单框列出官方未明示项；`:250-268` 倒挂示例标 `Illustrative Example`；0 断链，FAQPage JSON-LD 有效。
+- 移动端（Puppeteer 无头实测构建产物）：375px `docScrollWidth` 375/375 无整页溢出，FBT 表（`:197`）与倒挂表（`:254`）均显示 `ScrollHint`，**原阶段三 375px P2 已修**；320px 无整页溢出，但 `:160` 价位表与成本堆栈表 2 张既有表无 `ScrollHint`（P3，均有 `overflow-x-auto`）。
+- **P1（合前条件）**：与 `feat/bofu-seller-pain-points-20261219` 在 `app/tiktok-shop-shipping-fees/page.tsx`、`lib/shipping.ts`、`lib/shipping.test.ts` 冲突，只能先后合并，后合一条须重新合并并复跑。
+- **P3**：缺页面级免责声明单测断言。
+- 测试：`npx vitest run` 16 文件 216/216；`npx tsc --noEmit` 通过；`npx next lint` 通过；`npx next build` 通过（13/13 静态页）。
+
+#### 5B. `feat/bofu-seller-pain-points-20261219` @ `5a17b9a6`（已合入 main）—— 有条件放行
+
+- 父提交 `3105ffc9` + `c5ad7cb6`；`git diff origin/main 5a17b9a6 -- lib/staticFeePort.test.ts` 为空，冲突已按 `main` 正确解决；与 `main` 无冲突。
+- **P1（合前条件）**：同 5A，与 `feat/excessive-shipping-20261219` 3 文件冲突，不能并行直接合。
+- **P3**：Puppeteer 375/320 实测 6 页均无整页横向溢出、0 断链、FAQPage JSON-LD 全部有效；但 4 张窄屏横向溢出表未加 `ScrollHint`（`/how-to-check-tiktok-shop-settlement`、`/tiktok-shop-shipping-fees` 新增表、`/tiktok-shop-affiliate-commission` 新增表、`/tiktok-shop-vs-amazon-fees` 320px），建议两条 feat 合并后统一补。
+- 测试：`npx vitest run` 17 文件 223/223；`npx tsc --noEmit`、`npx next lint`、`npx next build` 均通过。
+
+#### 6. #129 `feat/issue-129-async-tracking` @ `0fcc5d3b` —— 有条件放行
+
+- 改 21 文件，全在 `sites/myform413/` 与 `sites/photoanim/`，未动 FeeFact、`paywall.js` 与结账接口；与 `main` 无冲突。
+- **结账外上报、失败不阻断付款：通过**。`sites/myform413/funnel.js:142-151` 改为 `document` 捕获阶段监听，覆盖 `live-checkout`/`test-checkout`，不调用 `preventDefault`/`stopPropagation`；客户端异步上报并吞掉异常；服务端 `sites/myform413/worker/src/funnel.js:151-157`、`sites/photoanim/worker/src/funnel.js:151-157` 用 `ctx.waitUntil` 落库并返回 `202`；迁移未跑时只记日志，不阻断付款/下载。
+- **P1（合前条件）**：photoanim `0003_funnel_events.sql` 与 #127 撞号；与 #127 冲突于 photoanim `schema.sql`，与 #130 冲突于两站 `schema.sql` 及 photoanim `package.json`，与 #125 冲突于 `sites/myform413/index.html`。
+- **P2**：两站 `worker/src/funnel.js:118-157` 的 `/api/event` 缺 Origin 校验与限流；`firstTouchSource` 存 `localStorage`，两站隐私页未披露。
+- 测试：myform413 `node --test test/funnel-tests.js` 7/7 通过（`paywall-tests.js` 的失败为 `main` 基线既有问题，非 #129 引入）；photoanim `npm test` 54/54 通过。
+- 旧 PR 分支 `devin/1797482483-funnel-events` 仍停在 `0524f0ae`，建议关闭。
+
+#### 支付链路与 `$9.90` 红线核查
+
+- `$9.90`：7 条分支相对 `main` 的 diff 中，仅 #130 新增单测 `sites/feefact-order-notify/test/notify-tests.js:375,394` 含 2 处断言，其余 0 变更；**无任何分支改动线上 `$9.90` 定价**。
+- FeeFact 支付：7 条分支均未触碰 FeeFact 支付/结账/webhook 生产代码（#130 的 `sites/feefact-order-notify` 未接线）。
+- MyForm413 支付：fix/pr125 存在覆盖 `live-checkout` 付费墙风险（P0），已拦截；#130 未改金额/状态机；#129 未动 `paywall.js` 与结账请求。
+- PhotoAnim 支付与扣费：#127 未改 Waffo/Dodo 定价；#130 未改支付 SQL；#129 未碰支付与扣费。
+- 费率数字：两条 feat 分支未编造官方费率或硬阈值，示例均标注 Illustrative。
+
+#### 合并顺序建议（供 Remy 终审）
+
+1. fix/pr125 与 sync/geo-mirror 不合并；sync/geo-mirror 建议关闭。
+2. 两条 feat 先后合并：先合一条，另一条重新合入最新 main、解 3 文件冲突后复跑 vitest/tsc/lint/build 与 375/320 移动端复核。
+3. #127、#129、#130 定一个顺序逐条合并，后合者解 `schema.sql` 冲突并把迁移号顺排（main 当前到 `0002`），合并后做联合回归。
+
+#### 未核实项
+
+1. 线上 Cloudflare D1 / Resend / Waffo / Dodo 真实环境配置（仅审代码与本地测试，未触碰线上）。
+2. 两条 feat 互合后的最终 `deploy/static` 导出与移动端截图。
+3. #127/#129/#130 统一迁移编号与 `schema.sql` 合一后的联合回归。
 
 ## Anita-G 汇总区
 
