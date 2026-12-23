@@ -33,7 +33,7 @@ Grok 台账对应关系：
 | G-1223-4 | 五件分支复审 | 待 Remy 终审 | QA-G | 2026-12-23 22:00 SGT | 只审不改，逐件放行/不放行并查支付定价红线 | 全文见 QA-G 区间；正本 `/workspace/qa-g-audit/g-1223-4-review.md` | 7 分支实跑，2 拦截、5 有条件放行 | 本行即 QA 结论 | 合前须处理分支冲突与迁移撞号 | Remy | 已汇总，待终审拍板关闭与合并顺序 | 待终审 |
 | G-1223-5 | 五项汇总 | 待 Remy 终审 | Anita-G | 2026-12-23 22:00 SGT | 只引用四区已落盘证据汇总 | 见 Anita-G 汇总区 | 引用四区测试与复审证据 | 已引用 QA 结论 | 无汇总卡点 | Remy | 已完成汇总 | 待终审 |
 | G-1223-6 | 欧盟关税/VAT 预付（DDP）与邮政小包受阻官方出处核验 | 待 Remy 终审 | Fee-G | 2026-12-24 09:30 SGT（优先今晚落盘） | 核验欧盟 2026 关税/VAT/IOSS/DDP 及邮政小包受阻官方原文与边界，官方未明示逐条标注，严禁编造，只列核验不改站 | 全文见 Fee-G 区间；正本 `/workspace/feeg-20261223-eu-ddp-customs.md`（原始留档 `/workspace/feeg-20261223-eu-ddp-raw/`） | 2026-12-23 20:20–20:26 SGT 核验 26 个官方/邮政/海关页（EUR-Lex 2026/382 与 2026/2152、TAXUD、Your Europe、德国/荷兰/爱尔兰海关、USPS、SingPost、Royal Mail 等），HTTP 200 及正文留档见 `VERIFICATION-LOG.md` | 不适用 | 无执行卡点；欧盟统一强制 DDP、德国退件官方细则、USPS 德国停运是否解除、承运商统一 DDP 手续费、2028 后 €3 是否延长等已逐条标「官方未明示」；Consilium 3 页 403 已改用 EUR-Lex 原文替代，Deutsche Post/La Poste 404 及 An Post 验证页未核验 | Remy | 已核 Fee-G 落盘（`34b442a1`，26 条官方出处与未明示边界齐全），已解锁触发 Page-G 执行 G-1223-7，待 Remy 终审 | 待终审 |
-| G-1223-7 | feefact 欧盟 DDP 关税吃利润内容优化 | 待 QA-G 复审 | Page-G | 2026-12-24 09:30 SGT（待 G-1223-6 官方出处落地后定稿） | 把「结账未收关税、DDP 预付关税吃利润、跨境利润测算含关税/VAT 预付项」映射到现有页补 FAQ/专节，缺页建 BOFU 长尾页；交映射清单 + 功能分支 + 测试；不碰支付与 $9.90 | `feat/eu-ddp-customs-20261223` @ `b5310704`（完整 SHA `b53107044c3e72f23461ce97d0ea9592cd97354f`，tree `2605e829`）；映射清单 `/workspace/pg-20261223-eu-ddp-mapping.md`；完整证据见 Page-G 区间 | `npm test` 220/220（16 文件）、`npx tsc --noEmit` 0 错、`npx next lint` 0 警告/0 错、`npx next build` 14 静态页全过 | 待 QA-G 复审 | 无（前置 G-1223-6 已落盘，G-1223-7 已交付远程分支并交 QA-G 复审；5 项欧盟未明示口径已在页内逐条标明） | QA-G | 待执行与 QA-G 复审后汇总 | 待终审 |
+| G-1223-7 | feefact 欧盟 DDP 关税吃利润内容优化 | 待 Anita-G 汇总 | Page-G | 2026-12-24 09:30 SGT（待 G-1223-6 官方出处落地后定稿） | 把「结账未收关税、DDP 预付关税吃利润、跨境利润测算含关税/VAT 预付项」映射到现有页补 FAQ/专节，缺页建 BOFU 长尾页；交映射清单 + 功能分支 + 测试；不碰支付与 $9.90 | `feat/eu-ddp-customs-20261223` @ `b5310704`（完整 SHA `b53107044c3e72f23461ce97d0ea9592cd97354f`，tree `2605e829`）；映射清单 `/workspace/pg-20261223-eu-ddp-mapping.md`；完整证据见 Page-G 区间 | `npm test` 220/220（16 文件）、`npx tsc --noEmit` 0 错、`npx next lint` 0 警告/0 错、`npx next build` 14 静态页全过 | **有条件放行**（2026-12-23 20:51 SGT，P0=0 / P1=1 / P2=2 / P3=4；正本 `/workspace/qa-g-audit/g-1223-7-review.md`）：口径与 Fee-G 正本逐项一致、5 项未明示边界齐全、vitest 220/220 + tsc/lint/build 14/14 + JSON-LD + 站内外链 + 新页 375/320 全过、支付与 `$9.90` 未碰。P1 合前条件：与 `bofu`/`excessive` 在 `app/tiktok-shop-shipping-fees/page.tsx` 冲突，须按 `excessive → bofu → eu-ddp` 顺序合并；P2：Scenario B/C 净利表文差 €0.01（`page.tsx:538,549`）、shipping 页 FBT 宽表 375/320 缺 `ScrollHint`（`:135`） | 无（前置 G-1223-6 已落盘，G-1223-7 已交付远程分支并交 QA-G 复审；5 项欧盟未明示口径已在页内逐条标明） | Anita-G | 待执行与 QA-G 复审后汇总 | 待终审 |
 
 结构确认（每人只改自己一行）：
 - Pro-G 结构确认：2026-12-23 19:42 SGT（Pro-G 本人确认，已核对总览表 G-1223-1 行与角色列无误，基于基线 `51961cf`，commit 见 git 提交记录）
@@ -453,6 +453,7 @@ Grok 台账对应关系：
 | 任务编号 | 负责人 Bot | 任务 | 截止时间 | 状态 | 产出链接或分支 | 测试结果 | 卡点 | 下一步 |
 |---|---|---|---|---|---|---|---|---|
 | G-1223-4 | QA-G | 五件复审：fix/pr125、sync/geo-mirror、#127 新头、#130 新头、两 feat 分支，并补 #129；逐件放行/不放行，只审不改 | 2026-12-23 22:00 SGT（原节点 16:30，已逾期） | 已交 | 复审全文存 Bot 共享工作区 `/workspace/qa-g-audit/g-1223-4-review.md`；逐件结论与证据见下方「QA-G｜G-1223-4 复审全文」。审查对象：`fix/pr125-autosave-ssn-revision` @ `e9df8e94`、`sync/geo-mirror-20261218` @ `e0c99162`、#127 @ `434a429d`、#130 @ `9deea696`、`feat/excessive-shipping-20261219` @ `0c4c4a75`、`feat/bofu-seller-pain-points-20261219` @ `5a17b9a6`、`feat/issue-129-async-tracking` @ `0fcc5d3b`；基线 `main` `c5ad7cb6` | 结论：fix/pr125 不放行（拦截）；sync/geo-mirror 不放行（拦截，建议关闭）；#127、#130、两条 feat（已合入 main 的新头）、#129 均有条件放行。实跑：pr125 paywall 32/32；geo-mirror staticFeePort 12/12（过期基线）；#127 worker 55/55 + site 30/30；#130 photoanim 59/59、myform413 24/24、feefact-order-notify 3/3；excessive vitest 216/216；bofu vitest 223/223；两条 feat tsc/lint/build 全过；#129 myform413 funnel 7/7、photoanim 54/54 | QA 本身无卡点。待 Remy 终审。合前条件：两条 feat 互有 3 文件冲突须先后合并；#127/#129/#130 在 schema.sql 冲突且 #127/#129 同占 photoanim 迁移 0003，须定序重编号 | 待 Remy 终审；两条 feat 按顺序合并后由 QA-G 复核最终 deploy/static 与移动端；#127/#129/#130 合并后做联合回归 |
+| G-1223-7 | QA-G | 复审 `feat/eu-ddp-customs-20261223` @ `b5310704`（口径对照 Fee-G、构建测试、375/320 移动端、链接/JSON-LD、冲突与红线） | 2026-12-24 09:30 SGT | 已交 | 复审报告正本 `/workspace/qa-g-audit/g-1223-7-review.md`；审查对象 `feat/eu-ddp-customs-20261223` @ `b53107044c3e72f23461ce97d0ea9592cd97354f`（基线 `main` `c5ad7cb6`） | **有条件放行**（P0=0 / P1=1 / P2=2 / P3=4）。实跑：`npm test` 16 文件 220/220、`tsc --noEmit` 0 错、`next lint` 0 警 0 错、`next build` 14/14；375/320 新页 0 溢出且 4 张宽表均有 `ScrollHint`；JSON-LD 6+7 题全合法；7 站内链全 200、17 站外链 0 真实 404；支付与 `$9.90` 0 变更 | QA 本身无卡点。合前条件（P1）：与 `bofu`/`excessive` 在 `app/tiktok-shop-shipping-fees/page.tsx` 冲突，须按 `excessive → bofu → eu-ddp` 顺序合并；建议顺手修 P2（Scenario B/C 净利表文差 €0.01、shipping 页 FBT 表 `ScrollHint`） | 已流转至 Anita-G 汇总与 Remy 终审；按顺序合入 `main` 后复核最终冲突解与静态导出 |
 
 ### QA-G｜G-1223-4 复审全文
 
@@ -549,6 +550,33 @@ Grok 台账对应关系：
 1. 线上 Cloudflare D1 / Resend / Waffo / Dodo 真实环境配置（仅审代码与本地测试，未触碰线上）。
 2. 两条 feat 互合后的最终 `deploy/static` 导出与移动端截图。
 3. #127/#129/#130 统一迁移编号与 `schema.sql` 合一后的联合回归。
+
+### QA-G｜G-1223-7 复审摘要
+
+- 审查人：QA-G · 质量审查员（只审不改；独立副本审查，未动原仓，未推 `main`、未部署）。
+- 审查时间：2026-12-23 20:44–20:51（UTC+8，新加坡时间）；写入时间：2026-12-23 22:27（UTC+8）。
+- 审查对象：`feat/eu-ddp-customs-20261223` @ `b5310704`（完整 SHA `b53107044c3e72f23461ce97d0ea9592cd97354f`，5 文件 +1,130/-3，基线 `main` `c5ad7cb6` 无冲突）。
+- 完整报告：`/workspace/qa-g-audit/g-1223-7-review.md`（Bot 共享工作区）。
+- **总体结论：有条件放行**（P0 0 项 · P1 1 项 · P2 2 项 · P3 4 项）。
+
+#### 实测与红线核查
+- 口径核对（对照 `/workspace/feeg-20261223-eu-ddp-customs.md`）：€3/item（2026-07-01 至 2028-07-01，≤€150）、€2/item UHF（2026-11-01 起不限货值不可退）、≤€150 合计 €5/行、IOSS €150 门槛与 2028-07-01 计划取消、EU-27 VAT 17%–27%、USPS 德国停运与 16 目的地、SingPost 16/11 成员国名单、Royal Mail 50p/£1.00 均逐项一致；「欧盟统一强制 DDP」等 5 项未明示边界全部在专框与 FAQ 如实标注，无编造。
+- 构建与测试：`npm test`（Vitest）16 文件 **220/220** 全过（含 `lib/euDdp.test.ts` 7/7）；`npx tsc --noEmit` 0 错；`npx next lint` 0 警告/0 错；`npx next build` **14/14** 静态页通过。
+- JSON-LD / 链接 / 移动端：`/eu-ddp-customs-vat-profit-impact`（6 题）与 `/tiktok-shop-shipping-fees`（7 题）`FAQPage` JSON-LD 均合法且与可见文本 100% 匹配；7 条站内链全 HTTP 200，17 条站外链 14 条 200 + 2 条 EUR-Lex 202 WAF + 1 条 Royal Mail 403 WAF（0 真实 404）；375×812 与 320×568 下三页均 0 整页横向溢出，新页 4 张宽表全部带 `overflow-x-auto` 与可见 `ScrollHint`。
+- 红线核查：支付链路、结账、`WaitlistGate`、`sites/` 与 `$9.90` 定价均为 **0 变更**；`origin/main` 仍为 `c5ad7cb6` 未动。
+
+#### 问题清单（按严重程度）
+- **P0（0 项）**：无。
+- **P1（1 项，合前条件）**：
+  1. `app/tiktok-shop-shipping-fees/page.tsx:23-35, 64, 160-166`：`git merge-tree` 实测与 `feat/bofu-seller-pain-points-20261219`（`5a17b9a6`）及 `feat/excessive-shipping-20261219`（`0c4c4a75`）均在该文件产生内容冲突。须按 **`excessive (0c4c4a75)` → `bofu (5a17b9a6)` → `eu-ddp (b5310704)`** 顺序逐支合入 `main`，后合者解冲突并复跑测试与 375/320 移动端抽检。
+- **P2（2 项，建议合前或合并时顺手修）**：
+  1. `app/eu-ddp-customs-vat-profit-impact/page.tsx:535-538, 548-551`（根因 `lib/euDdp.ts:222-230`）：对比表 B 列净利显示 `€19.79`、C 列（`€62.51`）显示 `€19.78`，但正文写 `matching Scenario B's €19.79 net profit`，表文差 €0.01。
+  2. `app/tiktok-shop-shipping-fees/page.tsx:23-35, 135, 97`：本分支仅给 `MoneyTable` 加了 `ScrollHint`，但既有 FBT 428px 宽表（第 135 行）在 375/320 下仍溢出且缺 `ScrollHint`（320px 下第 97 行 258px 表亦缺）；按推荐顺序后合于 `excessive` 并保留其对 FBT 表的 `ScrollHint` 即可消除。
+- **P3（4 项）**：
+  1. `app/eu-ddp-customs-vat-profit-impact/page.tsx:183` vs `:273-288`：导语写 `These are enacted EU legal rules — not proposals.`，但第 5 行（2028-07-01 IOSS 取消上限）尚待正式通过，建议导语区分前 4 行已生效、第 5 行为计划项。
+  2. `lib/euDdp.ts:205-231`：`solveAllInPriceForTargetProfit` 硬编码按 `€5/line` 求解，未校验反推价 `> €150` 时退出固定关税区间。
+  3. `lib/euDdp.ts:150-151` & `page.tsx:544-546`：Scenario C 全包免邮标价的 VAT 税基叠加 `actualShippingCostEur`（€8.00），建议明示该保守假设适用场景。
+  4. 观察项：合入 `main` 并触发静态导出时，需将 `/eu-ddp-customs-vat-profit-impact/` 同步写入 `deploy/static/site/sitemap.xml` 与 `llms.txt`。
 
 ## Anita-G 汇总区
 
