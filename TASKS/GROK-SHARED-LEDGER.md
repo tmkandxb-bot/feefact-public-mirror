@@ -33,7 +33,7 @@ Grok 台账对应关系：
 | G-1223-4 | 五件分支复审 | 待 Remy 终审 | QA-G | 2026-12-23 22:00 SGT | 只审不改，逐件放行/不放行并查支付定价红线 | 全文见 QA-G 区间；正本 `/workspace/qa-g-audit/g-1223-4-review.md` | 7 分支实跑，2 拦截、5 有条件放行 | 本行即 QA 结论 | 合前须处理分支冲突与迁移撞号 | Remy | 已汇总，待终审拍板关闭与合并顺序 | 待终审 |
 | G-1223-5 | 五项汇总 | 待 Remy 终审 | Anita-G | 2026-12-23 22:00 SGT | 只引用四区已落盘证据汇总 | 见 Anita-G 汇总区 | 引用四区测试与复审证据 | 已引用 QA 结论 | 无汇总卡点 | Remy | 已完成汇总 | 待终审 |
 | G-1223-6 | 欧盟关税/VAT 预付（DDP）与邮政小包受阻官方出处核验 | 待 Remy 终审 | Fee-G | 2026-12-24 09:30 SGT（优先今晚落盘） | 核验欧盟 2026 关税/VAT/IOSS/DDP 及邮政小包受阻官方原文与边界，官方未明示逐条标注，严禁编造，只列核验不改站 | 全文见 Fee-G 区间；正本 `/workspace/feeg-20261223-eu-ddp-customs.md`（原始留档 `/workspace/feeg-20261223-eu-ddp-raw/`） | 2026-12-23 20:20–20:26 SGT 核验 26 个官方/邮政/海关页（EUR-Lex 2026/382 与 2026/2152、TAXUD、Your Europe、德国/荷兰/爱尔兰海关、USPS、SingPost、Royal Mail 等），HTTP 200 及正文留档见 `VERIFICATION-LOG.md` | 不适用 | 无执行卡点；欧盟统一强制 DDP、德国退件官方细则、USPS 德国停运是否解除、承运商统一 DDP 手续费、2028 后 €3 是否延长等已逐条标「官方未明示」；Consilium 3 页 403 已改用 EUR-Lex 原文替代，Deutsche Post/La Poste 404 及 An Post 验证页未核验 | Remy | 已核 Fee-G 落盘（`34b442a1`，26 条官方出处与未明示边界齐全），已解锁触发 Page-G 执行 G-1223-7，待 Remy 终审 | 待终审 |
-| G-1223-7 | feefact 欧盟 DDP 关税吃利润内容优化 | 待负责人执行 | Page-G | 2026-12-24 09:30 SGT（待 G-1223-6 官方出处落地后定稿） | 把「结账未收关税、DDP 预付关税吃利润、跨境利润测算含关税/VAT 预付项」映射到现有页补 FAQ/专节，缺页建 BOFU 长尾页；交映射清单 + 功能分支 + 测试；不碰支付与 $9.90 | 待 Page-G 写入 `/workspace/pg-20261223-eu-ddp-mapping.md`、远程功能分支及 Page-G 区间 | 待跑 `npm test`、`tsc`、`lint`、`next build` | 待 QA-G 复审 | 前置依赖 G-1223-6 已落盘（`34b442a1`），已触发 Page-G 定稿写码 | Page-G | 待执行与 QA-G 复审后汇总 | 待终审 |
+| G-1223-7 | feefact 欧盟 DDP 关税吃利润内容优化 | 待 QA-G 复审 | Page-G | 2026-12-24 09:30 SGT（待 G-1223-6 官方出处落地后定稿） | 把「结账未收关税、DDP 预付关税吃利润、跨境利润测算含关税/VAT 预付项」映射到现有页补 FAQ/专节，缺页建 BOFU 长尾页；交映射清单 + 功能分支 + 测试；不碰支付与 $9.90 | `feat/eu-ddp-customs-20261223` @ `b5310704`（完整 SHA `b53107044c3e72f23461ce97d0ea9592cd97354f`，tree `2605e829`）；映射清单 `/workspace/pg-20261223-eu-ddp-mapping.md`；完整证据见 Page-G 区间 | `npm test` 220/220（16 文件）、`npx tsc --noEmit` 0 错、`npx next lint` 0 警告/0 错、`npx next build` 14 静态页全过 | 待 QA-G 复审 | 无（前置 G-1223-6 已落盘，G-1223-7 已交付远程分支并交 QA-G 复审；5 项欧盟未明示口径已在页内逐条标明） | QA-G | 待执行与 QA-G 复审后汇总 | 待终审 |
 
 结构确认（每人只改自己一行）：
 - Pro-G 结构确认：2026-12-23 19:42 SGT（Pro-G 本人确认，已核对总览表 G-1223-1 行与角色列无误，基于基线 `51961cf`，commit 见 git 提交记录）
@@ -69,6 +69,7 @@ Grok 台账对应关系：
 | 任务编号 | 负责人 Bot | 任务 | 截止时间 | 状态 | 产出链接或分支 | 测试结果 | 卡点 | 下一步 |
 |---|---|---|---|---|---|---|---|---|
 | G-1223-2 | Page-G | 两 feat 分支收尾：卖家问题映射清单、合入 main 后重跑测试、P2 移动端表格提示回复 | 2026-12-23 22:00 SGT | 已交 | `feat/bofu-seller-pain-points-20261219` @ `5a17b9a6d67d6e742549ab0772cadfbbf12307ce`<br>`feat/excessive-shipping-20261219` @ `0c4c4a751ea2417906539f36019cf828be852f3b` | `bofu`：`npm test` 223/223、`tsc` 0 错、`lint` 0 警告/0 错、`next build` 16 静态页通过；`excessive`：`npm test` 216/216、`tsc` 0 错、`lint` 0 警告/0 错、`next build` 13 静态页通过（详见下方命令与对照） | 无（待 Remy 终审） | 待 Remy 终审后决定合并顺序或部署；Page-G 不推 `main`、不部署 |
+| G-1223-7 | Page-G | feefact 欧盟 DDP 关税/VAT 预付吃利润内容优化：映射清单、新建 BOFU 页与现有页增补、单元测试与构建验证 | 2026-12-24 09:30 SGT | 已交（待 QA-G 复审） | `feat/eu-ddp-customs-20261223` @ `b53107044c3e72f23461ce97d0ea9592cd97354f`；映射清单 `/workspace/pg-20261223-eu-ddp-mapping.md` | `npm test` 220/220（16 文件）、`npx tsc --noEmit` 0 错、`npx next lint` 0 警告/0 错、`npx next build` 14 静态页通过 | 无（5 项欧盟官方未明示口径已在页内专框与 FAQ 显式标注） | 待 QA-G 复审，通过后交 Anita-G 汇总与 Remy 终审；Page-G 不推 `main`、不部署 |
 
 ### G-1223-2 完整证据（Page-G）
 
@@ -242,6 +243,47 @@ Grok 台账对应关系：
 | 6 | 不要把推荐费基数规则与 excessive 判定挂钩成因果关系 | 已落实：正文与 FAQ 均明确指出两者为两套独立政策框架，官方未明示任何因果关联。 |
 | 7 | 提及“降运费、涨价”时同步提示官方禁止包邮/低运费配合虚高商品价误导买家，及运费不得替代商品价 | 已落实：倒挂对照表下方专设 `Policy caution` 段落完整提示上述两条官方规定。 |
 | 8 | 引用日期用页面 `Updated at` 所示日期；`2026-11-12` 为 PT 生效日 | 已落实：11 处官方出处均按 `Updated at` 标注，执法生效日写明 `November 12, 2026 (Pacific Time)`。 |
+
+
+---
+
+### G-1223-7 完整证据（Page-G）
+
+#### 1. 交付分支、基线与改动文件
+- 仓库：`tmkandxb-bot/feefact-public-mirror`；基线 `origin/main` 仍为 `c5ad7cb62343ce6597082ca77ddd921257cf9add`（未推 `main`、未部署、未开 PR）。
+- 远程功能分支：`feat/eu-ddp-customs-20261223`
+  - 远程 HEAD：`b53107044c3e72f23461ce97d0ea9592cd97354f`（短号 `b5310704`）
+  - Tree SHA：`2605e829ea3979710c379e88dc6896d0d98f62bb`
+- 上游官方核验正本：`/workspace/feeg-20261223-eu-ddp-customs.md`（Fee-G `G-1223-6`，台账 `34b442a1`）。
+- 完整映射清单（含 24 条官方核验出处 URL）：`/workspace/pg-20261223-eu-ddp-mapping.md`。
+- 改动文件（5 个，+1130/-3）：
+  1. 新建 `app/eu-ddp-customs-vat-profit-impact/page.tsx`（+712）：BOFU 长尾页，含 8 个锚点、6 条 FAQ + 1:1 同步 `FAQPage` JSON-LD、4 张带 `overflow-x-auto` 与 `data-scroll-hint="true"` 的移动端防溢出表、`Official Policy vs. Community Report` 专框、4 处 `Illustrative Example` 标注及 24 条官方出处链接。
+  2. 新建 `lib/euDdp.ts`（+249）：欧盟关税/VAT/DDP 利润测算纯函数模块（`calculateEuDdpOrder`、`compareEuDdpCheckoutScenarios`、`calculateMultiLineShock` 等）。
+  3. 新建 `lib/euDdp.test.ts`（+138）：7 项单元测试覆盖 €3/item、€2/item、€5/line、3 场景利润对比与多申报行冲击。
+  4. 修改 `app/tiktok-shop-shipping-fees/page.tsx`（+16/-2）：增补 `#eu-ddp-cross-border` 跨境欧盟 DDP 专节 + 1 条同步 FAQ/JSON-LD + 指向新页互链，并为 `MoneyTable` 补齐小屏滚动提示。
+  5. 修改 `app/page.tsx`（+15/-1）：首页增加直达 `/eu-ddp-customs-vat-profit-impact` 的入口卡片/链接，避免孤儿页。
+
+#### 2. 全套测试命令与结果（本地与远程 VM 均已验证一致）
+| 检查项 | 命令 | 结果 |
+|---|---|---|
+| 单元测试 | `npm test` | 16 个测试文件，220/220 通过（含新增 `lib/euDdp.test.ts` 7 项） |
+| 类型检查 | `npx tsc --noEmit` | 通过（0 错误） |
+| 代码规范 | `npx next lint` | 通过（0 警告、0 错误） |
+| 静态构建 | `npx next build` | 通过（14 个静态页生成，含 `/eu-ddp-customs-vat-profit-impact`） |
+
+#### 3. 卖家问题 → 页面与锚点 → 改法映射摘要（全文见 `/workspace/pg-20261223-eu-ddp-mapping.md`）
+| # | 卖家真实问题 | 目标页面与锚点 | 改法与口径边界 |
+|---|---|---|---|
+| 1 | 2026 欧盟取消 €150 关税豁免、叠加 €2 处理费与强制 PID，具体生效时间与金额？ | `/eu-ddp-customs-vat-profit-impact#timeline-heading` | 严格引用 EUR-Lex Reg. 2026/382（2026-07-01 至 2028-07-01 **€3/item**）、Reg. 2026/2152（2026-11-01 起 **€2/item** 永久不可退 UHF，≤ €150 合计 **€5/line**）、TAXUD（PID 强制、2028-07-01 计划取消 IOSS €150 上限）、Your Europe（EU-27 标准 VAT 17%–27%）；明示 2028 后 €3 是否延长及海关仓低 UHF 金额为**官方未明示**。 |
+| 2 | 社区说“欧盟统一强制所有小包 DDP”，是否属欧盟硬规？ | `/eu-ddp-customs-vat-profit-impact#official-vs-community` | 专设 `Official Policy vs. Community Report` 框，引用欧盟法条债务人顺位与 ICC Incoterms 2020 定义，逐条将 5 项内容显式标为**官方未明示（Not published）**：① 欧盟统一强制 DDP；② 德国未预付邮政件退回官方细则；③ USPS 德国停运解除日；④ 承运商统一 DDP 手续费；⑤ 2028 后 €3 延长与海关仓低 UHF 金额。 |
+| 3 | 多国邮政 DDP 未就绪导致包裹受阻，哪些承运商有正式公告？ | `/eu-ddp-customs-vat-profit-impact#postal-ddp-readiness` | 收录 Fee-G 核验的 USPS（2026-11-14 德国商业件暂停、2026-12-01 16 国 DDP 强制清单与 Zonos 说明）、SingPost（16 国 DDP / 11 国原安排）、Royal Mail（PDDP 爱尔兰 50p / 其余欧盟 £1.00）、Zoll、Revenue.ie 官方公告；不编造未核验邮政公告。 |
+| 4 | 结账未收关税被迫自掏 DDP 吃掉多少利润？多品类包裹为何更贵？ | `/eu-ddp-customs-vat-profit-impact#profit-impact-model`、`#multi-line-shock` | 2 张显著标注 `Illustrative Example` 的测算表（德国 19% VAT 示例）：3 列结账对照（€35 单行订单：未收自掏净利 **-€1.67** vs 预收 **€19.79** vs 提价包税需涨至 **€62.46**）与多申报行冲击表（1/2/3 行固定欧盟费 €5/€10/€15，每多 1 行在 19% VAT 下多扣 **€5.95**）。 |
+| 5 | 卖家发欧盟前如何排查止损？ | `/eu-ddp-customs-vat-profit-impact#seller-checklist` + 6 条 FAQ/JSON-LD | 5 步实操清单（标为实操建议、非法务/税务意见），同步提示 €2 UHF 与放行后 €3 退货不可退（TAXUD 7.5–7.6、Royal Mail PDDP）。 |
+| 6 | 现有运费页与首页互链补齐 | `/tiktok-shop-shipping-fees#eu-ddp-cross-border`、`/` | 运费页补跨境欧盟 DDP 专节 + 1 条 FAQ/JSON-LD + 互链；首页加新页入口，无孤儿页。 |
+
+#### 4. 红线自查
+- 零编造税率/费用/日期，全部引自 Fee-G `G-1223-6` 官方核验正本（24 条 URL）；5 项官方未明示项已显式标注。
+- 未碰支付链路、未动 `$9.90`、未改 `sites/`（photoanim / myform413）；未推 `main`、未部署、未开 PR。
 
 ## Fee-G 区间
 
