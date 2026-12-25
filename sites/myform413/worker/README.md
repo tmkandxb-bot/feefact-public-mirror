@@ -11,13 +11,16 @@ for a customer's first order. See `src/pricing.js`.
 | `GET /api/order-status` | Returns payment status when the order, applicant-name hash, and bearer token match. Refunded orders return `paid: false, refunded: true` so the browser discards the completed checkout link instead of resuming it. |
 | `POST /api/recover` | Returns the paid order ID only for the original checkout email, applicant-name hash, and private recovery code. Never creates a checkout. |
 
-`../paywall.js` keeps answers in the tab's `sessionStorage`. It sends a SHA-256
-hash of the normalized applicant name, not the name or the other answers.
+`../paywall.js` keeps one draft in the browser's `localStorage`, excluding the
+Social Security number. It sends a SHA-256 hash of the normalized applicant name
+for checkout, not the name or the other answers.
 The browser keeps tokens by applicant hash for re-downloads. Before payment, the token
 is shown as a private recovery code. Save it for use with the original email and
 applicant name on a new browser. The server stores only its hash; order-status
 checks send it in an Authorization header rather than the URL.
-After Prepare, the tab also keeps the checkout email, link, recovery code and
+When continuing to checkout, the tab keeps a snapshot of the same answers,
+excluding the Social Security number, so another tab's draft cannot change
+the returning applicant. After Prepare, the tab also keeps the checkout email, link, recovery code and
 expiry in `sessionStorage`. After refreshing, use Download to continue the same
 applicant's unexpired checkout. The Worker does not disclose that link on a
 duplicate request; losing the tab storage may require waiting for expiry.
@@ -104,7 +107,6 @@ MF413_TEST_CHECKOUT=1 MF413_SITE_DIR=/path/to/live-site-files node test/dev-serv
 - The PDF is built in the browser, so the paywall is enforced by page script; someone
   who edits the page's JavaScript can skip it. Enforcing it fully would mean building
   the PDF on the server, which conflicts with "your data never leaves your browser".
-- An order unlocks only the same normalized applicant name. Closing the tab
-  discards the answers; a separately saved recovery code is needed if local
-  order tokens are lost.
+- An order unlocks only the same normalized applicant name. A separately saved
+  recovery code is needed if local order tokens are lost.
 - Waffo shows tax on top of the list price where it applies; the check compares the pre-tax list price.

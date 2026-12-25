@@ -22,7 +22,7 @@
   <p>Your browser sends the original recovery code to our server when you create a checkout, check your order status, or restore a download. Our order database (Cloudflare D1) stores only the SHA-256 hash of the code, which we use to verify it.</p>
 
   <h2>Local storage</h2>
-  <p>When paid checkout is enabled, your tab can save a draft of your answers in session storage as you edit the form, even before you start checkout. After you prepare a checkout, the tab also keeps the payment email, recovery code, checkout link, and expiry in session storage so you can continue after a refresh. Your browser's local storage keeps order IDs and recovery codes by applicant-name hash so it can recognize previous orders for the same applicant.</p>
+  <p>When paid checkout is enabled, your browser can save a draft of your answers in local storage as you edit the form, even before you start checkout. The draft does not include your Social Security number. After you prepare a checkout, the tab also keeps the payment email, recovery code, checkout link, and expiry in session storage so you can continue after a refresh. Your browser's local storage also keeps order IDs and recovery codes by applicant-name hash so it can recognize previous orders for the same applicant.</p>
   <p>You can clear MyForm413's site data in your browser settings. This removes locally saved information and may require you to use your separately saved recovery code to restore a paid download.</p>
 
   <h2>Third-party sharing</h2>
