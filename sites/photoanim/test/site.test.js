@@ -86,8 +86,10 @@ it('keeps checkout mode note placeholders and unchanged pricing/cap on home and 
   }
 });
 
-it('states automatic credit return on generation failure on home and pricing pages', () => {
-  const copy = 'Generation fails? Your credit is automatically returned.';
+it('states credit return on generation failure without absolute guarantee on home and pricing pages', () => {
+  const copy = "Generation fails on our side? The credit is returned automatically in most cases — if it isn't, contact admin@photoanim.net and we'll restore it.";
+  expect(pages['../index.html']).not.toContain('Your credit is automatically returned.');
+  expect(pages['../pricing/index.html']).not.toContain('Your credit is automatically returned.');
   expect(pages['../index.html']).toContain(copy);
   expect(pages['../pricing/index.html']).toContain(copy);
 });
