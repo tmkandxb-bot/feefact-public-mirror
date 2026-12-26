@@ -39,6 +39,14 @@
     localStorage.setItem(ORDER_PREFIX + hash, JSON.stringify([order].concat(loadOrders(hash))));
   }
 
+  function isCheckoutMode() {
+    return !!(btn && (btn.dataset.downloadMode === 'test-checkout' || btn.dataset.downloadMode === 'live-checkout'));
+  }
+
+  function discardStored(storage, key) {
+    try { storage.removeItem(key); } catch (e) {}
+  }
+
   function serializeDraft(id, revision, checkoutBase) {
     var personal = Object.assign({}, state.personal);
     delete personal.ssn;
@@ -55,16 +63,20 @@
     try {
       storage.setItem(key, raw);
     } catch (e) {
-      try { storage.removeItem(key); } catch (e) {}
+      discardStored(storage, key);
     }
     return raw;
   }
 
   function readSharedDraft() {
-    var raw = localStorage.getItem(DRAFT_KEY);
+    var raw;
+    try { raw = localStorage.getItem(DRAFT_KEY); } catch (e) { return {revision: null}; }
     if (!raw) return {revision: null};
     var saved;
-    try { saved = JSON.parse(raw); } catch (e) {}
+    try { saved = JSON.parse(raw); } catch (e) {
+      discardStored(localStorage, DRAFT_KEY);
+      return {revision: null};
+    }
     var stripped = stripStoredSsn(localStorage, DRAFT_KEY, saved);
     if (stripped) raw = stripped;
     // Pre-revision drafts still participate in conflict detection until first saved.
@@ -125,9 +137,12 @@
       var raw = sessionStorage.getItem(DRAFT_KEY);
       if (!raw) return null;
       var saved;
-      try { saved = JSON.parse(raw); } catch (e) {}
+      try { saved = JSON.parse(raw); } catch (e) {
+        discardStored(sessionStorage, DRAFT_KEY);
+        return null;
+      }
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
-        sessionStorage.removeItem(DRAFT_KEY);
+        discardStored(sessionStorage, DRAFT_KEY);
         return null;
       }
       return stripStoredSsn(sessionStorage, DRAFT_KEY, saved) || raw;
@@ -138,12 +153,20 @@
     var checkoutDraft, checkoutSaved, shared, stored = {};
     var legacy = readLegacyDraft();
     try {
-      if (btn.dataset.downloadMode === 'test-checkout') {
+      if (isCheckoutMode()) {
         checkoutDraft = sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
         if (checkoutDraft) {
-          checkoutSaved = JSON.parse(checkoutDraft);
-          var strippedCheckout = stripStoredSsn(sessionStorage, CHECKOUT_DRAFT_KEY, checkoutSaved);
-          if (strippedCheckout) checkoutDraft = strippedCheckout;
+          try {
+            checkoutSaved = JSON.parse(checkoutDraft);
+          } catch (e) {
+            discardStored(sessionStorage, CHECKOUT_DRAFT_KEY);
+            checkoutDraft = null;
+            checkoutSaved = undefined;
+          }
+          if (checkoutSaved) {
+            var strippedCheckout = stripStoredSsn(sessionStorage, CHECKOUT_DRAFT_KEY, checkoutSaved);
+            if (strippedCheckout) checkoutDraft = strippedCheckout;
+          }
         }
       }
     } catch (e) {}
@@ -155,7 +178,7 @@
     if (checkoutSaved && (!base || (base.id || undefined) !== stored.id || base.revision !== stored.revision ||
         base.generation !== (draftGeneration || null))) {
       discardCheckoutDraft();
-      try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
+      discardStored(sessionStorage, DRAFT_KEY);
       if (stored.revision === null) draftRevision = null;
       if (draftStatus) draftStatus.textContent = 'Saved form data changed in another tab. Re-enter the original applicant name to access a paid download.';
       return false;
@@ -179,7 +202,7 @@
       } else if (raw === shared || raw === checkoutDraft) statementId = saved.statementId;
       applyDraft(saved);
       if (!checkoutDraft && !shared && raw === legacy && saveDraft()) {
-        try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
+        discardStored(sessionStorage, DRAFT_KEY);
       }
       return true;
     } catch (e) {
@@ -196,7 +219,7 @@
     clearTimeout(draftTimer);
     draftTimer = undefined;
     discardCheckoutDraft();
-    try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {}
+    discardStored(sessionStorage, DRAFT_KEY);
     showStep(1);
   }
 
@@ -231,7 +254,7 @@
   }
 
   function discardCheckoutDraft() {
-    try { sessionStorage.removeItem(CHECKOUT_DRAFT_KEY); } catch (e) {}
+    discardStored(sessionStorage, CHECKOUT_DRAFT_KEY);
   }
 
   function checkOrderStatus(order, hash) {
@@ -440,7 +463,7 @@
       }
     });
     var returning = false;
-    if (btn.dataset.downloadMode === 'test-checkout') {
+    if (isCheckoutMode()) {
       try { returning = sessionStorage.getItem(WAIT_KEY) === '1'; sessionStorage.removeItem(WAIT_KEY); } catch (e) {}
     }
     var hadDraft = restoreDraft(returning);
@@ -454,7 +477,7 @@
       if (draftTimer !== undefined) saveDraft();
     });
 
-    if (btn.dataset.downloadMode !== 'test-checkout') return;
+    if (!isCheckoutMode()) return;
     buildPanel();
     var downloadLabel = btn.textContent;
     // Capture phase: runs before app.js's own click handler on the button.

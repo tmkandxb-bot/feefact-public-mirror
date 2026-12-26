@@ -22,7 +22,7 @@
   <p>Your browser sends the original recovery code to our server when you create a checkout, check your order status, or restore a download. Our order database (Cloudflare D1) stores only the SHA-256 hash of the code, which we use to verify it.</p>
 
   <h2>Local storage</h2>
-  <p>When paid checkout is enabled, your tab can save a draft of your answers in session storage as you edit the form, even before you start checkout. After you prepare a checkout, the tab also keeps the payment email, recovery code, checkout link, and expiry in session storage so you can continue after a refresh. Your browser's local storage keeps order IDs and recovery codes by applicant-name hash so it can recognize previous orders for the same applicant.</p>
+  <p>When paid checkout is enabled, your browser can save a draft of your answers in local storage as you edit the form, even before you start checkout. The draft does not include your Social Security number. After you prepare a checkout, the tab also keeps the payment email, recovery code, checkout link, and expiry in session storage so you can continue after a refresh. Your browser's local storage also keeps order IDs and recovery codes by applicant-name hash so it can recognize previous orders for the same applicant.</p>
   <p>You can clear MyForm413's site data in your browser settings. This removes locally saved information and may require you to use your separately saved recovery code to restore a paid download.</p>
 
   <h2>Third-party sharing</h2>
@@ -34,13 +34,25 @@
   </ul>
 
   <h2>Your rights and deletion requests</h2>
-  <p>Depending on applicable law, you may have rights to access, correct, or delete personal information we hold about you. Email <a href="mailto:hello@myform413.com">hello@myform413.com</a> to exercise those rights or request deletion of order-related records. We will delete the requested order-related records except those we are required by law to keep.</p>
+  <p>Depending on applicable law, you may have the following rights over the personal data we hold about you (your payment email and order records; your form answers stay in your browser and are not held by us):</p>
+  <ul>
+    <li><strong>Access:</strong> request a copy of the personal data we hold about you.</li>
+    <li><strong>Correction:</strong> ask us to correct inaccurate or incomplete personal data.</li>
+    <li><strong>Deletion:</strong> request deletion of order-related records. We will delete the requested records except those we are required by law to keep (for example, transaction records we must retain for tax or accounting purposes).</li>
+    <li><strong>Portability:</strong> request a portable copy of your personal data in a structured, commonly used format.</li>
+    <li><strong>Restriction and objection:</strong> ask us to restrict, or object to, certain uses of your personal data.</li>
+    <li><strong>Withdraw consent:</strong> where processing relies on your consent, withdraw that consent at any time; this does not affect processing already carried out.</li>
+    <li><strong>Complaint:</strong> complain to your local data protection authority if you believe your data has been handled unlawfully.</li>
+  </ul>
+  <p>Email <!--email_off--><a href="mailto:hello@myform413.com">hello@myform413.com</a><!--/email_off--> from the address used at checkout to exercise those rights. Exercising your rights is free of charge, and we respond within 30 days. We do not sell personal data.</p>
   <p><a class="btn" href="/">SBA Form 413 Personal Financial Statement Generator</a></p>
 </main>
 <footer class="site">
   <p>MyForm413 — Fill SBA Form 413 online. Your form answers stay in your browser.</p>
-  <nav aria-label="Footer"><a href="/terms/">Terms</a> · <a href="/refund/">Refund Policy</a> · <a href="/privacy/">Privacy</a></nav>
-  <p>Questions or support: <a href="mailto:hello@myform413.com">hello@myform413.com</a></p>
+  <nav aria-label="Footer"><a href="/terms/">Terms</a> · <a href="/refund/">Refund Policy</a> · <a href="/privacy/">Privacy</a> · <a href="/contact/">Contact</a></nav>
+  <p>Questions or support: <!--email_off--><a href="mailto:hello@myform413.com">hello@myform413.com</a><!--/email_off--></p>
+  <nav aria-label="Guides"><a href="/sba-form-413/">How to fill out SBA Form 413</a> · <a href="/sba-form-413-instructions/">SBA Form 413 instructions</a> · <a href="/sba-form-413-example/">SBA Form 413 example</a> · <a href="/sba-form-413-mistakes/">Common Form 413 mistakes</a> · <a href="/personal-financial-statement-template/">Personal financial statement template</a> · <a href="/personal-financial-statement-for-sba-loan/">PFS for an SBA loan</a> · <a href="/sba-7a-personal-financial-statement/">SBA 7(a) personal financial statement</a> · <a href="/sba-form-413-faq/spouse-signature-form-413/">Does my spouse have to sign Form 413?</a></nav>
+  <p class="small">More tools: <a href="https://feefact.com/">FeeFact — TikTok Shop fee &amp; profit calculator</a></p>
 </footer>
 </body>
 </html>

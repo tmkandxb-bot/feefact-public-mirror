@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 
 const paywall = readFileSync(new URL('../../paywall.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+const privacy = readFileSync(new URL('../../privacy/index.html', import.meta.url), 'utf8');
 const DRAFT = 'mf413.applicantDraft';
 const DRAFT_CLEAR = 'mf413.draftCleared';
 const CHECKOUT_DRAFT = 'mf413.checkoutDraft';
@@ -81,7 +82,7 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
   });
   dispatch('DOMContentLoaded');
   return {
-    btn, pay, location, state, code, issued, continueButton, restore, email, next, fields, clearDraft, draftStatus,
+    btn, pay, location, state, code, issued, continueButton, restore, email, next, panel, fields, clearDraft, draftStatus,
     downloads: () => downloads,
     step: () => step,
     flushTimers() { for (const handler of [...timers.values()]) handler(); },
@@ -93,7 +94,9 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
 
 test('paywall permits free re-download by the same normalized applicant name, not a different name', async () => {
   assert.match(html, /href="\/\?new-statement=1#start" target="_blank" rel="noopener">Start a new statement/);
-  assert.match(html, /Launch offer: downloads are free while we launch\./);
+  assert.match(html, /id="downloadBtn" data-download-mode="live-checkout"/);
+  assert.doesNotMatch(html, /Launch offer: downloads are free while we launch\./);
+  assert.doesNotMatch(html, /data-download-mode="free-launch"/);
   const storage = new Map();
   const orders = new Map();
   let paidApplicant;
@@ -205,12 +208,22 @@ test('refresh after Prepare resumes the same unexpired checkout without another 
   assert.equal(checkoutRequests.length, 2);
 });
 
-test('the published launch setting bypasses the paywall and makes no payment requests', async () => {
+test('the published live-checkout setting keeps the paywall and intercepts unpaid downloads', async () => {
   const mode = html.match(/id="downloadBtn" data-download-mode="([^"]+)"/)[1];
-  const page = loadPage(new Map(), new Map(), () => assert.fail('launch requests no payment API'), mode);
+  assert.equal(mode, 'live-checkout');
+  const page = loadPage(new Map(), new Map(), async () => ({ json: async () => ({ paid: false }) }), mode);
+  page.edit('First Applicant');
   await page.btn.click();
-  assert.equal(page.downloads(), 1);
-  assert.equal(page.pay.click, undefined);
+  assert.equal(page.downloads(), 0);
+  assert.equal(typeof page.pay.click, 'function');
+  assert.equal(page.panel.hidden, false);
+});
+
+test('pricing and the gated checkout panel keep the published download prices', () => {
+  assert.match(html, /<div class="pricecard">[\s\S]*?\$29 <span>per statement<\/span>/);
+  assert.match(html, /Your first statement: <b>\$19<\/b>/);
+  const page = loadPage(new Map(), new Map(), () => assert.fail('rendering makes no payment requests'), 'live-checkout');
+  assert.match(page.panel.innerHTML, /Downloading your completed Form 413 is \$29 — \$19 for your first statement/);
 });
 
 test('a returning checkout does not load another applicant’s shared draft or overwrite it with a stale snapshot', async () => {
@@ -763,6 +776,91 @@ test('a new statement strips an SSN from the shared draft without showing it', (
   assert.equal(page.location.search, '');
   assert.equal(JSON.parse(local.get(DRAFT)).personal.name, 'New Applicant');
   assert.equal(JSON.parse(local.get(DRAFT)).personal.ssn, undefined);
+});
+
+test('live-checkout strips SSNs from checkout and shared drafts, restores other fields, and keeps the paywall', async () => {
+  const local = new Map([[DRAFT, JSON.stringify({
+    personal: { name: 'Shared Applicant', ssn: 'shared-ssn', homePhone: '555-0199' },
+    assets: { cash: '250' },
+  })]]);
+  const sharedPage = loadPage(new Map(), local, async () => ({ json: async () => ({ paid: false }) }), 'live-checkout');
+  const strippedShared = JSON.parse(local.get(DRAFT));
+  assert.equal(strippedShared.personal.name, 'Shared Applicant');
+  assert.equal(strippedShared.personal.homePhone, '555-0199');
+  assert.equal(strippedShared.assets.cash, '250');
+  assert.equal(strippedShared.personal.ssn, undefined);
+  assert.equal(local.get(DRAFT).includes('ssn'), false);
+  assert.equal(local.get(DRAFT).includes('shared-ssn'), false);
+  assert.equal(sharedPage.fields.name.value, 'Shared Applicant');
+  assert.equal(sharedPage.fields.cash.value, '250');
+  assert.equal(sharedPage.fields.ssn.value, '');
+  await sharedPage.btn.click();
+  assert.equal(sharedPage.downloads(), 0);
+  assert.equal(typeof sharedPage.pay.click, 'function');
+  assert.equal(sharedPage.panel.hidden, false);
+
+  const session = new Map([
+    [CHECKOUT_DRAFT, JSON.stringify({
+      personal: { name: 'Checkout Applicant', ssn: 'test-ssn', homePhone: '555-0100' },
+      assets: { cash: '100' },
+      checkoutBase: { revision: null, generation: null },
+    })],
+  ]);
+  const checkoutPage = loadPage(session, new Map(), async () => ({ json: async () => ({ paid: false }) }), 'live-checkout');
+  const strippedCheckout = JSON.parse(session.get(CHECKOUT_DRAFT));
+  assert.equal(strippedCheckout.personal.name, 'Checkout Applicant');
+  assert.equal(strippedCheckout.personal.homePhone, '555-0100');
+  assert.equal(strippedCheckout.assets.cash, '100');
+  assert.equal(strippedCheckout.personal.ssn, undefined);
+  assert.equal(session.get(CHECKOUT_DRAFT).includes('ssn'), false);
+  assert.equal(session.get(CHECKOUT_DRAFT).includes('test-ssn'), false);
+  assert.equal(checkoutPage.fields.name.value, 'Checkout Applicant');
+  assert.equal(checkoutPage.fields.cash.value, '100');
+  assert.equal(checkoutPage.fields.ssn.value, '');
+  assert.equal(checkoutPage.state.personal.ssn, undefined);
+  await checkoutPage.btn.click();
+  assert.equal(checkoutPage.downloads(), 0);
+  assert.equal(typeof checkoutPage.pay.click, 'function');
+  assert.equal(checkoutPage.panel.hidden, false);
+
+  const bothSession = new Map([[CHECKOUT_DRAFT, JSON.stringify({
+    personal: { name: 'Checkout Applicant', ssn: 'test-ssn' },
+    checkoutBase: { revision: null, generation: null },
+  })]]);
+  const bothLocal = new Map([[DRAFT, JSON.stringify({
+    personal: { name: 'Shared Applicant', ssn: 'shared-ssn' },
+  })]]);
+  loadPage(bothSession, bothLocal, async () => ({ json: async () => ({ paid: false }) }), 'live-checkout');
+  assert.equal(String(bothSession.get(CHECKOUT_DRAFT) || '').includes('ssn'), false);
+  assert.equal(String(bothLocal.get(DRAFT) || '').includes('ssn'), false);
+  assert.equal(String(bothSession.get(CHECKOUT_DRAFT) || '').includes('test-ssn'), false);
+  assert.equal(String(bothLocal.get(DRAFT) || '').includes('shared-ssn'), false);
+});
+
+test('corrupt JSON drafts with SSN fragments are deleted from localStorage and sessionStorage', () => {
+  const truncatedLocal = '{"personal":{"name":"Shared Applicant","ssn":"test-ssn"';
+  const truncatedCheckout = '{"personal":{"name":"Checkout Applicant","ssn":"checkout-ssn"';
+  const session = new Map([[CHECKOUT_DRAFT, truncatedCheckout]]);
+  const local = new Map([[DRAFT, truncatedLocal]]);
+  let page;
+  assert.doesNotThrow(() => {
+    page = loadPage(session, local, () => assert.fail('corrupt drafts make no requests'), 'live-checkout');
+  });
+  assert.equal(local.has(DRAFT), false);
+  assert.equal(session.has(CHECKOUT_DRAFT), false);
+  assert.equal(page.fields.name.value, '');
+  assert.equal(page.fields.ssn.value, '');
+  for (const value of [...local.values(), ...session.values()]) {
+    assert.equal(String(value).includes('test-ssn'), false);
+    assert.equal(String(value).includes('checkout-ssn'), false);
+  }
+});
+
+test('privacy copy describes localStorage drafts and excludes the SSN', () => {
+  assert.match(privacy, /local storage/);
+  assert.match(privacy, /save a draft of your answers in local storage as you edit the form, even before you start checkout/);
+  assert.match(privacy, /The draft does not include your Social Security number/);
+  assert.doesNotMatch(privacy, /save a draft of your answers in session storage/);
 });
 
 test('a new browser can restore the paid download with the original email, applicant and private code', async () => {

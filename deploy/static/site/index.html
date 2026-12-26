@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TikTok Shop Profit Calculator + Settlement Checker 2026</title>
+<meta name="description" content="Free TikTok Shop profit calculator with side-by-side official 6% vs unconfirmed 8% scenarios, a free in-browser settlement checker that flags wrong referral rates, and batch SKU profit checks. Rates last verified December 4, 2026. Your files never leave your browser.">
+<link rel="canonical" href="https://feefact.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FeeFact">
+<meta property="og:title" content="TikTok Shop Profit Calculator + Settlement Checker 2026 — FeeFact">
+<meta property="og:description" content="Side-by-side official 6% vs unconfirmed 8% scenarios, a free settlement audit that flags wrong referral rates, and batch SKU checks. 100% in your browser.">
+<meta property="og:url" content="https://feefact.com/">
+<meta property="og:image" content="https://feefact.com/assets/og-default.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://feefact.com/assets/og-default.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='44' font-family='Arial' font-size='36' font-weight='bold' fill='%2325f4ee' text-anchor='middle'%3EF%3C/text%3E%3C/svg%3E">
+<style>
+  :root{--ink:#111;--mut:#666;--line:#e5e5e5;--accent:#fe2c55;--ok:#0a7d3b;--bg:#fafafa;--card:#fff;--teal:#25f4ee}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg);font-size:16px}
+  .wrap{max-width:1080px;margin:0 auto;padding:24px 16px 64px}
+  h1{font-size:42px;line-height:1.15;margin:10px 0 10px} h2{font-size:26px;margin:34px 0 8px}
+  .secno{color:#9a9a9a;font-weight:600;font-size:19px;margin-right:8px}
+  .sub{color:var(--mut);margin:0 0 4px}.verified{font-size:13px;color:var(--ok);margin-bottom:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px}@media(max-width:640px){.grid{grid-template-columns:1fr}}
+  label{font-size:13px;font-weight:600;display:block;margin-bottom:6px}
+  input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-family:inherit}
+  textarea{font-size:13px;line-height:1.5}
+  .seg{display:flex;gap:8px;flex-wrap:wrap}
+  .seg button{flex:1;padding:10px;border:1px solid var(--line);background:#fff;border-radius:10px;font-size:15px;cursor:pointer}
+  .seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .btn{display:inline-block;background:var(--ink);color:#fff;border:none;padding:11px 18px;border-radius:10px;font-size:15px;cursor:pointer;margin-right:8px}
+  .btn.alt{background:#fff;color:var(--ink);border:1px solid var(--ink)}
+  .btn.sm{padding:8px 13px;font-size:13.5px;border-radius:9px}
+  table{width:100%;border-collapse:collapse;font-size:15px}
+  td,th{padding:7px 6px;border-bottom:1px dashed var(--line);text-align:left} td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+  table.zebra tbody tr:nth-child(even) td{background:#fafafa}
+  .big{font-size:40px;font-weight:800;line-height:1.1}.pos{color:var(--ok)}.neg{color:var(--accent)}
+  .note{font-size:13.5px;color:var(--mut);line-height:1.55}
+  .flag{color:var(--accent);font-weight:700}.diffbox{background:#fff7f8;border:1px solid #ffd9e0;border-radius:12px;padding:14px 16px;margin-top:14px}
+  .cta{background:#111;color:#fff;border-radius:14px;padding:20px}.cta a{color:#25f4ee;font-weight:700}
+  /* header / footer */
+  .sitehead{position:sticky;top:0;z-index:60;background:#111;color:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18)}
+  .headin{max-width:1080px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .wordmark{color:#fff;text-decoration:none;font-weight:800;font-size:19px;display:flex;align-items:center;gap:8px}
+  .flogo{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;background:#000;border:1px solid #3a3a3a;color:var(--teal);font-size:16px;font-weight:800}
+  .mainnav{display:flex;gap:16px;flex:1;flex-wrap:wrap}
+  .mainnav a{color:#ddd;text-decoration:none;font-size:14.5px}
+  .mainnav a:hover{color:#fff;text-decoration:underline}
+  .vbadge{color:#111;background:var(--teal);text-decoration:none;font-size:12.5px;font-weight:700;padding:5px 11px;border-radius:999px;white-space:nowrap}
+  @media(max-width:640px){.headin{gap:10px}.mainnav{order:3;flex-basis:100%}}
+  .sitefoot{border-top:1px solid var(--line);margin-top:36px;padding-top:16px}
+  .sitefoot p{margin:0 0 8px}
+  /* hero */
+  .eyebrow{display:inline-block;background:#111;color:#fff;font-size:12.5px;font-weight:700;letter-spacing:.06em;padding:6px 12px;border-radius:999px}
+  .eyebrow b{color:var(--teal);font-weight:700}
+  .quick{font-size:19px;line-height:1.5;margin:4px 0 12px;max-width:820px}
+  .trustchips{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:14px;color:var(--ink);margin-bottom:16px}
+  .trustchips span{white-space:nowrap}.trustchips .ck{color:var(--ok);font-weight:800}
+  .herobtns{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+  .btn.big{padding:14px 22px;font-size:16.5px;border-radius:12px;margin-right:0}
+  .anchors{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+  .anchors a{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 13px;font-size:13.5px;color:var(--ink);text-decoration:none}
+  .anchors a:hover{border-color:var(--ink)}
+  /* calculator */
+  .calccard{box-shadow:0 6px 24px rgba(0,0,0,.06)}
+  .calcgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 28px;align-items:start}
+  @media(max-width:900px){.calcgrid{grid-template-columns:1fr}}
+  .resultpanel{position:sticky;top:84px}
+  @media(max-width:900px){.resultpanel{position:static}}
+  .presets{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 16px}
+  .preset{border:1px solid var(--ink);background:#fff;color:var(--ink);border-radius:999px;padding:7px 13px;font-size:13.5px;cursor:pointer}
+  .preset:hover{background:var(--ink);color:#fff}
+  details.moreopts{border-top:1px dashed var(--line);margin-top:16px;padding-top:12px}
+  details.moreopts summary{cursor:pointer;font-weight:700;font-size:14.5px;padding:4px 0}
+  .moneybar{display:flex;height:18px;border-radius:9px;overflow:hidden;background:#eee;margin:12px 0 6px}
+  .moneybar div{height:100%}
+  .mb-profit{background:var(--ok)}.mb-referral{background:#111}.mb-creator{background:var(--accent)}.mb-ads{background:#ffb020}.mb-costs{background:#c9c9c9}
+  .legend{font-size:13px;color:var(--mut);line-height:1.9}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+  .sharebar{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  #mobileBar{display:none}
+  @media(max-width:900px){#mobileBar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:55;background:#111;color:#fff;padding:11px 16px;align-items:center;justify-content:space-between;font-size:15px;box-shadow:0 -2px 10px rgba(0,0,0,.25)} body{padding-bottom:52px}}
+  /* content blocks */
+  .formula{background:#111;color:#fff;border-radius:12px;padding:18px 16px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16.5px;text-align:center;margin:12px 0}
+  .formula span{color:var(--teal)}
+  .feecards{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}@media(max-width:640px){.feecards{grid-template-columns:1fr}}
+  .feecard{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff}
+  .feecard .no{color:#9a9a9a;font-weight:700;font-size:13px;letter-spacing:.05em}
+  .feecard h3{margin:4px 0 6px;font-size:17px}
+  .feecard p{margin:0;font-size:14.5px;color:#333;line-height:1.55}
+  .toolgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:8px}@media(max-width:900px){.toolgrid{grid-template-columns:1fr 1fr}}@media(max-width:640px){.toolgrid{grid-template-columns:1fr}}
+  .toolgroup{font-size:16.5px;margin:22px 0 10px}
+  .toolgrid.featured .toolcard{border:1.5px solid var(--ink);background:#fffdf4}
+  @media(max-width:640px){table.zebra{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}}
+  .toolcard{display:block;border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:#fff;text-decoration:none;color:var(--ink)}
+  .toolcard:hover{border-color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.06)}
+  .toolcard h3{margin:0 0 5px;font-size:17px}
+  .toolcard p{margin:0 0 8px;font-size:14.5px;color:var(--mut);line-height:1.5}
+  .toolcard .tag{font-size:12px;color:var(--ok);font-weight:700;letter-spacing:.03em}
+  details.faq{border-bottom:1px solid var(--line);padding:2px 0}
+  details.faq summary{cursor:pointer;font-weight:600;font-size:16px;padding:11px 0}
+  details.faq p{margin:0 0 12px;font-size:15px;line-height:1.6;color:#333}
+  @media print{
+    .sitehead,.hero,.anchors,#glance,#checker,#batch,#changes,#tools,#how,#faq,.sitefoot,#mobileBar,.calcinputs,.sharebar{display:none!important}
+    body{padding-bottom:0;background:#fff}.wrap{max-width:100%}
+    .calcgrid{grid-template-columns:1fr}.resultpanel{position:static}.card{border:none;box-shadow:none}
+  }
+</style>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "Organization",
+ "name": "FeeFact",
+ "url": "https://feefact.com/",
+ "email": "hello@feefact.com",
+ "sameAs": [
+  "https://x.com/feefact"
+ ],
+ "description": "Free TikTok Shop fee tools: profit calculator, settlement checker and batch SKU profit checks, with rates verified by hand against official tables."
+}
+</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "WebSite",
+ "name": "FeeFact",
+ "url": "https://feefact.com/"
+}
+</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "WebApplication",
+ "name": "TikTok Shop Profit Calculator",
+ "url": "https://feefact.com/",
+ "dateModified": "2026-12-16",
+ "applicationCategory": "BusinessApplication",
+ "operatingSystem": "Any (web browser)",
+ "description": "Free calculator that shows what a TikTok Shop seller actually keeps per sale after referral fees (6% official vs 8% unconfirmed report), creator commission, ads, product and shipping costs. US, UK and EU rates, verified December 4, 2026.",
+ "offers": {
+  "@type": "Offer",
+  "price": "0",
+  "priceCurrency": "USD"
+ },
+ "publisher": {
+  "@type": "Organization",
+  "name": "FeeFact",
+  "url": "https://feefact.com/"
+ }
+}
+</script>
+<script type="application/ld+json">{
+ "@context": "https://schema.org",
+ "@type": "FAQPage",
+ "mainEntity": [
+  {
+   "@type": "Question",
+   "name": "What is the best free TikTok Shop fee calculator?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Judge any free calculator on four things: official published rates with a verification date, the full cost stack (referral fee, creator commission, ads, product and shipping), no signup, and a way to audit what you were actually charged. FeeFact's calculator is free with no account, runs entirely in your browser, covers US (6% official, 5% jewelry/pre-owned, 3% new-seller promo), UK and EU (9%), and pairs with a free settlement checker that recomputes the rate on every settlement line. Rates last verified December 4, 2026, against TikTok's official tables."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "How much does TikTok Shop charge per sale in the US in 2026?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "6% of the fee base (item price plus buyer-paid shipping, minus seller-funded discounts) for most categories, per TikTok's official published US table dated December 1, 2026, last verified by FeeFact on December 4, 2026. Fine jewelry and pre-owned pay 5%; qualifying new sellers pay 3% for 30 days after a first sale within 60 days of onboarding; until December 31, 2026 the above-threshold portion of eligible high-value sales is charged 2.9%. No monthly, listing or setup fee. A $35.00 sale at 6% pays $2.10 in referral fees before commission, ads and costs."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is the TikTok Shop referral fee 6% or 8% in the US?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "6% is the official published rate for most US categories (TikTok's table dated December 1, 2026; verified December 4, 2026). An 8% figure circulates from a single August 2026 seller blog; it appears on no official table and FeeFact could not verify it. FeeFact models 8% only as a clearly labeled unconfirmed scenario, and its free settlement checker shows which rate your own account is actually paying."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is the 6% referral fee the whole cost of selling on TikTok Shop?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No. The referral fee is only the first slice. Creator commissions (set by you), ad spend, product cost, shipping and — on refunded orders — the refund administration fee all come out of the same sale. In the calculator's default example, a $35.00 sale pays $2.10 in referral fees but gives up $21.60 in total before you see the $13.40 that's left."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is the 8% rate real?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Straight answer: TikTok's published US table still listed 6% when we last verified it on December 4, 2026, and no official table we can check says 8%. An 8% figure circulates from a single August 2026 seller blog; it appears on no official table and we could not verify it. FeeFact keeps it only as a clearly labeled unconfirmed scenario next to the official rate, and the settlement checker above will tell you which rate your own account is actually paying."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is the referral fee charged on shipping too?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "FeeFact's calculator models the referral fee on the item price plus any shipping the buyer paid (enter buyer-paid shipping under More options; it defaults to zero). TikTok's official formula also nets out platform-funded discounts and sales tax, which the calculator does not model — treat the result as a simplified estimate. Your own export settles the question for your account: the checker recomputes rate = fee ÷ fee base on every line, so whatever base TikTok used on your lines is exactly what gets tested against your expected rate."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Do I get the referral fee back when an order is refunded?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Not in full. Under the US rule, TikTok keeps a refund administration fee of 20% of the referral fee, capped at $5 per SKU, on refunded orders. The calculator spreads this across your orders using your return rate, so a high-return category sees the cost before it surprises you."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "How does the 3% new-seller rate work?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Under TikTok's official new-seller promotion, US sellers who make a first sale within 60 days of onboarding pay a promotional 3% referral rate for the following 30 days (it takes effect within 48 hours of the first order); after that, the standard rate for your category applies. The EU runs a similar promo at 4% for the first 60 days against its 9% standard. Use the \"New seller · 3% promo\" preset above to see what the promo window is worth at your volume."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "My settlement doesn't match this calculator. What do I do?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Run your settlement CSV through the checker on this page. It flags every line charged above your expected rate and totals the estimated difference. If lines are flagged, download the summary and open a Seller Center ticket with the math attached — sellers do get these corrected when the numbers are documented."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Do I need an account? Is my settlement file uploaded anywhere?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No account, no signup, and nothing is uploaded. The calculator, the settlement checker and the batch tool all run in your browser; your CSV is read locally on your device and never leaves it."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "How current are these rates?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Every rate on this page was verified by hand on December 4, 2026, against TikTok's published fee tables and seller reports. We re-verify monthly and record every change in the fee change log — if a rate moves, it shows up there first."
+   }
+  }
+ ]
+}</script>
+</head>
+<body>
+<header class="sitehead">
+  <div class="headin">
+    <a class="wordmark" href="/"><span class="flogo">F</span>FeeFact</a>
+    <nav class="mainnav">
+      <a href="/">Calculator</a>
+      <a href="/tiktok-shop-settlement-checker/">Settlement Checker</a>
+      <a href="/tiktok-shop-fee-changes/">Fee Changes</a>
+      <a href="/guides/">Guides</a>
+      <a href="/pricing/">Pricing</a>
+    </nav>
+    <a class="vbadge" href="/tiktok-shop-fee-changes/">✓ Rates verified Dec 4, 2026</a>
+  </div>
+</header>
+<div class="wrap">
+
+  <div class="hero">
+    <span class="eyebrow">2026 RATES · <b>VERIFIED DEC 4, 2026</b></span>
+    <h1>On a $35 sale, you keep $13.40. Where does the rest go?</h1>
+    <p class="quick">FeeFact's free TikTok Shop profit calculator: on a <strong>$35.00</strong> sale at the official <strong>6%</strong> rate, TikTok's referral fee is <strong>$2.10</strong> — but after creator commission (10%), ad spend (8.57%) and example product + shipping costs, you keep <strong>$13.40 (38.3%)</strong>. See what's left after fees, commission, ads, product costs and shipping — in seconds:</p>
+    <div class="trustchips">
+      <span><span class="ck">✓</span> Rates checked against official tables</span>
+      <span><span class="ck">✓</span> No signup</span>
+      <span><span class="ck">✓</span> Your files never leave your browser</span>
+    </div>
+    <div class="herobtns">
+      <a class="btn big" href="#calculator">Calculate my profit</a>
+      <a class="btn alt big" href="#checker">Audit my settlement CSV — free</a>
+    </div>
+    <div class="anchors">
+      <a href="#calculator">Calculator</a>
+      <a href="#checker">Settlement audit</a>
+      <a href="/tiktok-shop-batch-sku-check/">Batch SKU check</a>
+      <a href="#changes">Latest fee changes</a>
+      <a href="#faq">FAQ</a>
+    </div>
+  </div>
+
+  <div class="card calccard" id="calculator">
+    <div class="calcgrid">
+      <div class="calcinputs">
+        <label>Marketplace</label>
+        <div class="seg" id="regionSeg">
+          <button data-region="US" class="on">US</button><button data-region="UK">UK</button><button data-region="EU">EU</button>
+        </div>
+        <div style="height:14px"></div>
+        <div class="grid">
+          <div><label>Sale price</label><input id="price" type="number" min="0" step="0.01" value="35.00"></div>
+          <div><label>Referral fee rate</label><select id="rateSelect"></select></div>
+          <div><label>Product cost (COGS)</label><input id="cogs" type="number" min="0" step="0.01" value="8.50"></div>
+          <div><label>Shipping cost per unit</label><input id="ship" type="number" min="0" step="0.01" value="4.50"></div>
+          <div><label>Creator / affiliate commission %</label><input id="aff" type="number" min="0" max="90" step="0.5" value="10"></div>
+          <div><label>Ad spend % of price</label><input id="ads" type="number" min="0" max="90" step="0.5" value="8.57"></div>
+        </div>
+        <details class="moreopts" id="moreOpts">
+          <summary>More options — buyer shipping, returns, FBT, volume</summary>
+          <div style="height:12px"></div>
+          <div class="grid">
+            <div><label>Shipping charged to buyer</label><input id="bship" type="number" min="0" step="0.01" value="0"></div>
+            <div><label>Return rate %</label><input id="ret" type="number" min="0" max="100" step="0.5" value="0"></div>
+            <div><label>FBT fee per unit</label><input id="fbt" type="number" min="0" step="0.01" value="0"></div>
+            <div><label>Orders per month</label><input id="orders" type="number" min="0" step="1" value="100"></div>
+          </div>
+          <p class="note">FBT fees vary by size and weight. The FBT preset fills in $3.00 as an example and clears your own shipping cost — FBT replaces self-shipping, so the two are never counted together; replace the figure with your own rate card. Returns are modeled as an expected value (a note under your results lists the assumptions when a return rate is entered). The referral fee base is the item price plus any shipping the buyer paid — a simplified estimate: seller-funded discounts and sales tax are not modeled.</p>
+        </details>
+        <div class="sharebar">
+          <button class="btn alt sm" id="copyLinkBtn" type="button">Copy link with my numbers</button>
+          <button class="btn alt sm" id="copyBreakBtn" type="button">Copy breakdown</button>
+          <button class="btn alt sm" id="printBtn" type="button">Print results</button>
+        </div>
+        <p class="note">The link saves your numbers in the URL, so you can bookmark or share this exact calculation. Nothing is uploaded — the numbers live in the link, not on a server.</p>
+        <p class="note">Tired of re-typing your numbers? <a href="/pricing/">FeeFact Pro</a> is available now — save named calculations, reload your history anytime and export reports, on top of the free tools.</p>
+      </div>
+      <div class="resultpanel" id="resultsCard">
+        <div class="presets">
+          <button class="preset" id="presetNew" type="button">New seller · 3% promo</button>
+          <button class="preset" id="presetCreator" type="button">Creator-led · 20% commission</button>
+          <button class="preset" id="presetFbt" type="button">With FBT</button>
+        </div>
+        <div class="grid">
+          <div><div class="note">Net profit per sale</div><div class="big" id="netProfit">$0.00</div><div class="note" id="margin">Margin 0%</div></div>
+          <div><div class="note">Estimated monthly profit</div><div class="big" id="monthly">$0</div><div class="note" id="monthlyNote"></div></div>
+        </div>
+        <div class="moneybar" aria-hidden="true"><div class="mb-profit" id="barProfit"></div><div class="mb-referral" id="barReferral"></div><div class="mb-creator" id="barCreator"></div><div class="mb-ads" id="barAds"></div><div class="mb-costs" id="barCosts"></div></div>
+        <div class="legend">
+          <span><i style="background:var(--ok)"></i><span id="lgProfit"></span></span><br>
+          <span><i style="background:#111"></i><span id="lgReferral"></span></span> ·
+          <span><i style="background:var(--accent)"></i><span id="lgCreator"></span></span> ·
+          <span><i style="background:#ffb020"></i><span id="lgAds"></span></span> ·
+          <span><i style="background:#c9c9c9"></i><span id="lgCosts"></span></span>
+        </div>
+        <div style="height:10px"></div>
+        <table>
+          <tr><td>Sale price</td><td class="n" id="rPrice"></td></tr>
+          <tr><td>+ Shipping paid by buyer</td><td class="n" id="rBship"></td></tr>
+          <tr><td>− Referral fee (<span id="rRateLabel"></span>)</td><td class="n" id="rReferral"></td></tr>
+          <tr><td>− Creator commission</td><td class="n" id="rAff"></td></tr>
+          <tr><td>− Product cost</td><td class="n" id="rCogs"></td></tr>
+          <tr><td>− Shipping</td><td class="n" id="rShip"></td></tr>
+          <tr><td>− Ad spend</td><td class="n" id="rAds"></td></tr>
+          <tr><td>− FBT fulfillment</td><td class="n" id="rFbt"></td></tr>
+          <tr><td>− Expected refund admin fees</td><td class="n" id="rAdmin"></td></tr>
+          <tr><td><strong>TikTok payout before your costs</strong></td><td class="n" id="rPayout"></td></tr>
+        </table>
+        <p class="note" id="retNote" style="display:none"></p>
+        <div class="diffbox" id="scenarioBox"></div>
+      </div>
+    </div>
+  </div>
+
+  <h2 id="checker"><span class="secno">[ 01 ]</span>Free Settlement Checker — is TikTok charging you the right rate?</h2>
+  <div class="card">
+    <p class="note" style="margin-top:0;font-size:15px;color:#111">Export your settlement report from Seller Center and run the CSV through the checker. We compute the <strong>actual referral rate on every line</strong> and flag lines that don't match your category's expected rate. Other sites sell this as a $21 spreadsheet — here it is free, in your browser, and your file is never uploaded anywhere.</p>
+    <p class="note" style="margin-bottom:6px">What a flagged line looks like (from the checker's built-in demo data — 12 lines checked, 3 flagged, $1.45 in estimated differences above the expected rate):</p>
+    <table class="zebra">
+      <thead><tr><th>Order</th><th class="n">Fee base</th><th class="n">Fee charged</th><th class="n">Actual rate</th><th class="n">Expected</th><th class="n">Above expected</th></tr></thead>
+      <tbody>
+      <tr><td>9001</td><td class="n">$29.99</td><td class="n">$1.80</td><td class="n">6.00%</td><td class="n">6.0%</td><td class="n">$0.00</td></tr>
+      <tr><td>9003</td><td class="n">$19.99</td><td class="n">$1.60</td><td class="n flag">8.00%</td><td class="n">6.0%</td><td class="n">$0.40</td></tr>
+      </tbody>
+    </table>
+    <div style="height:14px"></div>
+    <a class="btn" href="/tiktok-shop-settlement-checker/">Open the free Settlement Checker</a>
+    <p class="note" style="margin-top:12px">The checker runs 100% in your browser on its own page — your CSV is read locally on your device and never uploaded.</p>
+    <input type="hidden" id="expRate" value="6">
+  </div>
+
+  <h2 id="batch"><span class="secno">[ 02 ]</span>Batch SKU Profit Check</h2>
+  <div class="card">
+    <p class="note" style="margin-top:0;font-size:15px;color:#111">Check your whole catalog at once: one line per SKU — <strong>name, price, product cost, shipping</strong> — using your referral rate, creator commission and ad % from the calculator above. Losing SKUs surface first.</p>
+    <table class="zebra">
+      <thead><tr><th>SKU</th><th class="n">Price</th><th class="n">Net / sale</th><th class="n">Margin</th><th>Verdict</th></tr></thead>
+      <tbody>
+      <tr><td>LED Sensor Light</td><td class="n">$12.99</td><td class="n">$1.31</td><td class="n">10.1%</td><td>Thin — reprice or cut ads</td></tr>
+      <tr><td>Foldable Storage Box</td><td class="n">$29.99</td><td class="n">$9.99</td><td class="n">33.3%</td><td>Healthy</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Example output at the 6% official rate with 5% creator commission and 15% ad spend — run your own list, with your own rates, on the batch page:</p>
+    <a class="btn" href="/tiktok-shop-batch-sku-check/">Open the Batch SKU Check</a>
+  </div>
+
+  <h2 id="glance"><span class="secno">[ 03 ]</span>TikTok Shop fees at a glance</h2>
+  <div class="card">
+    <h3 style="margin-top:0">Quick answer: how much does TikTok Shop charge per sale in the US in 2026?</h3>
+    <p class="note" style="font-size:15px;color:#111"><strong>6% of the fee base for most categories</strong> — that is the rate on TikTok's official published US table (page dated December 1, 2026; FeeFact last verified December 4, 2026). Fine jewelry and pre-owned pay 5%; new sellers who make a first sale within 60 days of onboarding pay a promotional 3% for the following 30 days; and until December 31, 2026, the portion of an eligible high-value sale above its category threshold ($1,500 / $3,000 / $4,500) is charged 2.9%. There is no monthly fee, no listing fee and no setup fee — the per-sale referral fee is the only mandatory platform charge, and payment processing is included in it. On a $35.00 sale at 6% the referral fee is $2.10; creator commission, ads, product and shipping costs come out on top of that.</p>
+    <div class="formula">You keep = price − referral fee (6% official) − creator commission − ads − product cost − shipping</div>
+    <p class="note">Source: <a href="https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&amp;lang=en" rel="noopener noreferrer" target="_blank">TikTok Shop US — Referral Fees by Category (official)</a>. An 8% US rate circulates from a single August 2026 seller blog; it is on no official table and FeeFact could not verify it — see <a href="/tiktok-shop-referral-fee/#six-or-eight">6% or 8%: the evidence</a>. Run your own numbers in the free calculator at the top of this page — no signup, and your files never leave your browser.</p>
+    <p class="note" style="margin-top:0">The referral fee on common order values, at both rates US sellers talk about. Static table — the same math the calculator above runs.</p>
+    <table class="zebra">
+      <thead><tr><th>Order value</th><th class="n">Fee at 6% (official)</th><th class="n">Fee at 8% (unconfirmed report)</th><th class="n">You keep after referral fee only</th></tr></thead>
+      <tbody>
+      <tr><td>$10.00</td><td class="n">$0.60</td><td class="n">$0.80</td><td class="n">$9.40</td></tr>
+      <tr><td>$25.00</td><td class="n">$1.50</td><td class="n">$2.00</td><td class="n">$23.50</td></tr>
+      <tr><td>$50.00</td><td class="n">$3.00</td><td class="n">$4.00</td><td class="n">$47.00</td></tr>
+      <tr><td>$100.00</td><td class="n">$6.00</td><td class="n">$8.00</td><td class="n">$94.00</td></tr>
+      <tr><td>$500.00</td><td class="n">$30.00</td><td class="n">$40.00</td><td class="n">$470.00</td></tr>
+      </tbody>
+    </table>
+    <p class="note">"You keep" is before creator commission, ads, product and shipping costs — the referral fee is only the first slice. Run the full stack in the calculator above.</p>
+    <table class="zebra">
+      <thead><tr><th>Rate</th><th class="n">Value</th><th>Notes</th></tr></thead>
+      <tbody>
+      <tr><td>US referral — most categories</td><td class="n">6%</td><td>Official published table. An 8% figure circulates from a single Aug 2026 seller blog — unconfirmed, on no official table.</td></tr>
+      <tr><td>US referral — fine jewelry &amp; pre-owned</td><td class="n">5%</td><td>Lower band in the official table.</td></tr>
+      <tr><td>US new-seller promo</td><td class="n">3%</td><td>Official promo: first sale within 60 days of onboarding, then 30 days at 3%.</td></tr>
+      <tr><td>UK referral — standard</td><td class="n">9%</td><td>UK published rate.</td></tr>
+      <tr><td>EU referral — standard</td><td class="n">9%</td><td>EU published rate.</td></tr>
+      <tr><td>EU new-seller promo</td><td class="n">4%</td><td>Eligible new sellers, first 60 days.</td></tr>
+      <tr><td>US refund administration fee</td><td class="n">20%</td><td>Of the referral fee on refunded orders, capped at $5 per SKU.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="changes"><span class="secno">[ 04 ]</span>Latest fee changes</h2>
+  <div class="card">
+    <table class="zebra">
+      <thead><tr><th>Date</th><th>Change</th><th class="n">Status</th></tr></thead>
+      <tbody>
+      <tr><td>Oct 2026</td><td>FeeFact verification: US published table still lists 6% for most categories (5% jewelry/pre-owned; 3% new-seller promo, 30 days after a first sale within 60 days of onboarding).</td><td class="n">Official</td></tr>
+      <tr><td>Aug 2026</td><td>A seller blog reports an effective referral rate of 8% on settlement lines, above the 6% table rate; unconfirmed, on no official table.</td><td class="n">Reported</td></tr>
+      <tr><td>Oct 2026</td><td>FeeFact verification: UK/EU standard referral confirmed at 9%.</td><td class="n">Official</td></tr>
+      </tbody>
+    </table>
+    <p class="note">We re-verify every rate on FeeFact by hand and log each change here first. This log stays public for everyone — and <a href="/pricing/">FeeFact Pro</a> members can register for fee-change email alerts when rates change. <a href="/tiktok-shop-fee-changes/">See the fee-change log →</a></p>
+  </div>
+
+  
+  <div class="card" id="fee-alerts" style="margin-top:14px">
+    <h3 style="margin:0 0 6px">Fee-change email alerts — early registration (free)</h3>
+    <p class="note" style="margin:0 0 12px;font-size:14px">Automated fee-change alerts are coming soon. Register your email now — free, no account — and we will let you know when they launch. In the meantime the <a href="/tiktok-shop-fee-changes/">fee change log</a> stays public for everyone.</p>
+    <form class="wl-form" data-source="home-fee-alerts">
+      <label for="wl-email-home">Email me when fee-change alerts launch</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="wl-email-home" class="wl-email" type="email" required placeholder="you@store.com" style="flex:1;min-width:200px" autocomplete="email">
+        <button type="submit" class="btn">Register free</button>
+      </div>
+      <p class="note wl-msg" style="margin-top:8px"></p>
+    </form>
+  </div>
+
+  <h2 id="tools"><span class="secno">[ 05 ]</span>Guides &amp; tools — start with the question you are asking</h2>
+  <h3 class="toolgroup">★ Start here — the questions every seller asks first</h3>
+  <div class="toolgrid featured">
+    <a class="toolcard" href="/tiktok-shop-seller-fees-beginners/"><h3>First sale? What fees should a beginner expect?</h3><p>No monthly fee, no listing fee — just the referral fee. Your first sale, first refund and first month, line by line — now with discount and shipping fee-base math.</p><span class="tag">UPDATED · DEC 2026</span></a>
+    <a class="toolcard" href="/tiktok-shop-settlement-checker/"><h3>Is TikTok charging you the right rate?</h3><p>Audit your settlement CSV line by line — every line charged above your category rate gets flagged.</p><span class="tag">FREE TOOL</span></a>
+    <a class="toolcard" href="/tiktok-shop-referral-fee/"><h3>Referral Fee Guide</h3><p>The official US, UK and EU category rates, how the fee base is calculated, and why an unconfirmed 8% figure circulates.</p><span class="tag">UPDATED NOV 2026</span></a>
+  </div>
+  <h3 class="toolgroup">Core guides</h3>
+  <div class="toolgrid">
+    <a class="toolcard" href="/tiktok-shop-fees/"><h3>What are all the TikTok Shop fees in 2026?</h3><p>Referral, refund administration, FBT and creator commissions, all in one place.</p><span class="tag">US / UK / EU</span></a>
+    <a class="toolcard" href="/tiktok-shop-fee-per-sale/"><h3>How Much Does TikTok Shop Take Per Sale?</h3><p>The referral fee at $10–$100, what you keep on a $35 sale, and the price to list to keep $10, $20 or $30 after the fee.</p><span class="tag">UPDATED · DEC 2026</span></a>
+    <a class="toolcard" href="/tiktok-shop-vs-amazon-fees/"><h3>TikTok Shop or Amazon — which takes more per sale?</h3><p>The same product costed on both platforms, fee by fee.</p><span class="tag">US</span></a>
+  </div>
+  <p class="note" style="margin-top:14px">New: <a href="/tiktok-shop-pricing-formula/">How to price products on TikTok Shop: the reverse pricing formula →</a> · <a href="/tiktok-shop-break-even-roas/">TikTok Shop break-even ROAS: how much ad spend can one order carry after fees? →</a> · <a href="/tiktok-shop-pre-order-fee/">Pre-Order fee: 1.09% in Singapore, none published in the US →</a> · <a href="/tiktok-shop-monthly-fee/">Does TikTok Shop charge a monthly fee? →</a> · Looking for a specific fee, program or market? <a href="/guides/">Browse all FeeFact guides &amp; tools →</a> — every calculator, checker and guide on one page.</p>
+
+  <div class="card" id="pro">
+    <h2 style="margin-top:0"><span class="secno">[ PRO ]</span>FeeFact Pro is available now</h2>
+    <p>Running the numbers for your whole catalog stays free with the batch SKU check. FeeFact Pro adds saving named calculations, a reloadable calculation history, CSV export and fee-change email alerts on top of the free tools above.</p>
+    <p><a class="btn" href="/pricing/">Get FeeFact Pro — $9.90/month</a></p>
+    <p class="note">One monthly subscription, cancel anytime — and the free tools stay free. See <a href="/pricing/">pricing</a> for everything Pro includes.</p>
+  </div>
+
+  <h2 id="how"><span class="secno">[ 06 ]</span>How TikTok Shop fees work in 2026</h2>
+  <p class="note" style="font-size:15px;color:#111">US: the published referral table lists 6% for most categories (5% for fine jewelry and pre-owned), with an official 3% promotional rate for new sellers who make a first sale within 60 days of onboarding, for the following 30 days. An 8% figure circulates from a single August 2026 seller blog; it is on no official table, so this page models it only as a labeled unconfirmed scenario next to the official rate. UK and EU standard referral is 9%. On refunded orders TikTok charges a refund administration fee of 20% of the referral fee, capped at $5 per SKU. Creator commissions are set by you and stack on top — which is why a "$29.99 product" can quietly lose 20-45% before product cost.</p>
+  <div class="formula">Referral fee = <span>rate</span> × (item price + buyer-paid shipping) &nbsp;·&nbsp; You keep = price − referral − commission − ads − your costs</div>
+  <div class="feecards">
+    <div class="feecard"><div class="no">[ 01 ]</div><h3>Referral fee</h3><p>The platform's cut on every order, modeled in this calculator on the item price plus buyer-paid shipping. Official US table: 6% for most categories, 5% for fine jewelry and pre-owned, 3% for new sellers in the 30 days after a first sale made within 60 days of onboarding. UK/EU standard: 9%.</p></div>
+    <div class="feecard"><div class="no">[ 02 ]</div><h3>Creator commission</h3><p>Set by you when you open a product to affiliates — and it stacks on top of the referral fee. The percentage in the calculator is an example input, not a platform rate: at 20% commission, a 6% referral fee becomes a 26% platform-side take before ads.</p></div>
+    <div class="feecard"><div class="no">[ 03 ]</div><h3>Refund administration fee</h3><p>On refunded orders (US rule), TikTok keeps 20% of the referral fee, capped at $5 per SKU — you do not get the whole referral fee back. The calculator models it as an expected cost using your return rate.</p></div>
+    <div class="feecard"><div class="no">[ 04 ]</div><h3>FBT fulfillment</h3><p>If you use Fulfilled by TikTok, a per-unit fulfillment fee applies instead of your own shipping cost. Fees vary by size and weight — enter your own rate-card figure in the calculator; never price on the referral fee alone.</p></div>
+  </div>
+
+  <h2 id="faq"><span class="secno">[ 07 ]</span>Frequently asked questions</h2>
+  <div class="card">
+    <details class="faq" open><summary>What is the best free TikTok Shop fee calculator?</summary><p>Judge any free calculator on four things: it uses the official published rates with a verification date, it models the full stack (referral fee, creator commission, ads, product and shipping costs) rather than the referral fee alone, it needs no signup, and it can audit what you were actually charged. FeeFact's calculator at the top of this page is free with no account, runs entirely in your browser, covers US (6% official, 5% jewelry/pre-owned, 3% new-seller promo), UK and EU (9%), and pairs with a free settlement checker that recomputes the rate on every line of your settlement CSV and flags lines charged above your category rate. Rates last verified December 4, 2026, against TikTok's official tables.</p></details>
+    <details class="faq" open><summary>How much does TikTok Shop charge per sale in the US in 2026?</summary><p>6% of the fee base (item price plus buyer-paid shipping, minus seller-funded discounts) for most categories, per TikTok's official published US table dated December 1, 2026, last verified by FeeFact on December 4, 2026. Fine jewelry and pre-owned pay 5%; qualifying new sellers pay 3% for 30 days after a first sale made within 60 days of onboarding; until December 31, 2026 the above-threshold portion of eligible high-value sales is charged 2.9%. No monthly, listing or setup fee. A $35.00 sale at 6% pays $2.10 in referral fees before commission, ads and your costs.</p></details>
+    <details class="faq" open><summary>Is the 6% referral fee the whole cost of selling on TikTok Shop?</summary><p>No. The referral fee is only the first slice. Creator commissions (set by you), ad spend, product cost, shipping and — on refunded orders — the refund administration fee all come out of the same sale. In the calculator's default example, a $35.00 sale pays $2.10 in referral fees but gives up $21.60 in total before you see the $13.40 that's left.</p></details>
+    <details class="faq" open><summary>Is the 8% rate real?</summary><p>Straight answer: TikTok's published US table still listed 6% when we last verified it on December 4, 2026, and no official table we can check says 8%. An 8% figure circulates from a single August 2026 seller blog; it appears on no official table and we could not verify it. FeeFact keeps it only as a clearly labeled unconfirmed scenario next to the official rate, and the settlement checker above will tell you which rate your own account is actually paying.</p></details>
+    <details class="faq" open><summary>Is the referral fee charged on shipping too?</summary><p>FeeFact's calculator models the referral fee on the item price plus any shipping the buyer paid (enter buyer-paid shipping under More options; it defaults to zero). Your own export settles the question for your account: the checker recomputes rate = fee ÷ fee base on every line, so whatever base TikTok used on your lines is exactly what gets tested against your expected rate.</p></details>
+    <details class="faq"><summary>Do I get the referral fee back when an order is refunded?</summary><p>Not in full. Under the US rule, TikTok keeps a refund administration fee of 20% of the referral fee, capped at $5 per SKU, on refunded orders. The calculator spreads this across your orders using your return rate, so a high-return category sees the cost before it surprises you.</p></details>
+    <details class="faq"><summary>How does the 3% new-seller rate work?</summary><p>Under TikTok's official new-seller promotion, US sellers who make a first sale within 60 days of onboarding pay a promotional 3% referral rate for the following 30 days (it takes effect within 48 hours of the first order); after that, the standard rate for your category applies. The EU runs a similar promo at 4% for the first 60 days against its 9% standard. Use the "New seller · 3% promo" preset above to see what the promo window is worth at your volume.</p></details>
+    <details class="faq"><summary>My settlement doesn't match this calculator. What do I do?</summary><p>Run your settlement CSV through the checker on this page. It flags every line charged above your expected rate and totals the estimated difference. If lines are flagged, download the summary and open a Seller Center ticket with the math attached — sellers do get these corrected when the numbers are documented.</p></details>
+    <details class="faq"><summary>Do I need an account? Is my settlement file uploaded anywhere?</summary><p>No account, no signup, and nothing is uploaded. The calculator, the settlement checker and the batch tool all run in your browser; your CSV is read locally on your device and never leaves it.</p></details>
+    <details class="faq"><summary>How current are these rates?</summary><p>Every rate on this page was verified by hand on December 4, 2026, against TikTok's published fee tables and seller reports. We re-verify monthly and record every change in the <a href="/tiktok-shop-fee-changes/">fee change log</a> — if a rate moves, it shows up there first.</p></details>
+  </div>
+
+  <footer class="sitefoot">
+    <p class="note" style="font-size:14px;color:#333"><strong>How we verify:</strong> every rate on FeeFact is checked by hand against TikTok's official Seller Center tables and seller reports. See the <a href="/tiktok-shop-fee-changes/">fee change log</a>. Rates last verified December 4, 2026.</p>
+    <p class="note"><a href="/">US Calculator</a> · <a href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a href="/tiktok-shop-fees/">All TikTok Shop fees</a></p>
+    <p class="note"><a href="/guides/">Guides &amp; Tools</a> · <a href="/embed/">Embed this calculator</a> · <a href="/pricing/">Pricing</a> · <a href="/privacy/">Privacy Policy</a> · <a href="/terms/">Terms of Service</a> · <a href="/refund-policy/">Refund Policy</a></p>
+    <p class="note">Questions or support: <a href="mailto:hello@feefact.com">hello@feefact.com</a></p>
+    <p class="note">FeeFact is an independent tool, not affiliated with TikTok or ByteDance.</p>
+  </footer>
+</div>
+<div id="mobileBar"><span>Net profit</span><strong id="mbNet">$0.00</strong><span id="mbMargin">Margin 0%</span></div>
+
+<script>
+const RATES = {
+  US: [ {v:6,label:'6% — official published table'}, {v:8,label:'8% — unconfirmed report (not on official table)'}, {v:5,label:'5% — jewelry / pre-owned'}, {v:3,label:'3% — new seller promo (30 days)'} ],
+  UK: [ {v:9,label:'9% — UK standard'} ],
+  EU: [ {v:9,label:'9% — EU standard'}, {v:4,label:'4% — new seller promo (60 days)'} ]
+};
+let region='US';
+const $=id=>document.getElementById(id);
+const CUR={US:'$',UK:'£',EU:'€'};
+const fmt=n=>(n<0?'-':'')+(CUR[region]||'$')+Math.abs(n).toFixed(2);
+function fillRates(){ const s=$('rateSelect'); s.innerHTML=''; RATES[region].forEach(r=>{const o=document.createElement('option');o.value=r.v;o.textContent=r.label;s.appendChild(o);}); }
+function inputs(){ return { price:+$('price').value||0, rate:+$('rateSelect').value||0, cogs:+$('cogs').value||0, ship:+$('ship').value||0, aff:+$('aff').value||0, ads:+$('ads').value||0, ret:+$('ret').value||0, fbt:+$('fbt').value||0, orders:+$('orders').value||0, bs:+$('bship').value||0 }; }
+function netFor(price,rate,cogs,ship,aff,ads,ret,fbt,bship){
+  const base=price+(+bship||0);
+  const referral=base*rate/100, affAmt=price*aff/100, adsAmt=price*ads/100;
+  const adminPer=(region==='US')?Math.min(referral*0.20,5):0;
+  const r=Math.min(Math.max(+ret||0,0),100)/100;
+  const kept=base-referral-affAmt-cogs-ship-adsAmt-fbt;
+  const returned=-adminPer-adsAmt-ship-fbt;
+  const net=(1-r)*kept+r*returned;
+  const refKept=(1-r)*referral, adminExp=r*adminPer, affExp=(1-r)*affAmt;
+  const referralExp=refKept+adminExp, revAdj=r*(referral-adminPer);
+  const payout=(1-r)*(base-referral-affAmt-fbt)+r*(-adminPer-fbt);
+  return { referral, adminPer, adminExp, affAmt, affExp, adsAmt, refKept, referralExp, revAdj, payout, net, kept, returned, frac:r };
+}
+let stateReady=false;
+function saveState(v){
+  if(!stateReady) return;
+  const h='#m='+region+'&p='+v.price+'&r='+v.rate+'&c='+v.cogs+'&s='+v.ship+'&a='+v.aff+'&ad='+v.ads+'&rt='+v.ret+'&f='+v.fbt+'&o='+v.orders+'&bs='+v.bs;
+  try{ history.replaceState(null,'',h); }catch(e){}
+}
+function calc(){
+  const v=inputs(), r=netFor(v.price,v.rate,v.cogs,v.ship,v.aff,v.ads,v.ret,v.fbt,v.bs);
+  $('rPrice').textContent=fmt(v.price); $('rRateLabel').textContent=v.rate+'%';
+  $('rBship').textContent=fmt(v.bs);
+  $('rReferral').textContent=fmt(-r.refKept); $('rAff').textContent=fmt(-r.affExp);
+  $('rCogs').textContent=fmt(-(1-r.frac)*v.cogs); $('rShip').textContent=fmt(-v.ship);
+  $('rAds').textContent=fmt(-r.adsAmt); $('rFbt').textContent=fmt(-v.fbt);
+  $('rAdmin').textContent=fmt(-r.adminExp); $('rPayout').textContent=fmt(r.payout);
+  const np=$('netProfit'); np.textContent=fmt(r.net); np.className='big '+(r.net>=0?'pos':'neg');
+  const mg=v.price>0?(r.net/v.price*100):0;
+  $('margin').textContent='Margin '+mg.toFixed(1)+'%';
+  const mo=r.net*v.orders, mp=$('monthly'); mp.textContent=fmt(mo); mp.className='big '+(mo>=0?'pos':'neg');
+  $('monthlyNote').textContent='At '+v.orders+' orders/month · referral fees alone: '+fmt(r.referralExp*v.orders)+'/mo';
+  // Where the money goes
+  const pct=x=>(v.price+v.bs)>0?Math.max(0,Math.min(100,x/(v.price+v.bs)*100)):0;
+  $('barProfit').style.width=pct(r.net)+'%'; $('barReferral').style.width=pct(r.referralExp)+'%';
+  $('barCreator').style.width=pct(r.affExp)+'%'; $('barAds').style.width=pct(r.adsAmt)+'%';
+  $('barCosts').style.width=pct((1-r.frac)*v.cogs+v.ship+v.fbt)+'%';
+  const pc=x=>(v.price+v.bs)>0?(x/(v.price+v.bs)*100).toFixed(1):'0.0';
+  $('lgProfit').textContent='You keep '+fmt(r.net)+' · '+pc(r.net)+'%';
+  $('lgReferral').textContent='Referral (+ refund admin) '+fmt(r.referralExp)+' · '+pc(r.referralExp)+'%';
+  $('lgCreator').textContent='Creator '+fmt(r.affExp)+' · '+pc(r.affExp)+'%';
+  $('lgAds').textContent='Ads '+fmt(r.adsAmt)+' · '+pc(r.adsAmt)+'%';
+  $('lgCosts').textContent='Product + shipping + FBT '+fmt((1-r.frac)*v.cogs+v.ship+v.fbt)+' · '+pc((1-r.frac)*v.cogs+v.ship+v.fbt)+'%';
+  const rn=$('retNote');
+  if(v.ret>0){ rn.style.display=''; rn.textContent='Return rate '+v.ret+'% is applied as an expected value: a returned order reverses the sale and the creator commission; '+(region==='US'?'TikTok keeps the refund administration fee (20% of the referral fee, capped at $5 per SKU).':'the referral fee is reversed in full (UK/EU estimate — no verified local refund-admin rule).')+' Ad spend and shipping are still spent, returned items are assumed resellable (product cost recovered), and return shipping is not modeled.'; }
+  else rn.style.display='none';
+  const mbn=$('mbNet'); mbn.textContent=fmt(r.net); mbn.style.color=r.net>=0?'#7ee2a8':'#ff8fa5';
+  $('mbMargin').textContent='Margin '+mg.toFixed(1)+'%';
+  // Scenario comparison: US compares 6 vs 8; other regions compare current vs +2 points
+  let altRate = (region==='US') ? (v.rate===8?6:8) : v.rate+2;
+  const alt=netFor(v.price,altRate,v.cogs,v.ship,v.aff,v.ads,v.ret,v.fbt);
+  const dSale=alt.net-r.net, dMo=dSale*v.orders, dYr=dMo*12;
+  $('scenarioBox').innerHTML='<strong>Scenario check — at '+altRate+'% instead of '+v.rate+'%:</strong> net profit per sale would be <strong>'+fmt(alt.net)+'</strong> ('+(dSale>=0?'+':'')+fmt(dSale)+' per sale), <strong>'+fmt(dMo)+'/month</strong> difference and <strong>'+fmt(dYr)+'/year</strong> at your current volume. This is the number to watch when fee rumors start.';
+  saveState(v);
+}
+/* Settlement Checker and Batch SKU tools live on their own pages:
+   /tiktok-shop-settlement-checker/ and /tiktok-shop-batch-sku-check/ */
+document.querySelectorAll('#regionSeg button').forEach(b=>{ b.addEventListener('click',()=>{ document.querySelectorAll('#regionSeg button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); region=b.dataset.region; fillRates(); $('expRate').value=(region==='US'?6:9); calc(); }); });
+['price','cogs','ship','bship','aff','ads','ret','fbt','orders','rateSelect'].forEach(id=>{ $(id).addEventListener('input',calc); $(id).addEventListener('change',calc); });
+/* Presets */
+function openMore(){ const d=$('moreOpts'); if(d&&!d.open) d.open=true; }
+$('presetNew').addEventListener('click',()=>{ document.querySelectorAll('#regionSeg button').forEach(x=>x.classList.toggle('on',x.dataset.region==='US')); region='US'; fillRates(); $('rateSelect').value='3'; calc(); window.scrollTo({top:$('calculator').offsetTop-70,behavior:'smooth'}); });
+$('presetCreator').addEventListener('click',()=>{ $('aff').value=20; openMore(); calc(); });
+$('presetFbt').addEventListener('click',()=>{ $('fbt').value='3.00'; $('ship').value='0'; openMore(); calc(); });
+/* More options: remember open state */
+try{ const saved=localStorage.getItem('ffMoreOpts'); if(saved==='1') $('moreOpts').open=true;
+  $('moreOpts').addEventListener('toggle',()=>{ try{ localStorage.setItem('ffMoreOpts',$('moreOpts').open?'1':'0'); }catch(e){} });
+}catch(e){}
+/* Copy / print */
+function fallbackCopy(t,done){ const ta=document.createElement('textarea'); ta.value=t; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); done(); }catch(e){} document.body.removeChild(ta); }
+function copyText(t,btn){ const done=()=>{ const o=btn.textContent; btn.textContent='Copied ✓'; setTimeout(()=>{ btn.textContent=o; },1600); };
+  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done).catch(()=>fallbackCopy(t,done)); } else fallbackCopy(t,done); }
+$('copyLinkBtn').addEventListener('click',e=>{ calc(); copyText(location.href,e.currentTarget); });
+$('copyBreakBtn').addEventListener('click',e=>{ const v=inputs(), r=netFor(v.price,v.rate,v.cogs,v.ship,v.aff,v.ads,v.ret,v.fbt,v.bs);
+  const mg=v.price>0?(r.net/v.price*100).toFixed(1):'0';
+  const txt='FeeFact — TikTok Shop profit breakdown ('+region+')\n'+
+  'Sale price: '+fmt(v.price)+'\n'+
+  'Referral fee ('+v.rate+'%): '+fmt(-r.referral)+'\n'+
+  'Creator commission ('+v.aff+'%): '+fmt(-r.affAmt)+'\n'+
+  'Product cost: '+fmt(-v.cogs)+'\n'+
+  'Shipping: '+fmt(-v.ship)+'\n'+
+  'Ad spend ('+v.ads+'%): '+fmt(-r.adsAmt)+'\n'+
+  'FBT fulfillment: '+fmt(-v.fbt)+'\n'+
+  'Expected refund admin fees: '+fmt(-r.admin)+'\n'+
+  'TikTok payout before your costs: '+fmt(r.payout)+'\n'+
+  'Net profit per sale: '+fmt(r.net)+' (margin '+mg+'%)\n'+
+  'At '+v.orders+' orders/month: '+fmt(r.net*v.orders)+'\n'+
+  'Rates verified Dec 4, 2026 — https://feefact.com/';
+  copyText(txt,e.currentTarget); });
+$('printBtn').addEventListener('click',()=>window.print());
+/* Restore state from URL hash */
+(function(){
+  const h=location.hash.replace(/^#/,'');
+  if(h.indexOf('p=')>-1){
+    const q={}; h.split('&').forEach(kv=>{ const p=kv.split('='); q[p[0]]=p[1]; });
+    if(q.m&&RATES[q.m]){ region=q.m; document.querySelectorAll('#regionSeg button').forEach(x=>x.classList.toggle('on',x.dataset.region===region)); }
+    fillRates();
+    if(q.r){ const s=$('rateSelect'); for(let i=0;i<s.options.length;i++){ if(s.options[i].value===q.r){ s.selectedIndex=i; break; } } }
+    const map={p:'price',c:'cogs',s:'ship',a:'aff',ad:'ads',rt:'ret',f:'fbt',o:'orders',bs:'bship'};
+    Object.keys(map).forEach(k=>{ if(q[k]!==undefined&&q[k]!==''&&!isNaN(parseFloat(q[k]))) $(map[k]).value=q[k]; });
+    if(q.a!==undefined||q.ad!==undefined||q.rt!==undefined||q.f!==undefined||q.bs!==undefined) openMore();
+  } else fillRates();
+  stateReady=true; calc();
+})();
+</script>
+
+<script>
+document.querySelectorAll('.wl-form').forEach(function(f){
+  f.addEventListener('submit', function(e){
+    e.preventDefault();
+    var input = f.querySelector('.wl-email');
+    var msg = f.querySelector('.wl-msg');
+    msg.textContent = 'Registering\u2026';
+    fetch('/api/waitlist', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email: input.value.trim(), source: f.dataset.source || 'site'})})
+      .then(function(r){ return r.json().then(function(j){ return {httpOk: r.ok, j: j}; }); })
+      .then(function(res){
+        if (res.httpOk && res.j.ok) { msg.textContent = "You\u2019re registered \u2014 we\u2019ll email you when automated fee-change alerts launch."; input.value = ''; }
+        else { msg.textContent = 'That email looks off \u2014 please check it and try again.'; }
+      })
+      .catch(function(){ msg.textContent = 'Something went wrong \u2014 please try again in a moment.'; });
+  });
+});
+</script>
+</body>
+</html>
