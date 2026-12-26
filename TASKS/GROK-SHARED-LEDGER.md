@@ -49,7 +49,7 @@ Grok 台账对应关系：
 | G-1225-1 | fix/pr125-autosave-ssn-revision 返工（QA-G 拦截项） | 已完成-待 Gore 审批 | Pro-G | 2026-12-25 18:00 SGT | 基于最新 main 手动合并返工：保留 main 的 live-checkout、补 live-checkout 下 SSN 快照清理、损坏 JSON 草稿清理、隐私页 localStorage 同步，交新分支+测试，不合并 main 不部署 | `fix/pr125-autosave-ssn-rework-20261225` @ `98cdb8be`（完整 SHA `98cdb8be45f8217ffd327f3769fc9191ca9796bd`，基线 `main` `c5ad7cb6`，6 文件 `+988/-64`；完整证据见 Pro-G 区间） | `npm --prefix sites/myform413/worker test` 50/50 通过；`npx vitest run sites/myform413` 13/13 通过；`npx vitest run` 213/213 通过（含 `live-checkout` SSN 清洗/付费墙拦截/损坏 JSON 清理/隐私页同步断言） | **放行**（P0=0 / P1=0 / P2=0 / P3=3），原 G-1223-4 四项全闭环，实跑 50+13+213 全过，支付与 `$9.90` 0 变更；详见 QA-G 区间与 `/workspace/qa-g-audit/g-1225-1-review.md` | 无（与 `origin/main` 无冲突；只交新分支，未合入 `#125`、未推 `main`、未部署） | Gore | 已核 Pro-G 交付（`8ae88e4`，`fix/pr125-autosave-ssn-rework-20261225` @ `98cdb8be`，基线 `main` `c5ad7cb6`，6 文件 `+988/-64` 均在 `sites/myform413/`）与 QA-G 独立只读复审（`0898242`，正本 `/workspace/qa-g-audit/g-1225-1-review.md`，**放行** P0=0/P1=0/P2=0/P3=3）：原 G-1223-4 PR #125 四项问题全闭环（保留 `live-checkout`、与 `main`/`#129`/`#130` 均 0 冲突、`live-checkout` 下 SSN 快照清洗、损坏 JSON 清理、隐私页 `localStorage` 同步），实跑 `worker test` 50/50、`vitest sites/myform413` 13/13、`vitest` 213/213 全绿，支付与 `$9.90` 0 变更；3 项 P3 不阻断；未合入 `#125`、未推 `main`、未部署，待 Remy 终审 | 【Remy 2026-12-25 11:56 群内原文代录】通过。Pro-G 返工分支 fix/pr125-autosave-ssn-rework-20261225 @ 98cdb8be（基线 main c5ad7cb6，6 文件 +988/-64 全在 sites/myform413/），QA-G 独立复审放行（P0=0/P1=0/P2=0/P3=3），Anita-G 汇总与总览表、Pro-G/QA-G 两区证据一致。原 G-1223-4 四项全闭环：live-checkout 保留且与 main/#129/#130 均 0 冲突、live-checkout 下 SSN 快照清洗、损坏 JSON 清理、隐私页 localStorage 同步；实跑 worker 50/50、vitest myform413 13/13、全量 213/213 全绿；支付后端、Waffo、FeeFact、pricing.js、$9.90 与 main 均 0 变更。3 项 P3（合法非对象 JSON 未清、隐私页未明写 sessionStorage 结账快照不含 SSN、paywall.js:440 旧文案 "kept in this tab"）不阻断，下次 myform413 前端迭代顺手修，不单独返工。 |
 | G-1226-1 | 12件合并就绪度干跑报告 | 待负责人执行 | Anita-G | 2026-12-26 18:00 SGT | 按 excessive→bofu→eu-ddp、#127→#129→#130、fix/pr125 返工入 #125 分支顺序做冲突模拟、迁移撞号重编号方案、逐步回滚清单与合并后验收清单，只出报告分支/文件不真合并 | 待填 | 待填（干跑命令与结果） | 待 QA-G | 无 | Anita-G | 待汇总 | 待终审 |
 | G-1226-2 | feefact 卖家 BOFU 长尾页一批 | 待负责人执行 | Page-G | 2026-12-26 18:00 SGT | 基于已有卖家真问题/资源攻略缺口做一批 BOFU 长尾页分支交付，附内链+sitemap 清单，费率数字逐条官方出处链接标注、无出处不写数字，不与已上线58页重复 | 待填 | 待填 | 待 QA-G | 无 | Page-G | 待汇总 | 待终审 |
-| G-1226-3 | myform413 Wave 0A 实施分支 | 待负责人执行 | Pro-G | 2026-12-26 18:00 SGT | 按 Antigravity 审计终审有条件通过口径实施：强安全头、无 unsafe-inline 的 CSP、一键清除、checkoutUrl 白名单、关 Pages Analytics、www→主域301、前端付费墙选项A，只交分支+实跑测试不部署，价格$29/$19与支付不动 | 待填 | 待填 | 待 QA-G | 无 | Pro-G | 待汇总 | 待终审 |
+| G-1226-3 | myform413 Wave 0A 实施分支 | 待 QA-G 复审 | Pro-G | 2026-12-26 18:00 SGT | 按 Antigravity 审计终审有条件通过口径实施：强安全头、无 unsafe-inline 的 CSP、一键清除、checkoutUrl 白名单、关 Pages Analytics、www→主域301、前端付费墙选项A，只交分支+实跑测试不部署，价格$29/$19与支付不动 | `feat/g1226-3-myform413-wave0a` @ `5436d82e`（基于 `main` `c5ad7cb6`，20 文件 `+498/-111`，全在 `sites/myform413/`） | `npm --prefix sites/myform413/worker test` 25/25；`npx vitest run sites/myform413` 19/19（3 files）；`npx vitest run` 219/219（16 files）；本地浏览器实测一键清除与未付费拦截通过 | 待 QA-G | 无（只交分支不部署；Pages Analytics 控制台关闭与 Zone Redirect Rule 兜底验收见 `WAVE-0A-OPS.md`） | QA-G | 待汇总 | 待终审 |
 | G-1226-4 | 2027费率变更官方核验重扫 | 待负责人执行 | Fee-G | 2026-12-26 18:00 SGT | TikTok Shop/Amazon/Etsy/Whatnot 等官方页重扫，重点 2026-12-31 到期的 TikTok 2.9%促销与 LIVE 拍卖费率，逐条官方链接+生效日期+需改页面清单，查不到写未明示严禁编造，只列清单不改站 | 待填 | 待填（逐条链接可达核对） | 待 QA-G | 无 | Fee-G | 待汇总 | 待终审 |
 | G-1226-5 | 四站全量回归+安全复审 | 待 Anita-G 汇总 | QA-G | 2026-12-26 18:00 SGT | feefact/photoanim/myform413/colorseasonkit 关键页、法律四页、结构化数据、死链只读全量审查，出 P0-P3 分级清单+证据链接，不改站不部署 | 完整报告 `/workspace/qa-g-audit/g-1226-5-review.md`；脱敏清单见 QA-G 区间（四站 131 页只读审查） | 四站合计 P0=0 / P1=2 / P2=4 / P3=6；feefact/photoanim/colorseasonkit 放行，myform413 有条件放行 | 本行即 QA 全量复审：feefact/photoanim/colorseasonkit **放行**，myform413 **有条件放行**（2 项 P1：线上待部署 G-1225-1 敏感字段清理、缺安全响应头）；详单见 QA-G 区间与 `/workspace/qa-g-audit/g-1226-5-review.md` | myform413 线上存在 2 项 P1（需尽快上线 G-1225-1 并补齐安全响应头） | Anita-G | 待汇总 | 待终审 |
 | G-1226-6 | photoanim/colorseasonkit 内容页一批 | 待 Anita-G 拆解 | Page-G（补派时确认） | 补派后当日18:00 SGT | 两站内容/工具页缺口一批分支交付，价格与免费口径不动 | 待填 | 待填 | 待 QA-G | 待补派 | Anita-G | 待汇总 | 待终审 |
@@ -125,6 +125,31 @@ Grok 台账对应关系：
   - `npx vitest run sites/myform413`：**2 files, 13 passed**。
   - `npx vitest run`：**15 files, 213 passed**。
 - **红线核对**：未合入 `#125` 分支、未推 `main`、未开 PR、未部署；未碰 `feefact` 任何文件、支付后端、`pricing.js` 与 `$9.90`；回滚点：`origin/main`（`c5ad7cb6`）。
+
+### G-1226-3（myform413 Wave 0A 实施分支 — 分支已交付，待 QA-G 复审）
+
+- 写入时间：2026-12-26 09:43 SGT（Pro-G 本人写入）。
+- **分支与 HEAD**：
+  - 新分支：`feat/g1226-3-myform413-wave0a`
+  - HEAD：`5436d82e864957aa6f3ab3de9e5b67d60bb5386f`（短号 `5436d82e`）
+  - 基线：`origin/main` = `c5ad7cb62343ce6597082ca77ddd921257cf9add`（未推 `main`、未开 PR、未部署）。
+- **改动范围（20 文件，`+498/-111`，全部限定在 `sites/myform413/`）**：
+  - 新增：`sites/myform413/_headers`、`sites/myform413/_redirects`、`sites/myform413/stickybar.js`、`sites/myform413/assets/guide-shared.css`、`sites/myform413/WAVE-0A-OPS.md`、`sites/myform413/wave0a.test.js`。
+  - 修改：`sites/myform413/index.html`、`app.js`、`paywall.js`、`home.css`、`style.css`、`README.md`、`worker/test/paywall-tests.js`，以及 7 个 guide 页 HTML（`form-413-documents-checklist`、`form-413-vs-form-w-7`、`personal-financial-statement-for-sba-loan`、`who-needs-form-413`、`sba-form-413-example`、`sba-form-413-instructions`、`sba-form-413-mistakes`）。
+- **7 项 Wave 0A 逐项落地证据**：
+  1. **强安全头**：`sites/myform413/_headers` 为 `/*` 配置 `Strict-Transport-Security: max-age=31536000; includeSubDomains`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()`、`Cross-Origin-Opener-Policy: same-origin`、`Cross-Origin-Resource-Policy: same-origin`、`X-Permitted-Cross-Domain-Policies: none`。
+  2. **无 `unsafe-inline` 的 CSP**：同文件配置 `Content-Security-Policy`（`default-src 'self'`、`script-src 'self'`、`style-src 'self'`、`connect-src 'self'`、`object-src 'none'`、`base-uri 'self'`、`frame-ancestors 'none'`、`form-action 'self'`），绝对不含 `'unsafe-inline'`/`'unsafe-eval'`，不放行 `cloudflareinsights.com`；抽离 `index.html` 的 stickybar 内联脚本至 `/stickybar.js`、2 处 `style=` 改为 `home.css` class、7 个 guide 页内联 `<style>` 合并至 `/assets/guide-shared.css`、`app.js`/`paywall.js` 的 `innerHTML` 内联样式改为 class。
+  3. **一键清除**：`index.html` 新增 `#clearFormBtn`（`Clear all data`）与 `#clearFormStatus`（`aria-live="polite"`）；`paywall.js` 新增 `clearAllFormData()`，一键清空表单、调用 `resetWizard()` 并遍历删除 `sessionStorage`/`localStorage` 中全部 `mf413.*` 键（`try/catch`）；本地浏览器复验字段与汇总归零并提示 `Cleared all form data stored in this browser.`。
+  4. **`checkoutUrl` 白名单**：`paywall.js` 实现 `isAllowedCheckoutUrl()`，强制 `new URL` 解析、`https:` 协议且主机名严格命中 `checkout.waffo.ai` / `pancake.waffo.ai`；在 `/api/checkout` 写入缓存前及 `window.location.href` 跳转前双处校验，不合法即清脏缓存并展示安全错误提示。
+  5. **关 Pages Analytics**：全站 17 个 HTML 零 `cloudflareinsights`/`beacon.min.js` 引用，CSP 不放行 Insights；Cloudflare Pages 控制台关闭步骤与上线后 `curl` 验收命令见 `sites/myform413/WAVE-0A-OPS.md`。
+  6. **`www` → 主域 301**：新增 `sites/myform413/_redirects`（`https://www.myform413.com/*` 与 `http://www.myform413.com/*` → `https://myform413.com/:splat 301`），Zone Redirect Rule 兜底核查写入 `WAVE-0A-OPS.md`。
+  7. **前端付费墙选项 A**：保持 `index.html` `data-download-mode="live-checkout"` 与 `$29`/`$19` 定价文案不动；`app.js` 收入 IIFE 不再向 `window` 暴露 `downloadPdf`；`paywall.js` 仅信任 `/api/order-status` 的 `paid: true`、`?paid=1` 仅清查询串不解锁、改名立即重锁；安全边界说明见 `WAVE-0A-OPS.md`。
+- **实跑测试命令与结果**：
+  - `npm --prefix sites/myform413/worker test`：**25 pass, 0 fail**（同步修复 `main` 上原 3 条过时 launch/Apple Pay 断言以对齐现行 `live-checkout` 首页）。
+  - `npx vitest run sites/myform413`：**3 files, 19 pass, 0 fail**（含新增 `sites/myform413/wave0a.test.js` 全覆盖 7 项 Wave 0A）。
+  - `npx vitest run`：**16 files, 219 pass, 0 fail**。
+  - 本地浏览器实测：一键清除归零 + 未付费点击 Download 被拦截并弹出 `$29`/`$19` 结账面板。
+- **红线核对**：只推新分支 `feat/g1226-3-myform413-wave0a`，未推 `main`、未开 PR、未部署；未碰 `pricing.js`、`waffo.js`、支付后端链路、`$29`/`$19` 定价、`feefact`（含 `$9.90`）与 `photoanim`；无密钥/个人数据。回滚点：`origin/main`（`c5ad7cb6`）。
 
 ## Page-G 区间
 
