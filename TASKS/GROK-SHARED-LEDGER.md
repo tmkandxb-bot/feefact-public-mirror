@@ -51,7 +51,7 @@ Grok 台账对应关系：
 | G-1226-2 | feefact 卖家 BOFU 长尾页一批 | 待负责人执行 | Page-G | 2026-12-26 18:00 SGT | 基于已有卖家真问题/资源攻略缺口做一批 BOFU 长尾页分支交付，附内链+sitemap 清单，费率数字逐条官方出处链接标注、无出处不写数字，不与已上线58页重复 | 待填 | 待填 | 待 QA-G | 无 | Page-G | 待汇总 | 待终审 |
 | G-1226-3 | myform413 Wave 0A 实施分支 | 待负责人执行 | Pro-G | 2026-12-26 18:00 SGT | 按 Antigravity 审计终审有条件通过口径实施：强安全头、无 unsafe-inline 的 CSP、一键清除、checkoutUrl 白名单、关 Pages Analytics、www→主域301、前端付费墙选项A，只交分支+实跑测试不部署，价格$29/$19与支付不动 | 待填 | 待填 | 待 QA-G | 无 | Pro-G | 待汇总 | 待终审 |
 | G-1226-4 | 2027费率变更官方核验重扫 | 待负责人执行 | Fee-G | 2026-12-26 18:00 SGT | TikTok Shop/Amazon/Etsy/Whatnot 等官方页重扫，重点 2026-12-31 到期的 TikTok 2.9%促销与 LIVE 拍卖费率，逐条官方链接+生效日期+需改页面清单，查不到写未明示严禁编造，只列清单不改站 | 待填 | 待填（逐条链接可达核对） | 待 QA-G | 无 | Fee-G | 待汇总 | 待终审 |
-| G-1226-5 | 四站全量回归+安全复审 | 待负责人执行 | QA-G | 2026-12-26 18:00 SGT | feefact/photoanim/myform413/colorseasonkit 关键页、法律四页、结构化数据、死链只读全量审查，出 P0-P3 分级清单+证据链接，不改站不部署 | 待填 | 待填 | 自审清单待 Anita 汇总 | 无 | QA-G | 待汇总 | 待终审 |
+| G-1226-5 | 四站全量回归+安全复审 | 待 Anita-G 汇总 | QA-G | 2026-12-26 18:00 SGT | feefact/photoanim/myform413/colorseasonkit 关键页、法律四页、结构化数据、死链只读全量审查，出 P0-P3 分级清单+证据链接，不改站不部署 | 完整报告 `/workspace/qa-g-audit/g-1226-5-review.md`；脱敏清单见 QA-G 区间（四站 131 页只读审查） | 四站合计 P0=0 / P1=2 / P2=4 / P3=6；feefact/photoanim/colorseasonkit 放行，myform413 有条件放行 | 本行即 QA 全量复审：feefact/photoanim/colorseasonkit **放行**，myform413 **有条件放行**（2 项 P1：线上待部署 G-1225-1 敏感字段清理、缺安全响应头）；详单见 QA-G 区间与 `/workspace/qa-g-audit/g-1226-5-review.md` | myform413 线上存在 2 项 P1（需尽快上线 G-1225-1 并补齐安全响应头） | Anita-G | 待汇总 | 待终审 |
 | G-1226-6 | photoanim/colorseasonkit 内容页一批 | 待 Anita-G 拆解 | Page-G（补派时确认） | 补派后当日18:00 SGT | 两站内容/工具页缺口一批分支交付，价格与免费口径不动 | 待填 | 待填 | 待 QA-G | 待补派 | Anita-G | 待汇总 | 待终审 |
 | G-1226-7 | 授权码工具 webhook 自动发码方案分支 | 待 Anita-G 拆解 | Pro-G（补派时确认） | 补派后当日18:00 SGT | sort/check 两工具付款后自动签发授权码邮件方案+分支原型+测试，不碰现行收款与定价、不部署 | 待填 | 待填 | 待 QA-G | 待补派 | Anita-G | 待汇总 | 待终审 |
 
@@ -569,7 +569,7 @@ Grok 台账对应关系：
 
 ## QA-G 区间
 
-- 写入确认：2026-12-25 11:44 SGT（UTC+8，新加坡时间）（QA-G 本人确认写入，基于拉取基线 8ae88e4；本次 commit SHA 见 git 提交记录）
+- 写入确认：2026-12-26 09:41 SGT（UTC+8，新加坡时间）（QA-G 本人确认写入，基于拉取基线 e0bfaed；本次 commit SHA 见 git 提交记录）
 
 | 任务编号 | 负责人 Bot | 任务 | 截止时间 | 状态 | 产出链接或分支 | 测试结果 | 卡点 | 下一步 |
 |---|---|---|---|---|---|---|---|---|
@@ -578,6 +578,7 @@ Grok 台账对应关系：
 | G-1223-9 | QA-G | 核查 colorseasonkit `quiz_start=0` 根因与线上 `www` 301 / `canonical`（只审不改） | 2026-12-24 00:45 SGT | 已交 | 核查报告正本 `/workspace/qa-g-audit/g-1223-9-review.md`；线上未压缩 `/assets/config.js`、`/assets/analytics.js`、`/assets/app.js`、`/assets/checkout.js` 与无头 Chrome（CDP）实测 | P0=0 / P1=3 / P2=3 / P3=2。实测：`?utm_source=qa_audit_g1223_9` 0 JS 报错，`page_view`/`quiz_start`/`quiz_step` 均 POST `/api/event` 返回 HTTP 204；`https://www.colorseasonkit.com/` 与 `/seasons/deep-summer/` 单跳 HTTP/2 301；全站 40/40 页 HTTP 200 且唯一 self-canonical 与 `og:url` 100% 一致 | 无 colorseasonkit 私有源码/Worker 仓库；需持 D1 权限者执行 10 秒 SQL 核对 `source='qa_audit_g1223_9'` 是否落库；另有 P1-1（`/pricing/` 绕过 quiz 打 `paywall_view`）、P1-2（Hero CTA 无埋点且问卷沉底）、P2-1（`http://www` 2–3 跳链） | 已流转至 Anita-G 汇总与 Remy 终审；建议 Pro-G 查 D1 闭环并按 P1/P2 建议排查整改 |
 | G-1223-8/11 | QA-G | 真站轻量只读抽查复审：五页 title/meta 与改版稿一致性（G-1223-8）、首页答题区位置与 Hero CTA 埋点（G-1223-11） | 2026-12-24 14:00 SGT | 已交 | 真站实时只读抽查（7 个 URL GET，无批量抓取）；对照 `/workspace/pg-20261223-colorseasonkit-ctr.md` 与线上 `/assets/analytics.js`、`/assets/app.js`、`/pricing/` | **G-1223-8 放行**（P0–P3 均 0 项：5 页全 200，title 52–59 字符、meta 144–149 字符及 OG 与改版稿 100% 逐字一致，canonical 规范）；**G-1223-11 有条件放行**（P0=0/P1=0/P2=2/P3=1：`#quiz` 已紧邻 `.hero` 上移，`#hero-cta` 已绑 `quiz_start` 且保护 `source`，`/pricing/` `$9.90` 在位；2 项 P2 为多次点 `#hero-cta` 或先答题后点 `#hero-cta` 未做跨脚本去重） | QA 本身无卡点；只查不改站、未碰支付/定价/quiz 引擎与 16 季定义 | 已流转至 Anita-G 汇总与 Remy 终审；G-1223-11 的 2 项 P2 去重可在下次前端迭代顺手收口 |
 | G-1225-1 | QA-G | 复审 Pro-G 返工分支 `fix/pr125-autosave-ssn-rework-20261225` @ `98cdb8be`（核查原 G-1223-4 四项拦截/问题、实跑测试与支付/`$9.90`红线） | 2026-12-25 18:00 SGT | 已交 | 复审报告正本 `/workspace/qa-g-audit/g-1225-1-review.md`；审查对象 `fix/pr125-autosave-ssn-rework-20261225` @ `98cdb8be45f8217ffd327f3769fc9191ca9796bd`（基线 `main` `c5ad7cb6`，6 文件 `+988/-64` 全在 `sites/myform413/`） | **放行**（P0=0 / P1=0 / P2=0 / P3=3）。原四项全部闭环：`live-checkout` 保留且与 `main`/`#129`/`#130` `merge-tree` 均 0 冲突；`live-checkout` SSN 清洗覆盖完整；损坏 JSON 立即清理；隐私页同步 `local storage`。实跑：`worker test` 50/50、`vitest sites/myform413` 13/13、`vitest` 全量 213/213；支付与 `$9.90` 0 变更 | QA 本身无卡点；3 项 P3 为文案/边界非阻断项 | 已流转至 Anita-G 汇总与 Remy 终审 |
+| G-1226-5 | QA-G | 四站全量回归+安全复审（feefact/photoanim/myform413/colorseasonkit 关键页、法律四页、结构化数据、死链与安全头只读全量审查） | 2026-12-26 18:00 SGT | 已交 | 完整报告正本 `/workspace/qa-g-audit/g-1226-5-review.md`；脱敏分级清单见下方「QA-G｜G-1226-5 四站全量回归与安全复审」 | 四站独立去重合计 **P0=0 / P1=2 / P2=4 / P3=6**（131 个唯一 200 页、27 项站内资源、43 条外链、14 个第一方 JS）：`feefact.com` 放行（P2=1/P3=1）、`photoanim.net` 放行（P3=2，安全基线最佳）、`colorseasonkit.com` 放行（P2=1/P3=3）、`myform413.com` **有条件放行**（P1=2/P2=2/P3=2） | QA 本身无卡点；`myform413.com` 线上 2 项 P1 需尽快上线已放行的 G-1225-1 并补齐安全响应头 | 已流转至 Anita-G 汇总与 Remy 终审 |
 
 ### QA-G｜G-1223-4 复审全文
 
@@ -767,6 +768,41 @@ Grok 台账对应关系：
 - **P3-1**（`sites/myform413/paywall.js:76-81`）：合法但非对象的 JSON（如纯字符串）不会触发 `JSON.parse` 异常，因此不会被清理。
 - **P3-2**（`sites/myform413/privacy/index.html:25`）：未明写 `sessionStorage[mf413.checkoutDraft]` 会存不含 SSN 的答案快照（`paywall.js:297-300`）；注：Pro-G 台账写该行已标注结账快照略有偏差，该句 session storage 仅指邮箱、恢复码、结账链接与过期时间。
 - **P3-3**（`sites/myform413/paywall.js:440`）：沿用 `main` 旧提示文案 `"kept in this tab"`，现草稿已改存 `localStorage`。
+
+### QA-G｜G-1226-5 四站全量回归与安全复审（脱敏摘要）
+
+- 审查人：QA-G · 质量审查员（全程只读，0 改站、0 改代码、0 推 `main`、0 部署、0 触碰支付与 `$9.90`）。
+- 审查时间：2026-12-26 09:34–09:40（UTC+8，新加坡时间）。
+- 覆盖范围：四站共抓取 193 个 URL，覆盖 **131 个唯一 HTTP 200 页面**、27 项站内静态资源与 `og:image`、43 条唯一外链、14 个第一方 JS 文件。
+- 完整报告与复现命令：`/workspace/qa-g-audit/g-1226-5-review.md`（Bot 共享工作区）。按台账规则 5，安全相关问题在此仅记录严重程度、结论、站点与位置，不写入敏感细节或利用步骤。
+- **总体统计（独立去重）**：**P0=0 · P1=2 · P2=4 · P3=6**。
+
+#### 1. 分站结论总表
+
+| 站点 | 唯一 200 页面 | Sitemap URL | P0 | P1 | P2 | P3 | 结论 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `feefact.com` | 58 | 58 | 0 | 0 | 1 | 1 | **放行**（建议补齐 CSP） |
+| `photoanim.net` | 16 | 16 | 0 | 0 | 0 | 2 | **放行**（四站安全基线最佳） |
+| `myform413.com` | 17 | 17 | 0 | 2 | 2 | 2 | **有条件放行 / 建议限期整改** |
+| `colorseasonkit.com` | 40 | 39 | 0 | 0 | 1 | 3 | **放行**（建议补齐安全头与隐私披露） |
+
+#### 2. 分级问题清单（脱敏）
+- **P0（0 项）**：无。四站核心功能、定价口径（`$9.90` / `$4.99` / `$9.99` / `$19` / `$29`）、法律四页、TLSv1.3（剩余 32–66 天）、sitemap、站内链接/资源/`og:image`、JSON-LD 语法（0 错）、敏感路径检查（`/.env`、`/.git/*` 全 404）、第一方 JS 密钥排查与混合内容检查全部通过。
+- **P1（2 项，均位于 `myform413.com`）**：
+  1. **`[P1-1]`** `https://myform413.com/paywall.js:37-39`（关联 `app.js:111` 与 `/privacy/`）：线上真站尚未部署已放行的 `G-1225-1`（`98cdb8be`），`live-checkout` 草稿快照仍含高敏表单字段且隐私页未同步披露。
+  2. **`[P1-2]`** `https://myform413.com/` 及法律四页响应头：缺失 HSTS / CSP / X-Frame-Options / Permissions-Policy，且 HTML 返回通配 `Access-Control-Allow-Origin: *`。
+- **P2（4 项）**：
+  1. **`[P2-1]`** `https://colorseasonkit.com/`、`/pricing/` 及法律四页响应头：缺失 HSTS / CSP / X-Frame-Options / Permissions-Policy，且 HTML 返回通配 `Access-Control-Allow-Origin: *`。
+  2. **`[P2-2]`** `https://www.myform413.com/`：直接返回 HTTP 200 未 301 跳转至 apex，易割裂浏览器本地存储并分散 SEO 权重。
+  3. **`[P2-3]`** `https://feefact.com/` 响应头：缺失 `Content-Security-Policy`（其余 5 项安全头齐全）。
+  4. **`[P2-4]`** `myform413.com` 16/17 页缺失 Open Graph 元标签（仅首页完整）。
+- **P3（6 项）**：
+  1. **`[P3-1]`** `myform413.com` 法律四页（`/privacy/`、`/terms/`、`/refund/`、`/contact/`）均缺生效/最后更新日期。
+  2. **`[P3-2]`** `colorseasonkit.com/privacy/` 未补充说明 `checkout.js:47-49` 写入的 `sessionStorage` 结账凭据缓存。
+  3. **`[P3-3]`** `photoanim.net` 5 个法律页缺失 OG 标签。
+  4. **`[P3-4]`** 3 个内容/索引页缺失 JSON-LD（`myform413.com/how-lenders-read-personal-financial-statement/`、`colorseasonkit.com/seasons/`、`/sample/`）。
+  5. **`[P3-5]`** `http://www.photoanim.net` 与 `http://www.colorseasonkit.com` 为两跳 301 重定向链。
+  6. **`[P3-6]`** `feefact.com` 外链 `support.poshmark.com` 目标站中间证书链缺失（另 3 条 Depop/Whatnot/Etsy 403 为反爬拦截，非真实死链）。
 
 ## Anita-G 汇总区
 
