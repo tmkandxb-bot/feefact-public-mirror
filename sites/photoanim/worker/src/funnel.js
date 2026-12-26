@@ -6,6 +6,42 @@ const ALLOWED_EVENTS = new Set(['visit', 'tool_use', 'checkout_click']);
 const ALLOWED_META_KEYS = new Set(['tool', 'mode', 'plan', 'count', 'provider']);
 const ALLOWED_UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
 
+// Origin allowlist + simple per-IP rate limit for /api/event (pre-merge P2 fix).
+// Browsers always send Origin on same-origin POSTs (fetch/sendBeacon), so a
+// missing or foreign Origin is rejected. The in-memory limiter is per-isolate
+// best-effort abuse damping for analytics only; it never blocks checkout.
+const EVENT_SITE_ORIGINS = new Set(['https://photoanim.net', 'https://www.photoanim.net']);
+const EVENT_PREVIEW_ORIGIN_RE = /^https:\/\/(?:[a-z0-9-]+\.)?photoanim(?:-[a-z0-9-]+)?\.pages\.dev$/i;
+const EVENT_RATE_LIMIT = 60; // events per IP per minute
+const EVENT_RATE_WINDOW_MS = 60 * 1000;
+const eventRateBuckets = new Map();
+
+function isAllowedEventOrigin(request, env) {
+  const origin = request.headers.get('Origin') || '';
+  if (!origin) return false;
+  const configured = String((env && env.SITE_ORIGIN) || '').replace(/\/$/, '');
+  if (configured && origin === configured) return true;
+  if (EVENT_SITE_ORIGINS.has(origin)) return true;
+  return EVENT_PREVIEW_ORIGIN_RE.test(origin);
+}
+
+function isEventRateLimited(request, nowMs = Date.now()) {
+  const ip = request.headers.get('CF-Connecting-IP') ||
+    (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim() || 'unknown';
+  if (eventRateBuckets.size > 5000) {
+    for (const [key, bucket] of eventRateBuckets) {
+      if (nowMs - bucket.windowStart >= EVENT_RATE_WINDOW_MS) eventRateBuckets.delete(key);
+    }
+  }
+  let bucket = eventRateBuckets.get(ip);
+  if (!bucket || nowMs - bucket.windowStart >= EVENT_RATE_WINDOW_MS) {
+    bucket = { windowStart: nowMs, count: 0 };
+    eventRateBuckets.set(ip, bucket);
+  }
+  bucket.count += 1;
+  return bucket.count > EVENT_RATE_LIMIT;
+}
+
 function sliceCodePoints(value, maxLen) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
@@ -117,6 +153,12 @@ async function persistEvent(env, row) {
 
 export async function handleEvent(request, env, { json, ctx } = {}) {
   const reply = (data, status) => json(data, status, request, env);
+  if (!isAllowedEventOrigin(request, env)) {
+    return reply({ error: 'Origin not allowed.' }, 403);
+  }
+  if (isEventRateLimited(request)) {
+    return reply({ error: 'Too many events. Try again later.' }, 429);
+  }
   let body;
   try {
     body = await request.json();

@@ -7,7 +7,7 @@ import worker from '../src/index.js';
 import { d1 } from './d1-shim.js';
 
 const clientScript = fs.readFileSync(new URL('../../assets/funnel.js', import.meta.url), 'utf8');
-const migrationSql = fs.readFileSync(new URL('../migrations/0003_funnel_events.sql', import.meta.url), 'utf8');
+const migrationSql = fs.readFileSync(new URL('../migrations/0004_funnel_events.sql', import.meta.url), 'utf8');
 
 test('POST /api/event accepts visit, tool_use, checkout_click with 202 and sanitizes PII', async () => {
   const env = { DB: d1(), SITE_ORIGIN: 'https://photoanim.net' };
@@ -51,14 +51,14 @@ test('POST /api/event rejects paid, unknown events, invalid JSON, and GET method
   const env = { DB: d1(), SITE_ORIGIN: 'https://photoanim.net' };
   const badPaid = await worker.fetch(new Request('https://photoanim.net/api/event', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: 'https://photoanim.net' },
     body: JSON.stringify({ event: 'paid' }),
   }), env);
   assert.equal(badPaid.status, 400);
 
   const badUnknown = await worker.fetch(new Request('https://photoanim.net/api/event', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: 'https://photoanim.net' },
     body: JSON.stringify({ event: 'bogus_event' }),
   }), env);
   assert.equal(badUnknown.status, 400);
@@ -73,7 +73,7 @@ test('POST /api/event uses ctx.waitUntil for non-blocking async persistence and 
   const env = { DB: d1(), SITE_ORIGIN: 'https://photoanim.net' };
   const res = await worker.fetch(new Request('https://photoanim.net/api/event', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: 'https://photoanim.net' },
     body: JSON.stringify({ event: 'visit', page_path: '/' }),
   }), env, ctx);
   assert.equal(res.status, 202);
@@ -85,13 +85,13 @@ test('POST /api/event uses ctx.waitUntil for non-blocking async persistence and 
   const brokenEnv = { DB: { prepare() { throw new Error('D1 down'); } }, SITE_ORIGIN: 'https://photoanim.net' };
   const res2 = await worker.fetch(new Request('https://photoanim.net/api/event', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: 'https://photoanim.net' },
     body: JSON.stringify({ event: 'visit', page_path: '/' }),
   }), brokenEnv);
   assert.equal(res2.status, 202);
 });
 
-test('0003_funnel_events.sql migration applies cleanly without altering orders table', () => {
+test('0004_funnel_events.sql migration applies cleanly without altering orders table', () => {
   const db = new DatabaseSync(':memory:');
   db.exec(migrationSql);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
@@ -177,4 +177,23 @@ test('client assets/funnel.js silently swallows storage and network errors', () 
     });
     for (const fn of scheduled) fn();
   });
+});
+
+test('POST /api/event rejects missing or foreign Origin with 403 and rate-limits per IP with 429', async () => {
+  const env = { DB: d1(), SITE_ORIGIN: 'https://photoanim.net' };
+  const post = (headers) => worker.fetch(new Request('https://photoanim.net/api/event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ event: 'visit', page_path: '/' }),
+  }), env);
+
+  assert.equal((await post({})).status, 403);
+  assert.equal((await post({ Origin: 'https://evil.example.com' })).status, 403);
+  assert.equal((await post({ Origin: 'https://www.photoanim.net' })).status, 202);
+
+  let last;
+  for (let i = 0; i < 61; i++) {
+    last = await post({ Origin: 'https://photoanim.net', 'CF-Connecting-IP': '203.0.113.99' });
+  }
+  assert.equal(last.status, 429);
 });

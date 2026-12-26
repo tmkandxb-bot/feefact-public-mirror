@@ -23,7 +23,7 @@ test('POST /api/event accepts visit, tool_use, checkout_click with 202 and sanit
   for (const ev of ['visit', 'tool_use', 'checkout_click']) {
     const res = await worker.fetch(new Request('https://myform413.com/api/event', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Origin: 'https://myform413.com' },
       body: JSON.stringify({
         event: ev,
         page_path: '/?secret=123#hash',
@@ -56,21 +56,21 @@ test('POST /api/event rejects paid, unknown events, invalid JSON, and GET method
   const env = { DB: d1() };
   const badPaid = await worker.fetch(new Request('https://myform413.com/api/event', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: 'https://myform413.com' },
     body: JSON.stringify({ event: 'paid' }),
   }), env);
   assert.equal(badPaid.status, 400);
 
   const badUnknown = await worker.fetch(new Request('https://myform413.com/api/event', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: 'https://myform413.com' },
     body: JSON.stringify({ event: 'bogus' }),
   }), env);
   assert.equal(badUnknown.status, 400);
 
   const badJson = await worker.fetch(new Request('https://myform413.com/api/event', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: 'https://myform413.com' },
     body: '{bad',
   }), env);
   assert.equal(badJson.status, 400);
@@ -85,7 +85,7 @@ test('POST /api/event uses ctx.waitUntil for non-blocking async persistence and 
   const env = { DB: d1() };
   const res = await worker.fetch(new Request('https://myform413.com/api/event', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: 'https://myform413.com' },
     body: JSON.stringify({ event: 'visit', page_path: '/' }),
   }), env, ctx);
   assert.equal(res.status, 202);
@@ -98,7 +98,7 @@ test('POST /api/event uses ctx.waitUntil for non-blocking async persistence and 
   const brokenEnv = { DB: { prepare() { throw new Error('D1 down'); } } };
   const res2 = await worker.fetch(new Request('https://myform413.com/api/event', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: 'https://myform413.com' },
     body: JSON.stringify({ event: 'visit', page_path: '/' }),
   }), brokenEnv);
   assert.equal(res2.status, 202);
@@ -256,4 +256,23 @@ test('client funnel.js silently swallows sendBeacon/fetch/localStorage failures'
     });
     for (const fn of scheduled) fn();
   });
+});
+
+test('POST /api/event rejects missing or foreign Origin with 403 and rate-limits per IP with 429', async () => {
+  const env = { DB: d1(), SITE_ORIGIN: 'https://myform413.com' };
+  const post = (headers) => worker.fetch(new Request('https://myform413.com/api/event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ event: 'visit', page_path: '/' }),
+  }), env);
+
+  assert.equal((await post({})).status, 403);
+  assert.equal((await post({ Origin: 'https://evil.example.com' })).status, 403);
+  assert.equal((await post({ Origin: 'https://www.myform413.com' })).status, 202);
+
+  let last;
+  for (let i = 0; i < 61; i++) {
+    last = await post({ Origin: 'https://myform413.com', 'CF-Connecting-IP': '203.0.113.99' });
+  }
+  assert.equal(last.status, 429);
 });
