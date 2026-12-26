@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { amazonChecked, amazonDimensionalWeightOz, amazonClosingFeeCategories, amazonFba, amazonMediaClosingFee, amazonPlans, amazonReferralCategories, amazonRefundAdmin, amazonSources, calcAmazonReferralFee, compareFeeStacks, tiktokSources, vsAmazonExample, type FeeSource } from "../../lib/amazon";
+import { amazonChecked, amazonCouponExample, amazonCouponFees, amazonDimensionalWeightOz, amazonClosingFeeCategories, amazonFba, amazonMediaClosingFee, amazonPlans, amazonReferralCategories, amazonRefundAdmin, amazonSources, calcAmazonCouponFee, calcAmazonReferralFee, compareFeeStacks, tiktokSources, vsAmazonExample, type FeeSource } from "../../lib/amazon";
 import { highValuePromo as promo, highValueThresholds } from "../../lib/feeChanges";
 import { fbtFeePerUnit, fbtRateCard } from "../../lib/fbt";
 import { formatMoney, tiktokShopRefund as refund, tiktokShopUsReferral as referral } from "../../lib/fees";
@@ -28,6 +28,9 @@ const cap = whole(refund.capPerSku);
 const amazonShare = percent(amazonRefundAdmin.adminShareOfReferral);
 const amazonCap = whole(amazonRefundAdmin.cap);
 const [exemptA, exemptB] = refund.exemptions;
+const couponExampleSales = amazonCouponExample.effectivePrice * amazonCouponExample.redeemedUnits;
+const couponExampleFee = calcAmazonCouponFee(couponExampleSales);
+const couponExampleReferral = Math.round(amazonCouponExample.effectivePrice * amazonCouponExample.categoryRate * 100) / 100;
 
 export const metadata: Metadata = {
   title: "TikTok Shop vs Amazon Fees (2026) | FeeFact",
@@ -43,6 +46,10 @@ const faqs = [
   { question: "Are FBA fees higher during the holidays?", answer: `Yes. Amazon's holiday peak fulfillment fees apply from October 15, 2026 to January 14, 2027, and the fee is charged when the shipment leaves the fulfillment center. For a ${fbaTier.sizeTier.toLowerCase()} item of ${fbaTier.weight} priced ${amazonFba.priceBand}, the fee is ${money(exampleTier.peak2026)} during the peak, against ${money(exampleTier.nonPeak2026)} before it and ${money(exampleTier.nonPeak2027)} from January 15, 2027. Since ${amazonFba.surchargeSince}, a ${surcharge} fuel and logistics-related surcharge is added. It is calculated on the FBA fulfillment fee, not on the sale price, so it applies to the peak and 2027 rates, and to the 2026 non-peak rate only from that date.` },
   { question: "Does TikTok Shop's FBT fee depend on how many units are in the order?", answer: `Yes. You look up the Fulfilled by TikTok fee by billable weight and by the number of units in the order: 1, 2, 3, or 4 or more. The per-unit fee can fall or stay the same as the order gets larger. At ${fbaTier.weight} it is ${money(tiktok.fulfillment)} for 1 unit and ${money(fbtFeePerUnit(weightOz / 16, 4)!)} for 4 or more. At 4+ to 5 lb it is ${money(fbtFeePerUnit(5, 3)!)} for both 3 units and 4 or more, and for items over 15 lb the card lists the same fee for every order size. The worked example on this page uses the 1 unit rate.` },
   { question: "Which platform should I sell on?", answer: "TikTok Shop vs Amazon fees cannot answer that alone. They show what each platform takes from a sale; they do not show how many sales you will make or what you will spend on ads or creators to get them. Run your own price, weight and category through both stacks, then add your product, advertising and commission costs." },
+  {
+    question: "On Amazon US, is a straight price cut cheaper in fees than running a coupon?",
+    answer: "On coupon fees alone, yes: per Amazon Global Selling's announcement effective November 5, 2025, US coupons charge a $5 fixed upfront fee per coupon plus 2.5% of redeemed coupon sales (up to a $2,000 cap). On referral fees, an October 12, 2026 Amazon Seller Forums reply (_Amazon account) states referral fees are calculated on the post-coupon price—meaning the same dollar discount carries the same referral fee either way, though sellers should confirm the current fee table inside Seller Central.",
+  },
 ];
 const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
@@ -66,6 +73,10 @@ const stack: { layer: string; tiktok: string; amazon: string }[] = [
   { layer: "Refund administration fee", tiktok: `${share} of the referral fee, capped at ${cap} per SKU; two kinds of refund are exempt`, amazon: `Full refund of a product that is not a book, music, video or DVD item: lesser of ${amazonCap} or ${amazonShare} of the referral fee. Full refund of those media items: ${money(amazonRefundAdmin.fullRefundMediaFee)}` },
   { layer: "Creator or affiliate commission", tiktok: "Optional; the seller sets the rate", amazon: "Not part of Amazon's selling fee schedule" },
 ];
+
+function ScrollHint() {
+  return <p data-scroll-hint className="mt-4 text-xs text-slate-500 sm:hidden">Scroll horizontally to see all columns →</p>;
+}
 
 export default function VsAmazonFeesPage() {
   return <main className="mx-auto max-w-5xl px-6 py-12 sm:py-16">
@@ -161,6 +172,28 @@ export default function VsAmazonFeesPage() {
         <li><strong className="text-slate-900">Sales volume.</strong> A lower fee does not help if the product does not sell there. Fee tables say nothing about demand.</li>
       </ul>
       <p className={body}>FeeFact has no batch tool for TikTok Shop vs Amazon fees. To estimate TikTok Shop profit for a catalog rather than one item, use the <Link className={link} href="/tools/batch-sku-profit">batch SKU profit calculator</Link>, or start with the <Link className={link} href="/">TikTok Shop profit calculator</Link> using your real commission and ad numbers. Both tools cover TikTok Shop only; work out Amazon fees separately from the tables above.</p>
+    </section>
+
+
+    <section id="amazon-price-cut-vs-coupon" className="mt-10 rounded-2xl border bg-white p-6 sm:p-8" aria-labelledby="amazon-coupon-heading">
+      <div className="inline-flex items-center rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800 border border-indigo-200">Official Coupon Fee + Illustrative Example</div>
+      <h2 id="amazon-coupon-heading" className="mt-3 text-2xl font-bold">Amazon price cut vs. coupon: how the fees compare</h2>
+      <p className="mt-4 leading-relaxed text-slate-700"><strong>Official Amazon US coupon fee (effective {amazonCouponFees.effectiveDate}):</strong> Per <a className="font-semibold text-indigo-700 underline" href={amazonCouponFees.announcementUrl} rel="noopener noreferrer" target="_blank">Amazon Global Selling&apos;s Coupon Fee Adjustment announcement</a>, US coupons created on or after {amazonCouponFees.effectiveDate} incur a <strong>{money(amazonCouponFees.upfrontPerCoupon)} fixed upfront fee per coupon</strong> plus <strong>{percent(amazonCouponFees.redemptionSalesRate)} of redeemed coupon sales</strong>, capped at <strong>{money(amazonCouponFees.maxVariablePerCoupon)}</strong>. The upfront fee applies even with zero redemptions; canceling before launch carries no fee, while canceling mid-run charges the full fee. These fees are separate from your buyer discount budget (see also <a className="font-semibold text-indigo-700 underline" href={amazonCouponFees.promotionsGuideUrl} rel="noopener noreferrer" target="_blank">Amazon Seller Promotions Guide</a>; always confirm active fees inside Seller Central).</p>
+      <p className="mt-4 leading-relaxed text-slate-700"><strong>Referral fee base (evidence note):</strong> Amazon&apos;s public <a className="font-semibold text-indigo-700 underline" href={amazonSources.pricing.url} rel="noopener noreferrer" target="_blank">Pricing page</a> states referral fees apply to total sales price, while Seller Central&apos;s detailed promotion fee table sits behind a login wall. In an <a className="font-semibold text-indigo-700 underline" href={amazonCouponFees.forumReplyUrl} rel="noopener noreferrer" target="_blank">Amazon Seller Forums reply ({amazonCouponFees.forumReplyDate}, username Jameson_Amazon)</a>, the reply states: <em>&ldquo;The referral fee is calculated on the total sales price after the coupon is applied.&rdquo;</em> Treat this as an official forum reply rather than a publicly readable fee-table excerpt, and confirm in Seller Central.</p>
+      <p className="mt-4 leading-relaxed text-slate-700"><strong>Illustrative Example (Example Scenario):</strong> Reducing a {money(amazonCouponExample.listPrice)} item by {money(amazonCouponExample.discount)} so the buyer pays {money(amazonCouponExample.effectivePrice)} across {amazonCouponExample.redeemedUnits} units in a {percent(amazonCouponExample.categoryRate)} category:</p>
+      <ScrollHint />
+      <div className="mt-2 overflow-x-auto"><table className="w-full text-left text-sm">
+        <caption className="sr-only">Illustrative comparison of an Amazon straight price cut versus a coupon</caption>
+        <thead><tr className="border-b text-slate-500"><td /><th scope="col" className="py-2 pl-4 text-right">Straight price cut ({money(amazonCouponExample.effectivePrice)})</th><th scope="col" className="py-2 pl-4 text-right">{money(amazonCouponExample.discount)} Coupon ({amazonCouponExample.redeemedUnits} redemptions)</th></tr></thead>
+        <tbody>
+          <tr className="border-b"><th scope="row" className="py-2 font-normal">Buyer pays per unit</th><td className="py-2 pl-4 text-right tabular-nums">{money(amazonCouponExample.effectivePrice)}</td><td className="py-2 pl-4 text-right tabular-nums">{money(amazonCouponExample.effectivePrice)}</td></tr>
+          <tr className="border-b"><th scope="row" className="py-2 font-normal">Referral fee per unit ({percent(amazonCouponExample.categoryRate)}, per forum reply)</th><td className="py-2 pl-4 text-right tabular-nums">{money(couponExampleReferral)}</td><td className="py-2 pl-4 text-right tabular-nums">{money(couponExampleReferral)}</td></tr>
+          <tr className="border-b"><th scope="row" className="py-2 font-normal">Coupon upfront fee (official US rule)</th><td className="py-2 pl-4 text-right tabular-nums">$0.00</td><td className="py-2 pl-4 text-right tabular-nums">{money(couponExampleFee.upfront)}</td></tr>
+          <tr className="border-b"><th scope="row" className="py-2 font-normal">Coupon variable fee (2.5% &times; {money(couponExampleSales)} example sales)</th><td className="py-2 pl-4 text-right tabular-nums">$0.00</td><td className="py-2 pl-4 text-right tabular-nums">{money(couponExampleFee.variable)}</td></tr>
+          <tr className="font-semibold"><th scope="row" className="py-2 font-semibold">Extra coupon fee over {amazonCouponExample.redeemedUnits} units</th><td className="py-2 pl-4 text-right tabular-nums">$0.00</td><td className="py-2 pl-4 text-right tabular-nums">{money(couponExampleFee.total)}</td></tr>
+        </tbody>
+      </table></div>
+      <p className="mt-4 text-sm text-slate-600">Takeaway: under the forum reply&apos;s post-coupon referral-fee rule, a coupon only pays off if its green badge and search visibility generate enough extra conversion to cover the {money(amazonCouponFees.upfrontPerCoupon)} + {percent(amazonCouponFees.redemptionSalesRate)} coupon fee. For TikTok Shop&apos;s platform-managed promotion fees, see <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-smart-promotion-fee">TikTok Shop Smart Promotion fees</Link>.</p>
     </section>
 
     <section className="mt-14 max-w-3xl" aria-labelledby="faq-heading"><h2 id="faq-heading" className="text-2xl font-bold">TikTok Shop vs Amazon fees: frequently asked questions</h2>{faqs.map(faq => <div key={faq.question} className="mt-6"><h3 className="font-semibold">{faq.question}</h3><p className="mt-2 leading-relaxed text-slate-600">{faq.answer}</p></div>)}</section>

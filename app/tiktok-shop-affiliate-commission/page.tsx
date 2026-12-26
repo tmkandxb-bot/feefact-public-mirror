@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { affiliate, calcAffiliateStack, categoryBenchmarks } from "../../lib/affiliate";
+import { affiliate, calcAffiliateStack, calcAmortizedVideoCost, calcLtvCommission, categoryBenchmarks, creatorVideoCostExample, ltvCommissionExample } from "../../lib/affiliate";
 import { formatMoney } from "../../lib/fees";
 
 const percent = (rate: number) => `${Number((rate * 100).toFixed(2))}%`;
@@ -26,11 +26,23 @@ const faqs = [
   { question: "Does TikTok Shop set a commission rate for my category?", answer: "No. There is no official affiliate commission rate for any category. The category table on this page shows seller-set example ranges to help you think about your own number; none of them is a TikTok Shop rate." },
   { question: "What commission should I offer?", answer: `There is no universal right number. Start from your margin: subtract the referral fee (${referral} official US baseline) and your per-order shipping and ad costs from your gross margin, and offer less than what remains.` },
   { question: "Do I pay commission on every order?", answer: "No, only on orders attributed to a creator's affiliate promotion. Orders from your own videos, your shop page or ads carry the referral fee but no creator commission." },
+  {
+    question: "How does affiliate commission affect profit when customers buy repeatedly (LTV)?",
+    answer: "If an affiliate program pays commission only on the first order, a 15% commission on a £10 first order (£1.50) equals just 3.75% of a £40 four-order LTV. If commission is paid on every repeat order as well, it stays 15% (£6.00) across the full £40 LTV. Confirm your program's new-vs-returning buyer attribution rules in Seller Center before setting commission rates.",
+  },
+  {
+    question: "How should I factor fixed creator video production costs into affiliate profit?",
+    answer: "Divide the fixed cost per video (production, retainer, or samples) by the number of orders that video generates, then add that per-order amount alongside your referral fee and affiliate commission. Also note that TikTok Shop's Smart Promotion FAQ states a single order can be attributed to ads, creators, and Smart Promotions at the same time, so evaluate store-level margin rather than relying on one attribution report alone.",
+  },
 ];
 const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
 const th = "py-3 pr-4";
 const td = "py-4 pr-4 align-top";
+
+function ScrollHint() {
+  return <p data-scroll-hint className="mt-4 text-xs text-slate-500 sm:hidden">Scroll horizontally to see all columns →</p>;
+}
 
 export default function AffiliateCommissionPage() {
   return <main className="mx-auto max-w-5xl px-6 py-12 sm:py-16">
@@ -111,6 +123,42 @@ export default function AffiliateCommissionPage() {
         </tbody>
       </table>
       <p className="mt-6 leading-relaxed text-slate-600">At a {percent(commissions[1])} example commission this product nets {signed(netAt(commissions[1]))} per creator-driven order; at {percent(commissions[0])} it still nets {signed(netAt(commissions[0]))}. Without any creator it nets just {money(room)}. The lesson is not &quot;never use creators&quot;. It is that the commission you can afford is whatever is left after the referral fee and your real costs, and on a thin-margin product that can be close to zero, whatever other sellers in your category offer.</p>
+    </section>
+
+
+    <section id="first-order-vs-ltv-commission" className="mt-12 rounded-2xl border bg-white p-6 sm:p-8" aria-labelledby="ltv-heading">
+      <div className="inline-flex items-center rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800 border border-indigo-200">Illustrative Example · First-Order vs. Customer LTV</div>
+      <h2 id="ltv-heading" className="mt-3 text-2xl font-bold">New vs. returning buyers: first-order commission vs. LTV</h2>
+      <p className="mt-4 leading-relaxed text-slate-700">Sellers with consumables or repeat buyers often worry about paying affiliate commission on returning customers. Because new-vs-returning buyer eligibility depends on your marketplace and affiliate plan settings (check your Seller Center affiliate terms—this page does not assume a universal rule across markets), model both cases before setting your rate.</p>
+      <p className="mt-4 leading-relaxed text-slate-700"><strong>Illustrative Example (Example Scenario):</strong> A {ltvCommissionExample.currencySymbol}{ltvCommissionExample.firstOrderValue.toFixed(2)} first order with {ltvCommissionExample.currencySymbol}{ltvCommissionExample.ltv.toFixed(2)} customer lifetime value ({ltvCommissionExample.totalOrders} orders) at an illustrative {(ltvCommissionExample.commissionRate * 100).toFixed(0)}% commission rate:</p>
+      {(() => {
+        const ltvMath = calcLtvCommission(ltvCommissionExample.firstOrderValue, ltvCommissionExample.totalOrders, ltvCommissionExample.commissionRate);
+        const sym = ltvCommissionExample.currencySymbol;
+        return <><ScrollHint /><div className="mt-2 overflow-x-auto"><table className="w-full text-left text-sm">
+          <caption className="sr-only">Illustrative first-order only versus all-orders affiliate commission on £40 LTV</caption>
+          <thead><tr className="border-b text-slate-500"><th scope="col" className="py-2 pr-4">Commission scope (example)</th><th scope="col" className="py-2 pl-4 text-right">Total commission paid</th><th scope="col" className="py-2 pl-4 text-right">Effective % of {sym}{ltvMath.ltv.toFixed(2)} LTV</th></tr></thead>
+          <tbody>
+            <tr className="border-b"><th scope="row" className="py-3 pr-4 font-normal">Paid on first order only ({sym}{ltvCommissionExample.firstOrderValue.toFixed(2)})</th><td className="py-3 pl-4 text-right tabular-nums">{sym}{ltvMath.firstOrderOnlyCommission.toFixed(2)}</td><td className="py-3 pl-4 text-right tabular-nums">{(ltvMath.firstOrderEffectiveLtvRate * 100).toFixed(2)}%</td></tr>
+            <tr><th scope="row" className="py-3 pr-4 font-normal">Paid on all {ltvCommissionExample.totalOrders} orders ({sym}{ltvMath.ltv.toFixed(2)} LTV)</th><td className="py-3 pl-4 text-right tabular-nums">{sym}{ltvMath.allOrdersCommission.toFixed(2)}</td><td className="py-3 pl-4 text-right tabular-nums">{(ltvMath.allOrdersEffectiveLtvRate * 100).toFixed(2)}%</td></tr>
+          </tbody>
+        </table></div></>;
+      })()}
+      <p className="mt-4 text-sm text-slate-600">If your plan cannot separate new vs. returning buyers, budget using the &ldquo;all orders&rdquo; row so repeat purchases do not quietly erode your margin. For paid-ad payback math, see <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-break-even-roas">Break-even ROAS &amp; max CAC</Link>.</p>
+    </section>
+
+    <section id="creator-video-cost-and-attribution" className="mt-10 rounded-2xl border bg-white p-6 sm:p-8" aria-labelledby="video-cost-heading">
+      <div className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 border border-amber-200">Illustrative Example · Video Cost Amortization &amp; Attribution</div>
+      <h2 id="video-cost-heading" className="mt-3 text-2xl font-bold">Amortizing creator video costs (e.g., $92/video) and attribution overlap</h2>
+      <p className="mt-4 leading-relaxed text-slate-700">When you pay retainers, production costs, or sample seeding on top of affiliate commission, treat that upfront spend as a fixed cost amortized across the orders the video actually produces. <strong>Illustrative Example:</strong> at <strong>${creatorVideoCostExample.videoCost.toFixed(2)}</strong> per creator video:</p>
+      <ScrollHint />
+      <div className="mt-2 overflow-x-auto"><table className="w-full text-left text-sm">
+        <caption className="sr-only">Illustrative $92 creator video cost amortized per order</caption>
+        <thead><tr className="border-b text-slate-500"><th scope="col" className="py-2 pr-4">Orders attributed to that video (example)</th><th scope="col" className="py-2 pl-4 text-right">Amortized video cost per order</th></tr></thead>
+        <tbody>
+          {creatorVideoCostExample.orderCounts.map(count => <tr key={count} className="border-b last:border-0"><th scope="row" className="py-2 pr-4 font-normal">{count} orders</th><td className="py-2 pl-4 text-right tabular-nums">${calcAmortizedVideoCost(creatorVideoCostExample.videoCost, count).toFixed(2)} / order</td></tr>)}
+        </tbody>
+      </table></div>
+      <p className="mt-4 leading-relaxed text-slate-700"><strong>Attribution caveat (official note):</strong> Attribution rules are not uniform across channels—even TikTok Shop&apos;s own <a className="font-semibold text-indigo-700 underline" href="https://seller-us.tiktok.com/university/essay?knowledge_id=4827354015483691&lang=en" rel="noopener noreferrer" target="_blank">US Smart Promotion FAQ</a> notes that a single order can be attributed simultaneously to ads, creators, and Smart Promotions. Always verify total video spend + commissions + ad spend against store-level contribution margin rather than trusting a single dashboard&apos;s revenue attribution.</p>
     </section>
 
     <section className="mt-14 max-w-3xl" aria-labelledby="faq-heading"><h2 id="faq-heading" className="text-2xl font-bold">Frequently asked questions</h2>{faqs.map(faq => <div key={faq.question} className="mt-6"><h3 className="font-semibold">{faq.question}</h3><p className="mt-2 leading-relaxed text-slate-600">{faq.answer}</p></div>)}</section>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareSellerShippedWithFbt, compareShippingInversion, keptAfterShipping, priceToKeep, shippingExample, shippingInversionExample } from "./shipping";
+import { compareLowTicketShipping, compareSellerShippedWithFbt, compareShippingInversion, keptAfterShipping, priceToKeep, shippingExample, shippingInversionExample } from "./shipping";
 
 describe("shipping fee profit math", () => {
   it("counts buyer-paid shipping in the referral fee base, not seller carrier cost", () => {
@@ -44,5 +44,27 @@ describe("shipping fee profit math", () => {
     expect(result.cutOnly).toEqual({ collected: 23.5, referralFee: 1.41, shippingCost: 8.5, kept: 13.59 });
     expect(result.cutOnlyReferralDiff).toBe(0.15);
     expect(result.cutOnlyKeptDrop).toBe(2.35);
+  });
+});
+
+
+describe("compareLowTicketShipping", () => {
+  it("produces the exact same referral fee and net when buyer total is unchanged ($15.00)", () => {
+    const { freeShipping, sameTotalBuyerPaid, unchangedPricePlusShipping } = compareLowTicketShipping(0.06);
+    expect(freeShipping.collected).toBe(15);
+    expect(sameTotalBuyerPaid.collected).toBe(15);
+    expect(freeShipping.referralFee).toBe(0.9);
+    expect(sameTotalBuyerPaid.referralFee).toBe(0.9);
+    expect(freeShipping.net).toBe(3);
+    expect(sameTotalBuyerPaid.net).toBe(3);
+    expect(unchangedPricePlusShipping.collected).toBe(18.99);
+    expect(unchangedPricePlusShipping.referralFee).toBe(1.14);
+    expect(unchangedPricePlusShipping.net).toBe(6.75);
+  });
+
+  it("supports the Q4 LIVE Auction 4% rate as a parameter", () => {
+    const res = keptAfterShipping({ price: 15, shippingCost: 3.99, referralRate: 0.04 });
+    expect(res.referralFee).toBe(0.6);
+    expect(res.kept).toBe(10.41);
   });
 });
