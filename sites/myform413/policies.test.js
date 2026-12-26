@@ -39,8 +39,10 @@ it("explains MyForm413 data handling and order record deletion", () => {
   expect(privacy).toContain("Your browser sends the original recovery code to our server when you create a checkout, check your order status, or restore a download.");
   expect(privacy).toContain("Cloudflare D1) stores only the SHA-256 hash of the code");
   expect(privacy).toContain("session storage");
-  expect(privacy).toContain("save a draft of your answers in session storage as you edit the form, even before you start checkout");
-  expect(privacy).toContain("local storage keeps order IDs and recovery codes");
+  expect(privacy).toContain("save a draft of your answers in local storage as you edit the form, even before you start checkout");
+  expect(privacy).toContain("The draft does not include your Social Security number.");
+  expect(privacy).toContain("local storage also keeps order IDs and recovery codes");
+  expect(privacy).not.toContain("save a draft of your answers in session storage");
   expect(privacy).toContain("Waffo, our payment processor");
   expect(privacy).toContain("a buyer email in its payment notification (webhook), we use it to match the payment to an order and store its SHA-256 hash");
   expect(privacy).toContain("use that hash to check whether the email entered at checkout qualifies for the first-statement price");
