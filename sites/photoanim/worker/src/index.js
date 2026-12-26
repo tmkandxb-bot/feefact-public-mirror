@@ -1,3 +1,4 @@
+import { handleEvent } from './funnel.js';
 // PhotoAnim API Worker: /api/convert, /api/quota, /api/send-code, /api/verify-code, /api/free-pass,
 // /api/checkout, /api/waffo-webhook, /api/dodo-webhook, /api/order-status,
 // /api/credits/status, /api/credits/recover, /api/history.
@@ -4352,6 +4353,9 @@ export default {
     try {
       if (pathname === '/api/health') {
         return request.method === 'GET' ? handleHealth(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      }
+      if (pathname === '/api/event') {
+        return request.method === 'POST' ? handleEvent(request, env, { json, ctx }) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
       if (pathname === '/api/quota') {
         return request.method === 'GET' ? handleQuota(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
