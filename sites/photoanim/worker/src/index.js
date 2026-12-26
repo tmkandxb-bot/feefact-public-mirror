@@ -4077,15 +4077,18 @@ export async function handleDodoWebhook(request, env, deps = {}) {
           // Fallback when neither subscription_payments nor an editable order exists
           const fallbackOrderId = (curOrder && curOrder.id) || null;
           // Payment SQL stays unchanged. A missing refund_id falls back to webhook-id, so a
-          // replay under a new webhook-id inserts another processed_refunds row. Gate the
-          // alert on both a real insert and any earlier receipt for this payment/order.
+          // replay under a new webhook-id inserts another processed_refunds row; only then
+          // gate the alert on any earlier receipt for this payment/order. With an explicit
+          // refund_id, a distinct refund is a distinct event and must alert even when an
+          // earlier refund exists for the same order (pre-merge P2: second refund mail
+          // was suppressed); the refund_id conflict check below still dedupes replays.
           let priorFallbackReceipt = null;
-          if (paymentId) {
+          if (!explicitRefundId && paymentId) {
             priorFallbackReceipt = await env.DB.prepare(
               'SELECT 1 FROM processed_refunds WHERE payment_id = ?1'
             ).bind(paymentId).first();
           }
-          if (!priorFallbackReceipt && fallbackOrderId) {
+          if (!explicitRefundId && !priorFallbackReceipt && fallbackOrderId) {
             priorFallbackReceipt = await env.DB.prepare(
               'SELECT 1 FROM processed_refunds WHERE order_id = ?1'
             ).bind(fallbackOrderId).first();

@@ -333,4 +333,17 @@ test('replaying a Dodo subscription refund fallback without refund_id sends one 
   const refundMails = sent.filter(s => String(s.body.subject || '').includes('Refund succeeded'));
   assert.equal(refundMails.length, 1);
   assert.equal(countEmails(env, 'refund_succeeded'), 1);
+
+  // A second, distinct refund (explicit refund_id + different payment_id) on the
+  // same order is a new event and must send its own email (pre-merge P2).
+  const second = await (await postDodo({
+    ...refundEvent,
+    data: { ...refundEvent.data, refund_id: 'ref_dodo_fallback_2', payment_id: 'pay_dodo_fallback_2' },
+  }, 'msg_dodo_fallback_ref_3')).json();
+  assert.equal(second.refunded, true);
+  assert.equal(second.duplicate, false);
+  const refundMailsAfter = sent.filter(s => String(s.body.subject || '').includes('Refund succeeded'));
+  assert.equal(refundMailsAfter.length, 2);
+  assert.equal(countEmails(env, 'refund_succeeded'), 2);
+  assert.notEqual(refundMailsAfter[0].key, refundMailsAfter[1].key);
 });

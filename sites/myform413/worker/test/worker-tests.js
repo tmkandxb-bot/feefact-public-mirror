@@ -312,8 +312,10 @@ test('refund revokes only the matching download and recovery, without repricing 
   assert.equal((await status(env, first.orderId)).paid, true);
   assert.equal((await recover()).status, 200);
   assert.deepEqual(await (await handleWebhook(signedWebhook(event), env)).json(), { received: true, duplicate: true });
+  // A distinct refund event on the same order is not a duplicate (multi-partial
+  // refunds each record + notify); only replaying the same eventId dedupes.
   assert.deepEqual(await (await handleWebhook(signedWebhook({ ...event, eventId: 'REF_2' }), env)).json(),
-    { received: true, duplicate: true });
+    { received: true, duplicate: false });
   await handleWebhook(signedWebhook(payment), env);
   assert.equal((await status(env, other.orderId, TOKEN, OTHER_APPLICANT)).paid, false);
 
@@ -546,4 +548,44 @@ test('MyForm413 Resend timeout aborts a hanging send', async () => {
   const row = await env.DB.prepare('SELECT status, error_code FROM order_notifications').first();
   assert.equal(row.status, 'failed');
   assert.equal(row.error_code, 'EMAIL_TIMEOUT');
+});
+
+test('a second distinct partial refund on the same order records and notifies again; its replay does not', async () => {
+  const env = alertEnv(makeEnv());
+  const sent = [];
+  const fetchFn = async (_url, init) => {
+    sent.push({ key: init.headers['Idempotency-Key'], body: JSON.parse(init.body) });
+    return new Response('{}', { status: 200 });
+  };
+  await checkout(env, 'a@example.com');
+  await handleWebhook(signedWebhook(completed('19.00')), env, { fetch: fetchFn });
+
+  const first = refund('ORD_1', {
+    eventId: 'REF_PARTIAL_A',
+    data: { orderId: 'ORD_1', refundStatus: 'succeeded', refundedAmount: '5.00', currency: 'USD' },
+  });
+  const second = refund('ORD_1', {
+    eventId: 'REF_PARTIAL_B',
+    data: { orderId: 'ORD_1', refundStatus: 'succeeded', refundedAmount: '4.00', currency: 'USD' },
+  });
+  assert.equal((await (await handleWebhook(signedWebhook(first), env, { fetch: fetchFn })).json()).duplicate, false);
+  // Pre-merge P2: UNIQUE(waffo_order_id) made this duplicate:true and ate the email.
+  assert.equal((await (await handleWebhook(signedWebhook(second), env, { fetch: fetchFn })).json()).duplicate, false);
+  assert.equal((await (await handleWebhook(signedWebhook(second), env, { fetch: fetchFn })).json()).duplicate, true);
+
+  const refundMails = sent.filter(item => item.body.subject.includes('Refund succeeded'));
+  assert.equal(refundMails.length, 2);
+  assert.deepEqual(
+    refundMails.map(item => item.body.subject).sort(),
+    ['[MyForm413] Refund succeeded $4.00 USD', '[MyForm413] Refund succeeded $5.00 USD']
+  );
+  assert.equal(new Set(refundMails.map(item => item.key)).size, 2);
+  const refundRows = (await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM order_notifications WHERE event_type = 'refund_succeeded'"
+  ).first()).n;
+  assert.equal(refundRows, 2);
+  const webhookRefunds = (await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM webhook_refunds WHERE waffo_order_id = 'ORD_1'"
+  ).first()).n;
+  assert.equal(webhookRefunds, 2);
 });

@@ -32,10 +32,14 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   processing_status TEXT NOT NULL
 );
 
+-- One row per refund event (event_id PK dedupes webhook replays). waffo_order_id is
+-- deliberately NOT unique: an order can receive several distinct partial refunds and
+-- each must record + notify (pre-merge P2). See migrations/0003 for existing DBs.
 CREATE TABLE IF NOT EXISTS webhook_refunds (
   event_id TEXT NOT NULL PRIMARY KEY,
-  waffo_order_id TEXT NOT NULL UNIQUE
+  waffo_order_id TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS webhook_refunds_order ON webhook_refunds (waffo_order_id);
 
 -- Standalone funnel_events table for async outside-checkout tracking.
 -- Does not alter orders or any payment/webhook table.
