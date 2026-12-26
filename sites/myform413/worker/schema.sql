@@ -56,3 +56,27 @@ CREATE TABLE IF NOT EXISTS funnel_events (
 );
 CREATE INDEX IF NOT EXISTS funnel_events_site_event_time ON funnel_events (site, event, created_at);
 CREATE INDEX IF NOT EXISTS funnel_events_site_source_time ON funnel_events (site, utm_source, created_at);
+-- dedupe_key = site:mode:provider:event_type:source_event_id (UNIQUE; claimed before any outbound email).
+CREATE TABLE IF NOT EXISTS order_notifications (
+  id TEXT PRIMARY KEY,
+  site TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  provider TEXT,
+  source_event_id TEXT,
+  dedupe_key TEXT NOT NULL,
+  order_id TEXT,
+  amount_cents INTEGER,
+  currency TEXT,
+  source_json TEXT,
+  channel TEXT NOT NULL,
+  recipient TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error_code TEXT,
+  payload_json TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS order_notifications_dedupe_key ON order_notifications (dedupe_key);
+CREATE INDEX IF NOT EXISTS order_notifications_event_created ON order_notifications (event_type, created_at);
+CREATE INDEX IF NOT EXISTS order_notifications_order ON order_notifications (order_id);
