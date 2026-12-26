@@ -1203,6 +1203,30 @@ function fail(request, env, status, code, error, extra = {}) {
   return json({ error, code, ...extra }, status, request, env);
 }
 
+// Cloudflare Turnstile gate (restored Wave 0, 2026-12-26): protects /api/send-code
+// and guest /api/convert when TURNSTILE_ENABLED=true. Frontend sends the widget
+// token in the CF-Turnstile-Response header. Checkout is never gated.
+async function verifyTurnstile(request, env) {
+  if (String(env.TURNSTILE_ENABLED || '').toLowerCase() !== 'true') return null;
+  const token = request.headers.get('CF-Turnstile-Response') || '';
+  if (!token || !env.TURNSTILE_SECRET_KEY) {
+    return fail(request, env, 403, 'TURNSTILE_REQUIRED', 'Please complete the human verification and try again.');
+  }
+  try {
+    const body = new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token });
+    const ip = clientIp(request);
+    if (ip) body.set('remoteip', ip);
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body });
+    const data = await res.json().catch(() => null);
+    if (!data || data.success !== true) {
+      return fail(request, env, 403, 'TURNSTILE_REQUIRED', 'Human verification failed. Please try again.');
+    }
+  } catch {
+    return fail(request, env, 403, 'TURNSTILE_REQUIRED', 'Human verification failed. Please try again.');
+  }
+  return null;
+}
+
 // Validates the address against the format, the disposable blacklist and the provider allowlist.
 // `email` is the canonical mailbox (the identity of the free pass); `address` is where mail is sent.
 function parseFreePassEmail(request, env, input) {
@@ -1232,6 +1256,8 @@ export async function handleFreePassSendCode(request, env, deps = {}) {
   try { input = await request.json(); } catch { return fail(request, env, 400, 'INVALID_JSON', 'Invalid JSON.'); }
   const { response, address, email } = parseFreePassEmail(request, env, input);
   if (response) return response;
+  const turnstileRefusal = await verifyTurnstile(request, env);
+  if (turnstileRefusal) return turnstileRefusal;
   if (!isEmailConfigured(env)) {
     return fail(request, env, 503, 'EMAIL_NOT_CONFIGURED', 'Email verification is not available yet.');
   }
@@ -1497,6 +1523,10 @@ export async function handleConvert(request, env, deps = {}) {
     clientToken: parsed.clientToken,
   }, nowMs);
   if (caller.error) return json({ error: caller.error }, caller.status, request, env);
+  if (caller.tier === 'guest') {
+    const turnstileRefusal = await verifyTurnstile(request, env);
+    if (turnstileRefusal) return turnstileRefusal;
+  }
 
   const { images } = parsed;
   if (!images || images.length === 0) {
@@ -4367,8 +4397,13 @@ export async function handleOrderStatus(request, env) {
   const mode = activePaymentMode(env);
   if (!env.DB || !mode) return json({ error: 'Not configured.' }, 503, request, env);
   const url = new URL(request.url);
-  const id = url.searchParams.get('order') || '';
-  const token = url.searchParams.get('token') || '';
+  let id = url.searchParams.get('order') || '';
+  let token = url.searchParams.get('token') || '';
+  if (request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    id = String(body.order || id || '');
+    token = String(body.token || token || '');
+  }
   if (!ORDER_RE.test(id) || !TOKEN_RE.test(token)) {
     return json({ paid: false, error: 'Invalid order parameters.' }, 400, request, env);
   }
@@ -4399,7 +4434,11 @@ export async function handleOrderStatus(request, env) {
 export async function handleCreditsStatus(request, env, deps = {}) {
   if (!env.DB) return json({ error: 'Not configured.' }, 503, request, env);
   const url = new URL(request.url);
-  const rawCode = request.headers.get('X-Credit-Code') || url.searchParams.get('code') || '';
+  let rawCode = request.headers.get('X-Credit-Code') || url.searchParams.get('code') || '';
+  if (!rawCode && request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    rawCode = String(body.code || '');
+  }
   if (!rawCode) {
     return json({ valid: false, error: 'Credit code is required.' }, 400, request, env);
   }
@@ -4580,11 +4619,14 @@ export default {
       if (pathname === '/api/dodo-webhook') {
         return request.method === 'POST' ? handleDodoWebhook(request, env, { ctx }) : json({ error: 'Method not allowed.' }, 405, request, env);
       }
-      if (pathname === '/api/order-status') {
-        return request.method === 'GET' ? handleOrderStatus(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
-      }
-      if (pathname === '/api/credits/status') {
-        return request.method === 'GET' ? handleCreditsStatus(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);
+      if (pathname === '/api/order-status' || pathname === '/api/credits/status') {
+        // Credentials travel in POST body/headers; legacy GET (credential in URL)
+        // stays closed unless LEGACY_STATUS_GET_ENABLED=true (Wave 0B, 2026-12-24).
+        const legacyGet = String(env.LEGACY_STATUS_GET_ENABLED || '').toLowerCase() === 'true';
+        if (request.method !== 'POST' && !(legacyGet && request.method === 'GET')) {
+          return json({ error: 'Method not allowed.' }, 405, request, env);
+        }
+        return pathname === '/api/order-status' ? handleOrderStatus(request, env) : handleCreditsStatus(request, env);
       }
       if (pathname === '/api/credits/recover') {
         return request.method === 'POST' ? handleCreditsRecover(request, env) : json({ error: 'Method not allowed.' }, 405, request, env);

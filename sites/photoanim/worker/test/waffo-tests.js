@@ -216,10 +216,17 @@ test('Waffo checkout requires an order token and order status rejects a differen
   }
 
   const { body } = await checkout(env, 'credits_200');
-  const url = 'https://photoanim.net/api/order-status?order=' + body.orderId;
-  const wrongToken = await worker.fetch(new Request(url + '&token=' + 'x'.repeat(32)), env);
+  // Live contract (Wave 0B): credentials in POST body; legacy GET stays 405.
+  const legacyGet = await worker.fetch(new Request('https://photoanim.net/api/order-status?order=' + body.orderId + '&token=' + TOKEN), env);
+  assert.equal(legacyGet.status, 405);
+  const postStatus = (token) => worker.fetch(new Request('https://photoanim.net/api/order-status', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ order: body.orderId, token }),
+  }), env);
+  const wrongToken = await postStatus('x'.repeat(32));
   assert.equal(wrongToken.status, 404);
-  const ownToken = await worker.fetch(new Request(url + '&token=' + TOKEN), env);
+  const ownToken = await postStatus(TOKEN);
   assert.equal(ownToken.status, 200);
   assert.deepEqual(await ownToken.json(), { paid: false, status: 'pending', plan: 'credits_200' });
 });
