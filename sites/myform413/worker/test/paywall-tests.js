@@ -8,8 +8,19 @@ const paywall = readFileSync(new URL('../../paywall.js', import.meta.url), 'utf8
 const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 const DRAFT = 'mf413.applicantDraft';
 const ORDER_PREFIX = 'mf413.applicantOrders.';
+const WAFFO_CHECKOUT = 'https://checkout.waffo.ai/myform413-iihk7of0/checkout/cs_test';
 
-function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = Date.now) {
+function makeStorage(map) {
+  return {
+    getItem: k => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: k => { map.delete(k); },
+    key: i => Array.from(map.keys())[i] ?? null,
+    get length() { return map.size; },
+  };
+}
+
+function loadPage(storage, orders, fetch, downloadMode = 'live-checkout', now = Date.now, search = '') {
   const listeners = {};
   const state = { personal: {} };
   const pay = { addEventListener(type, handler) { this.click = handler; } };
@@ -18,16 +29,19 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
   const issued = {};
   const continueButton = {};
   const email = { value: 'a@example.com', focus() {} };
-  const msg = { style: {} };
+  const msg = { classList: { toggle() {} } };
   const next = { hidden: true };
-  const panel = { style: {}, querySelector(s) {
+  const panel = { hidden: true, querySelector(s) {
     return { '.pw-pay': pay, '.pw-email': email, '.pw-msg': msg, '.pw-recovery': code,
       '.pw-restore': restore, '.pw-issued-code': issued, '.pw-continue': continueButton, '.pw-next': next }[s];
   } };
   const nameField = { matches: () => true };
+  const clearStatus = { textContent: '' };
+  const clearBtn = { addEventListener(type, handler) { this.click = handler; } };
   let downloads = 0;
   const btn = {
     dataset: { downloadMode },
+    textContent: 'Download completed Form 413 (PDF)',
     closest: () => ({ insertAdjacentElement() {} }),
     addEventListener(type, handler) { this.onClick = handler; },
     click() {
@@ -37,23 +51,26 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
       return result;
     },
   };
-  const location = { search: '' };
+  const location = { search, pathname: '/', hash: '', href: undefined };
+  const windowObj = { location };
   const document = {
-    getElementById: () => btn,
+    getElementById: id => (id === 'downloadBtn' ? btn : id === 'clearFormBtn' ? clearBtn : id === 'clearFormStatus' ? clearStatus : null),
     createElement: () => panel,
     querySelector: () => nameField,
     querySelectorAll: () => [],
     addEventListener(type, handler) { listeners[type] = handler; },
   };
   runInNewContext(paywall, {
-    document, state, location, window: { location }, crypto, fetch, TextEncoder, Date: { now },
-    sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
-    localStorage: { getItem: k => orders.get(k), setItem: (k, v) => orders.set(k, v) },
-    refreshTotals() {}, showStep() {},
+    document, state, location, window: windowObj, history: { replaceState() {} },
+    crypto, fetch, TextEncoder, Date: { now }, URL,
+    sessionStorage: makeStorage(storage),
+    localStorage: makeStorage(orders),
+    refreshTotals() {}, showStep() {}, resetWizard() { state.personal = {}; },
   });
   listeners.DOMContentLoaded();
   return {
     btn, pay, location, state, code, issued, continueButton, restore, email, next, panel,
+    clearBtn, clearStatus, window: windowObj, msg,
     downloads: () => downloads,
     edit(name) { state.personal.name = name; listeners.input({ target: nameField }); },
   };
@@ -61,7 +78,9 @@ function loadPage(storage, orders, fetch, downloadMode = 'test-checkout', now = 
 
 test('paywall permits free re-download by the same normalized applicant name, not a different name', async () => {
   assert.match(html, /href="\/#start" target="_blank" rel="noopener">Start a new statement/);
-  assert.match(html, /Launch offer: downloads are free while we launch\./);
+  assert.match(html, /data-download-mode="live-checkout"/);
+  assert.match(html, /\$29/);
+  assert.match(html, /\$19/);
   const storage = new Map();
   const orders = new Map();
   let paidApplicant;
@@ -71,7 +90,7 @@ test('paywall permits free re-download by the same normalized applicant name, no
     if (path === '/api/checkout') {
       checkout.push(JSON.parse(init.body));
       return { ok: true, json: async () => ({
-        orderId: 'order', checkoutUrl: 'https://checkout.example/path', expiresAt: Date.now() + 60_000,
+        orderId: 'order', checkoutUrl: WAFFO_CHECKOUT, expiresAt: Date.now() + 60_000,
       }) };
     }
     const applicant = new URL(path, 'https://myform413.com').searchParams.get('applicant');
@@ -86,7 +105,7 @@ test('paywall permits free re-download by the same normalized applicant name, no
   assert.equal(page.issued.value, checkout[0].token);
   assert.equal(page.location.href, undefined);
   page.continueButton.onclick();
-  assert.equal(page.location.href, 'https://checkout.example/path');
+  assert.equal(page.location.href, WAFFO_CHECKOUT);
   assert.deepEqual(Object.keys(checkout[0]).sort(), ['applicantHash', 'email', 'token']);
   paidApplicant = createHash('sha256').update('first applicant').digest('hex');
   assert.equal(checkout[0].applicantHash, paidApplicant);
@@ -122,7 +141,7 @@ test('refresh after Prepare resumes the same unexpired checkout without another 
   const storage = new Map();
   const orders = new Map();
   const checkoutRequests = [];
-  const checkoutUrl = 'https://checkout.example/prepared';
+  const checkoutUrl = 'https://checkout.waffo.ai/myform413-iihk7of0/checkout/cs_prepared';
   let expiresAt = 2000;
   let time = 1000;
   const now = () => time;
@@ -131,14 +150,14 @@ test('refresh after Prepare resumes the same unexpired checkout without another 
     checkoutRequests.push(JSON.parse(init.body));
     return { ok: true, json: async () => ({ orderId: 'order', checkoutUrl, expiresAt }) };
   };
-  const original = loadPage(storage, orders, fakeFetch, 'test-checkout', now);
+  const original = loadPage(storage, orders, fakeFetch, 'live-checkout', now);
   original.edit('  First   Applicant ');
   original.email.value = 'buyer@example.com';
   await original.btn.click();
   await original.pay.click();
   assert.equal(original.location.href, undefined);
 
-  const refreshed = loadPage(storage, orders, fakeFetch, 'test-checkout', now);
+  const refreshed = loadPage(storage, orders, fakeFetch, 'live-checkout', now);
   await refreshed.btn.click();
   assert.equal(refreshed.next.hidden, false);
   assert.equal(refreshed.pay.disabled, true);
@@ -162,7 +181,7 @@ test('refresh after Prepare resumes the same unexpired checkout without another 
   assert.equal(refreshed.next.hidden, true);
   assert.equal(refreshed.pay.disabled, false);
   assert.equal(refreshed.location.href, undefined);
-  const expired = loadPage(storage, orders, fakeFetch, 'test-checkout', now);
+  const expired = loadPage(storage, orders, fakeFetch, 'live-checkout', now);
   await expired.btn.click();
   assert.equal(expired.next.hidden, true);
   assert.equal(checkoutRequests.length, 1);
@@ -172,18 +191,26 @@ test('refresh after Prepare resumes the same unexpired checkout without another 
   assert.equal(checkoutRequests.length, 2);
 });
 
-test('the published launch setting bypasses the paywall and makes no payment requests', async () => {
+test('live-checkout intercepts an unpaid download and does not trust ?paid=1', async () => {
   const mode = html.match(/id="downloadBtn" data-download-mode="([^"]+)"/)[1];
-  const page = loadPage(new Map(), new Map(), () => assert.fail('launch requests no payment API'), mode);
+  assert.equal(mode, 'live-checkout');
+  const page = loadPage(new Map(), new Map(), async () => ({ json: async () => ({ paid: false }) }), mode, Date.now, '?paid=1');
+  page.edit('First Applicant');
   await page.btn.click();
-  assert.equal(page.downloads(), 1);
-  assert.equal(page.pay.click, undefined);
+  assert.equal(page.downloads(), 0);
+  assert.equal(page.panel.hidden, false);
 });
 
-test('pricing and the gated checkout panel disclose wallet acceptance', () => {
-  assert.match(html, /<div class="pricecard">[\s\S]*?When paid checkout is enabled:[^<]+Apple Pay \/ Google Pay accepted/);
+test('homepage pricing copy stays $29 and $19 and the paywall panel repeats those amounts', () => {
+  assert.match(html, /\$29/);
+  assert.match(html, /\$19/);
+  assert.match(html, /<div class="price-amt">\$29 <span>per statement<\/span><\/div>/);
+  assert.match(html, /Your first statement: <b>\$19<\/b>/);
   const page = loadPage(new Map(), new Map(), () => assert.fail('rendering makes no payment requests'));
-  assert.match(page.panel.innerHTML, /Apple Pay \/ Google Pay accepted/);
+  assert.match(page.panel.innerHTML, /\$29/);
+  assert.match(page.panel.innerHTML, /\$19/);
+  assert.doesNotMatch(page.panel.innerHTML, /style=/);
+  assert.doesNotMatch(page.panel.innerHTML, /\son[a-z]+=/i);
 });
 
 test('a new browser can restore the paid download with the original email, applicant and private code', async () => {
@@ -234,12 +261,12 @@ test('an unexpired refunded checkout is discarded even if the tab never observed
     if (url === '/api/checkout') {
       const orderId = `order${++checkoutCount}`;
       return { ok: true, json: async () => ({
-        orderId, checkoutUrl: `https://checkout.example/${orderId}`, expiresAt: 2000,
+        orderId, checkoutUrl: `https://checkout.waffo.ai/myform413-iihk7of0/checkout/${orderId}`, expiresAt: 2000,
       }) };
     }
     const orderId = new URL(url, 'https://myform413.com').searchParams.get('order');
     return { json: async () => ({ paid: false, refunded: refunded && orderId === 'order1' }) };
-  }, 'test-checkout', () => 1000);
+  }, 'live-checkout', () => 1000);
   page.edit('First Applicant');
   await page.btn.click();
   await page.pay.click();
@@ -258,5 +285,77 @@ test('an unexpired refunded checkout is discarded even if the tab never observed
   await page.btn.click();
   assert.equal(page.next.hidden, false);
   page.continueButton.onclick();
-  assert.equal(page.location.href, 'https://checkout.example/order2');
+  assert.equal(page.location.href, 'https://checkout.waffo.ai/myform413-iihk7of0/checkout/order2');
+});
+
+test('checkoutUrl allowlist accepts official Waffo https hosts and rejects unsafe URLs', async () => {
+  const page = loadPage(new Map(), new Map(), () => assert.fail('allowlist checks make no payment requests'));
+  const allow = page.window.MF413Paywall.isAllowedCheckoutUrl;
+  assert.equal(allow('https://checkout.waffo.ai/myform413-iihk7of0/checkout/cs_1'), true);
+  assert.equal(allow('https://pancake.waffo.ai/store/myform413-iihk7of0/checkout/cs_1'), true);
+  assert.equal(allow('http://checkout.waffo.ai/myform413-iihk7of0/checkout/cs_1'), false);
+  assert.equal(allow('javascript:alert(1)'), false);
+  assert.equal(allow('https://evil.com/checkout'), false);
+  assert.equal(allow('https://checkout.waffo.com.evil.com/cs_1'), false);
+  assert.equal(allow('/relative/checkout'), false);
+  assert.equal(allow('https://checkout.waffo.ai.evil.com/cs_1'), false);
+});
+
+test('a disallowed checkoutUrl is not cached and does not redirect', async () => {
+  const storage = new Map();
+  const orders = new Map();
+  const page = loadPage(storage, orders, async (url) => {
+    if (url === '/api/checkout') {
+      return { ok: true, json: async () => ({
+        orderId: 'order', checkoutUrl: 'https://evil.com/pay', expiresAt: Date.now() + 60_000,
+      }) };
+    }
+    return { json: async () => ({ paid: false }) };
+  });
+  page.edit('First Applicant');
+  await page.btn.click();
+  await page.pay.click();
+  assert.equal(page.location.href, undefined);
+  assert.equal([...storage.keys()].some(k => k.startsWith('mf413.preparedCheckout.')), false);
+  assert.equal(page.next.hidden, true);
+});
+
+test('changing the applicant name relocks the download button until the server confirms payment again', async () => {
+  const applicantHash = createHash('sha256').update('first applicant').digest('hex');
+  const orders = new Map([[ORDER_PREFIX + applicantHash, JSON.stringify([{ orderId: 'order', token: 'token' }])]]);
+  const page = loadPage(new Map(), orders, async (url) => {
+    const applicant = new URL(url, 'https://myform413.com').searchParams.get('applicant');
+    return { json: async () => ({ paid: applicant === applicantHash }) };
+  });
+  page.edit('First Applicant');
+  await page.btn.click();
+  assert.equal(page.downloads(), 1);
+  page.edit('Different Applicant');
+  assert.equal(page.btn.textContent, 'Download completed Form 413 (PDF)');
+  await page.btn.click();
+  assert.equal(page.downloads(), 1);
+});
+
+test('clear all data removes mf413 drafts and waiting keys from browser storage', async () => {
+  const storage = new Map([
+    ['mf413.applicantDraft', JSON.stringify({ personal: { name: 'First Applicant' } })],
+    ['mf413.waiting', '1'],
+    ['mf413.preparedCheckout.abc', '{"checkoutUrl":"https://checkout.waffo.ai/x"}'],
+    ['unrelated', 'keep'],
+  ]);
+  const orders = new Map([
+    ['mf413.applicantOrders.abc', '[]'],
+    ['other', 'keep'],
+  ]);
+  const page = loadPage(storage, orders, async () => ({ json: async () => ({ paid: false }) }));
+  page.edit('First Applicant');
+  page.clearBtn.click();
+  assert.equal(storage.has('mf413.applicantDraft'), false);
+  assert.equal(storage.has('mf413.waiting'), false);
+  assert.equal(storage.has('mf413.preparedCheckout.abc'), false);
+  assert.equal(storage.get('unrelated'), 'keep');
+  assert.equal(orders.has('mf413.applicantOrders.abc'), false);
+  assert.equal(orders.get('other'), 'keep');
+  assert.match(page.clearStatus.textContent, /Cleared all form data stored in this browser/);
+  assert.equal(page.state.personal.name, undefined);
 });

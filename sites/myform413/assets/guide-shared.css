@@ -1,0 +1,43 @@
+/* Shared guide-page styles extracted from inline <style> blocks.
+   Rules match the previous inline CSS so the seven guide pages keep the same look. */
+
+.pfs-table{width:100%;border-collapse:collapse;font-size:14.5px;margin:14px 0;background:#fff}
+.pfs-table th,.pfs-table td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+.pfs-table th{background:#eef3f9}
+.pfs-scroll{overflow-x:auto}
+.pfs-src{font-size:13.5px;color:var(--mut)}
+
+.ex-note{background:#fdf3e3;border:1px solid #f0dcb4;color:#7c4a03;border-radius:8px;padding:12px 14px;font-size:14.5px;margin:16px 0}
+.ex-scroll{overflow-x:auto;margin:12px 0}
+table.ex{width:100%;border-collapse:collapse;background:#fff;font-size:14.5px}
+table.ex caption{caption-side:top;text-align:left;font-weight:700;padding:0 0 6px}
+table.ex th,table.ex td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+table.ex th{background:#eef3f9}
+table.ex td.num,table.ex th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.ex tr.tot td{font-weight:700;background:#f6f8fb}
+table.ex .ref{display:block;color:var(--mut);font-size:12.5px}
+table.ex.wide{min-width:640px}
+.ex-two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:760px){.ex-two{grid-template-columns:1fr}}
+.ex-fill{color:var(--acc2);font-weight:600}
+
+.fcount{font-size:12.5px;font-weight:600;color:var(--mut);background:#e4eaf2;border-radius:99px;padding:3px 10px;margin-left:6px;white-space:nowrap;vertical-align:middle}
+.toc{columns:2;column-gap:28px;padding-left:20px}
+.toc li{margin:4px 0;break-inside:avoid}
+.ftwrap{overflow-x:auto;margin:12px 0 6px}
+table.ft{width:100%;border-collapse:collapse;background:#fff;font-size:14.5px}
+table.ft th,table.ft td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+table.ft thead th{background:#eef3f9;font-size:13.5px}
+table.ft tbody th{width:24%;font-weight:600}
+table.ft td:last-child{width:32%;color:#7c4a03;background:#fffaf1}
+.fx{font-size:12px;font-weight:600;color:var(--mut);white-space:nowrap}
+@media(max-width:640px){
+  .toc{columns:1}
+  table.ft thead{display:none}
+  table.ft,table.ft tbody,table.ft tr,table.ft th,table.ft td{display:block;width:auto}
+  table.ft tbody th,table.ft td:last-child{width:auto}
+  table.ft tr{margin:0 0 12px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  table.ft th,table.ft td{border:0;border-top:1px solid var(--line)}
+  table.ft tbody th{border-top:0;background:#eef3f9}
+  table.ft td:last-child::before{content:"Common mistake: ";font-weight:600}
+}

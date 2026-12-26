@@ -6,8 +6,10 @@
   var ORDER_PREFIX = 'mf413.applicantOrders.';
   var PREPARED_PREFIX = 'mf413.preparedCheckout.';
   var WAIT_KEY = 'mf413.waiting';      // sessionStorage: set when leaving for checkout, cleared on the first load back
+  var CHECKOUT_HOSTS = { 'checkout.waffo.ai': true, 'pancake.waffo.ai': true };
   var btn, panel, unlockedApplicant = '', preparedApplicant = '';
   var forwardingDownload = false;
+  var downloadLabel = '';
 
   function randomId(bytes) {
     var b = new Uint8Array(bytes); crypto.getRandomValues(b);
@@ -21,6 +23,15 @@
   async function applicantHash(name) {
     var hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name)));
     return Array.prototype.map.call(hash, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  }
+
+  function isAllowedCheckoutUrl(url) {
+    if (typeof url !== 'string' || !url) return false;
+    var parsed;
+    try { parsed = new URL(url); } catch (e) { return false; }
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    return CHECKOUT_HOSTS[parsed.hostname] === true;
   }
 
   function loadOrders(hash) {
@@ -57,6 +68,17 @@
     } catch (e) { return false; }
   }
 
+  function clearMf413Keys(storage) {
+    try {
+      var doomed = [];
+      for (var i = 0; i < storage.length; i++) {
+        var key = storage.key(i);
+        if (key && key.indexOf('mf413.') === 0) doomed.push(key);
+      }
+      doomed.forEach(function (key) { storage.removeItem(key); });
+    } catch (e) {}
+  }
+
   function checkOrderStatus(order, hash) {
     return fetch('/api/order-status?order=' + encodeURIComponent(order.orderId) + '&applicant=' + encodeURIComponent(hash), {
       headers: {Authorization: 'Bearer ' + order.token}
@@ -66,7 +88,9 @@
   }
 
   function setMsg(text, isError) {
-    var m = panel.querySelector('.pw-msg'); m.textContent = text || ''; m.style.color = isError ? '#b3261e' : '';
+    var m = panel.querySelector('.pw-msg');
+    m.textContent = text || '';
+    if (m.classList) m.classList.toggle('err', !!isError);
   }
 
   function hidePrepared() {
@@ -77,7 +101,17 @@
     preparedApplicant = '';
   }
 
+  function rejectCheckout(hash, message) {
+    try { if (hash) sessionStorage.removeItem(PREPARED_PREFIX + hash); } catch (e) {}
+    hidePrepared();
+    setMsg(message || 'Checkout could not be opened because the payment link failed a safety check.', true);
+  }
+
   function showPrepared(name, hash, checkout) {
+    if (!isAllowedCheckoutUrl(checkout && checkout.checkoutUrl)) {
+      rejectCheckout(hash);
+      return false;
+    }
     panel.querySelector('.pw-email').value = checkout.email;
     panel.querySelector('.pw-issued-code').value = checkout.token;
     panel.querySelector('.pw-continue').onclick = function () {
@@ -91,6 +125,10 @@
         setMsg('This checkout has expired. Prepare a new checkout to continue.', true);
         return;
       }
+      if (!isAllowedCheckoutUrl(checkout.checkoutUrl)) {
+        rejectCheckout(hash);
+        return;
+      }
       sessionStorage.setItem(WAIT_KEY, '1');
       window.location.href = checkout.checkoutUrl;
     };
@@ -98,6 +136,7 @@
     panel.querySelector('.pw-pay').disabled = true;
     preparedApplicant = name;
     setMsg('');
+    return true;
   }
 
   function resumePrepared(name, hash) {
@@ -105,31 +144,32 @@
       var key = PREPARED_PREFIX + hash;
       var checkout = JSON.parse(sessionStorage.getItem(key) || 'null');
       if (!checkout) return false;
-      if (!(checkout.expiresAt > Date.now())) {
+      if (!(checkout.expiresAt > Date.now()) || !isAllowedCheckoutUrl(checkout.checkoutUrl)) {
         sessionStorage.removeItem(key);
         if (preparedApplicant === name) hidePrepared();
+        if (checkout && !isAllowedCheckoutUrl(checkout.checkoutUrl)) {
+          setMsg('Checkout could not be opened because the payment link failed a safety check.', true);
+        }
         return false;
       }
-      showPrepared(name, hash, checkout);
-      return true;
+      return showPrepared(name, hash, checkout);
     } catch (e) { return false; }
   }
 
   function buildPanel() {
     panel = document.createElement('div');
     panel.id = 'paywall'; panel.hidden = true;
-    panel.style.cssText = 'margin-top:18px;padding:16px;border:1px solid #9fb3c9;border-radius:10px;background:#f3f7fb';
     panel.innerHTML =
-      '<p style="margin:0 0 10px"><b>Filling was free.</b> Downloading your completed Form 413 is $29 — $19 for your first statement.</p>' +
+      '<p class="pw-lead"><b>Filling was free.</b> Downloading your completed Form 413 is $29 — $19 for your first statement.</p>' +
       '<label>Email for your payment <input type="email" class="pw-email" autocomplete="email" placeholder="you@example.com"></label>' +
-      '<div class="btnrow" style="margin-top:12px;padding-top:0;border-top:0"><button class="btn pw-pay" type="button">Prepare secure checkout</button></div>' +
+      '<div class="btnrow pw-payrow"><button class="btn pw-pay" type="button">Prepare secure checkout</button></div>' +
       '<div class="pw-next" hidden><label>Save this private recovery code before paying <input class="pw-issued-code" type="text" readonly></label>' +
       '<p class="small">Use the same applicant name, checkout email and this code to download on another browser.</p>' +
       '<button class="btn pw-continue" type="button">Continue to secure checkout</button></div>' +
       '<details><summary>Already paid? Restore your download</summary>' +
       '<label>Recovery code <input type="text" class="pw-recovery" autocomplete="off" spellcheck="false"></label>' +
       '<button class="btn ghost pw-restore" type="button">Restore download</button></details>' +
-      '<p class="small pw-msg" role="status" style="margin:10px 0 0"></p>';
+      '<p class="small pw-msg" role="status"></p>';
     btn.closest('.btnrow').insertAdjacentElement('afterend', panel);
     panel.querySelector('.pw-pay').addEventListener('click', startCheckout);
     panel.querySelector('.pw-restore').addEventListener('click', restorePayment);
@@ -143,8 +183,9 @@
     var pay = panel.querySelector('.pw-pay'); pay.disabled = true; setMsg('Opening checkout…');
     var token = randomId(32);
     var ready = false;
+    var hash = '';
     try {
-      var hash = await applicantHash(name);
+      hash = await applicantHash(name);
       if (await paidSinceLoad(name, hash)) {
         btn.textContent = 'Payment received — download your Form 413 (PDF)';
         return;
@@ -159,6 +200,10 @@
       var result = await r.json();
       if (!r.ok || !result.checkoutUrl || !(result.expiresAt > Date.now())) {
         throw new Error(result.error || 'Could not start checkout.');
+      }
+      if (!isAllowedCheckoutUrl(result.checkoutUrl)) {
+        rejectCheckout(hash);
+        return;
       }
       var checkout = {email: email, token: token, checkoutUrl: result.checkoutUrl, expiresAt: result.expiresAt};
       sessionStorage.setItem(PREPARED_PREFIX + hash, JSON.stringify(checkout));
@@ -210,7 +255,7 @@
         hidePrepared();
       }
     } catch (e) {}
-    if (!results.some(function (result) { return result && result.paid; })) return false;
+    if (!results.some(function (result) { return result && result.paid === true; })) return false;
     unlockedApplicant = name;
     panel.hidden = true;
     return true;
@@ -230,11 +275,35 @@
     });
   }
 
+  function relockDownload() {
+    unlockedApplicant = '';
+    if (btn) btn.textContent = downloadLabel;
+    if (panel) panel.hidden = true;
+  }
+
+  function clearAllFormData() {
+    clearMf413Keys(sessionStorage);
+    clearMf413Keys(localStorage);
+    if (typeof resetWizard === 'function') resetWizard();
+    else if (typeof refreshTotals === 'function') refreshTotals();
+    preparedApplicant = '';
+    relockDownload();
+    if (panel) {
+      hidePrepared();
+      panel.hidden = true;
+      setMsg('');
+    }
+    var status = document.getElementById('clearFormStatus');
+    if (status) status.textContent = 'Cleared all form data stored in this browser.';
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     btn = document.getElementById('downloadBtn');
+    var clearBtn = document.getElementById('clearFormBtn');
+    if (clearBtn) clearBtn.addEventListener('click', clearAllFormData);
     if (!btn || !['test-checkout', 'live-checkout'].includes(btn.dataset.downloadMode)) return;
     buildPanel();
-    var downloadLabel = btn.textContent;
+    downloadLabel = btn.textContent;
     // Capture phase: runs before app.js's own click handler on the button.
     btn.addEventListener('click', function (e) {
       if (forwardingDownload) return;
@@ -248,8 +317,7 @@
           return;
         }
         if (name !== applicantName()) return;
-        unlockedApplicant = '';
-        btn.textContent = downloadLabel;
+        relockDownload();
         panel.hidden = false; panel.querySelector('.pw-email').focus();
         if (name && resumePrepared(name, hash)) return;
         setMsg(name ? '' : 'Enter the applicant’s full name before checkout.', !name);
@@ -264,8 +332,7 @@
         hidePrepared();
       }
       if (e.target === nameField && unlockedApplicant && unlockedApplicant !== applicantName()) {
-        btn.textContent = downloadLabel;
-        panel.hidden = true;
+        relockDownload();
       }
     });
     var returning = false;
@@ -279,4 +346,6 @@
       history.replaceState(null, '', location.pathname + location.hash);
     }
   });
+
+  window.MF413Paywall = { isAllowedCheckoutUrl: isAllowedCheckoutUrl };
 })();

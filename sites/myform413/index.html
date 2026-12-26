@@ -98,6 +98,10 @@
 <div class="wrap" id="start">
   <h2 class="start-h">Start now — free to fill</h2>
   <div class="privacy"><div>🔒</div><div><b>Private by design:</b> Your form answers stay in your browser. At checkout, we use your email and a hash of the applicant name to manage downloads. See the privacy FAQ below for what is stored.</div></div>
+  <div class="btnrow">
+    <button class="btn ghost" type="button" id="clearFormBtn">Clear all data</button>
+  </div>
+  <p class="small clear-status" id="clearFormStatus" aria-live="polite"></p>
 
   <div class="progress" id="progress"></div>
 
@@ -192,7 +196,7 @@
       <div><label>Other income<input type="text" class="money" data-g="income" data-k="other" inputmode="decimal"></label></div>
     </div>
     <label>Describe other income <span class="hint">Alimony or child support should only be listed if you want it counted toward total income</span><input type="text" data-g="income" data-k="otherDesc"></label>
-    <h2 style="margin-top:30px">Contingent liabilities</h2>
+    <h2 class="contingent-h">Contingent liabilities</h2>
     <p class="small">Debts you might have to pay if someone else defaults, plus pending claims.</p>
     <div class="grid2">
       <div><label>As endorser or co-maker<input type="text" class="money" data-g="contingent" data-k="endorser" inputmode="decimal"></label></div>
@@ -343,7 +347,7 @@
   <div class="hp-in">
     <p class="hp-eyebrow">Guides</p>
     <h2 class="hp-h2">SBA Form 413 guides</h2>
-    <ul style="line-height:1.9;font-size:16px;padding-left:20px">
+    <ul class="hp-guide-list">
       <li><a href="/sba-form-413/"><b>How to fill out SBA Form 413</b></a> — A line-by-line walkthrough of the current 05-24 form, section by section.</li>
       <li><a href="/sba-form-413-instructions/"><b>SBA Form 413 instructions: all 147 fields</b></a> — What every field on the form asks for, and where the numbers come from.</li>
       <li><a href="/sba-form-413-example/"><b>SBA Form 413 example</b></a> — A filled-out sample personal financial statement you can compare against yours.</li>
@@ -382,8 +386,6 @@
 <script src="/assets/pdf-lib.min.js"></script>
 <script src="/app.js"></script>
 <script src="/paywall.js"></script>
-<script>
-(function(){var bar=document.getElementById('stickybar');function on(){var y=window.scrollY||0;bar.classList.toggle('show',y>520);}window.addEventListener('scroll',on,{passive:true});on();})();
-</script>
+<script src="/stickybar.js" defer></script>
 </body>
 </html>

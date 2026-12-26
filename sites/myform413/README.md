@@ -11,6 +11,10 @@ See the [payment Worker README](worker/README.md#live-cutover-owner-only) for th
 Live checklist. Leave the D1 database ID and real store slug pending until the
 requester provides the exact values.
 
+Wave 0A security headers, CSP, checkout URL allowlisting, the clear-all control,
+and the Pages operations checklist are in [WAVE-0A-OPS.md](WAVE-0A-OPS.md).
+This repository change does not deploy the site.
+
 ## Static legal routes
 
 ### Previous diagnosis
