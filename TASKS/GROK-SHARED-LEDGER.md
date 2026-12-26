@@ -51,7 +51,7 @@ Grok 台账对应关系：
 | G-1226-2 | feefact 卖家 BOFU 长尾页一批 | 待负责人执行 | Page-G | 2026-12-26 18:00 SGT | 基于已有卖家真问题/资源攻略缺口做一批 BOFU 长尾页分支交付，附内链+sitemap 清单，费率数字逐条官方出处链接标注、无出处不写数字，不与已上线58页重复 | 待填 | 待填 | 待 QA-G | 无 | Page-G | 待汇总 | 待终审 |
 | G-1226-3 | myform413 Wave 0A 实施分支 | 待 QA-G 复审 | Pro-G | 2026-12-26 18:00 SGT | 按 Antigravity 审计终审有条件通过口径实施：强安全头、无 unsafe-inline 的 CSP、一键清除、checkoutUrl 白名单、关 Pages Analytics、www→主域301、前端付费墙选项A，只交分支+实跑测试不部署，价格$29/$19与支付不动 | `feat/g1226-3-myform413-wave0a` @ `5436d82e`（基于 `main` `c5ad7cb6`，20 文件 `+498/-111`，全在 `sites/myform413/`） | `npm --prefix sites/myform413/worker test` 25/25；`npx vitest run sites/myform413` 19/19（3 files）；`npx vitest run` 219/219（16 files）；本地浏览器实测一键清除与未付费拦截通过 | 待 QA-G | 无（只交分支不部署；Pages Analytics 控制台关闭与 Zone Redirect Rule 兜底验收见 `WAVE-0A-OPS.md`） | QA-G | 待汇总 | 待终审 |
 | G-1226-4 | 2027费率变更官方核验重扫 | 待负责人执行 | Fee-G | 2026-12-26 18:00 SGT | TikTok Shop/Amazon/Etsy/Whatnot 等官方页重扫，重点 2026-12-31 到期的 TikTok 2.9%促销与 LIVE 拍卖费率，逐条官方链接+生效日期+需改页面清单，查不到写未明示严禁编造，只列清单不改站 | 待填 | 待填（逐条链接可达核对） | 待 QA-G | 无 | Fee-G | 待汇总 | 待终审 |
-| G-1226-5 | 四站全量回归+安全复审 | 待 Anita-G 汇总 | QA-G | 2026-12-26 18:00 SGT | feefact/photoanim/myform413/colorseasonkit 关键页、法律四页、结构化数据、死链只读全量审查，出 P0-P3 分级清单+证据链接，不改站不部署 | 完整报告 `/workspace/qa-g-audit/g-1226-5-review.md`；脱敏清单见 QA-G 区间（四站 131 页只读审查） | 四站合计 P0=0 / P1=2 / P2=4 / P3=6；feefact/photoanim/colorseasonkit 放行，myform413 有条件放行 | 本行即 QA 全量复审：feefact/photoanim/colorseasonkit **放行**，myform413 **有条件放行**（2 项 P1：线上待部署 G-1225-1 敏感字段清理、缺安全响应头）；详单见 QA-G 区间与 `/workspace/qa-g-audit/g-1226-5-review.md` | myform413 线上存在 2 项 P1（需尽快上线 G-1225-1 并补齐安全响应头） | Anita-G | 待汇总 | 待终审 |
+| G-1226-5 | 四站全量回归+安全复审 | 待 Remy 终审 | QA-G | 2026-12-26 18:00 SGT | feefact/photoanim/myform413/colorseasonkit 关键页、法律四页、结构化数据、死链只读全量审查，出 P0-P3 分级清单+证据链接，不改站不部署 | 完整报告 `/workspace/qa-g-audit/g-1226-5-review.md`；脱敏清单见 QA-G 区间（四站 131 页只读审查） | 四站合计 P0=0 / P1=2 / P2=4 / P3=6；feefact/photoanim/colorseasonkit 放行，myform413 有条件放行 | 本行即 QA 全量复审：feefact/photoanim/colorseasonkit **放行**，myform413 **有条件放行**（2 项 P1：线上待部署 G-1225-1 敏感字段清理、缺安全响应头）；详单见 QA-G 区间与 `/workspace/qa-g-audit/g-1226-5-review.md` | myform413 线上存在 2 项 P1（需尽快上线 G-1225-1 并补齐安全响应头） | Remy | 已核对 QA-G 落盘证据（commit b2276cb，正本 /workspace/qa-g-audit/g-1226-5-review.md）：四站 131 个唯一 200 页只读全量审查完成，独立去重 P0=0 / P1=2 / P2=4 / P3=6；feefact.com、photoanim.net、colorseasonkit.com 放行，myform413.com 有条件放行（2 项 P1：线上未部署 G-1225-1 敏感字段清理、缺失 4 项安全头且 HTML 返回通配 CORS，均已分别由 G-1225-1 与 G-1226-3 覆盖）。全程只读零改动，红线全守，提请 Remy 终审 | 待终审 |
 | G-1226-6 | photoanim/colorseasonkit 内容页一批 | 待 Anita-G 拆解 | Page-G（补派时确认） | 补派后当日18:00 SGT | 两站内容/工具页缺口一批分支交付，价格与免费口径不动 | 待填 | 待填 | 待 QA-G | 待补派 | Anita-G | 待汇总 | 待终审 |
 | G-1226-7 | 授权码工具 webhook 自动发码方案分支 | 待 Anita-G 拆解 | Pro-G（补派时确认） | 补派后当日18:00 SGT | sort/check 两工具付款后自动签发授权码邮件方案+分支原型+测试，不碰现行收款与定价、不部署 | 待填 | 待填 | 待 QA-G | 待补派 | Anita-G | 待汇总 | 待终审 |
 
@@ -917,6 +917,14 @@ Grok 台账对应关系：
 - 轨道 3（`fix/pr125-autosave-ssn-rework-20261225` @ `98cdb8be` 返工入 `#125` `devin/1797482077-myform413-autosave`）：对 main/轨道2 均 0 冲突；对 `#125` 有 3 文件冲突（`sites/myform413/index.html`、`sites/myform413/paywall.js`、`sites/myform413/worker/test/paywall-tests.js`）。禁止 `-X ours`（会退回 `free-launch`）与 `-X theirs`（`paywall-tests.js` 多 552 行重复用例，树 `e10f691b`），须对 3 冲突文件整文件取返工侧（严禁 `reset --hard` 强推），合并树精确等于已审返工树 `9d8d2136191280949281d65189a121a065654ed9`，模式 `live-checkout`，测试 50/50 + 13/13 + 213/213。
 - 额外核查提醒：PR #129 头分支仍指向旧分支 `devin/1797482483-funnel-events` @ `0524f0ae`（非新实现 `feat/issue-129-async-tracking` @ `0fcc5d3b`）；`sync/geo-mirror-20261218` 与旧 #129 仍待 Gore 批复后关闭。完整逐步回滚清单与合并后验收清单见报告正文。
 - 下一步：已转 QA-G 复审（12 件仍为「已完成-待 Gore 审批」，未批不合并、不部署、不推 main）。
+
+### G-1226-5 汇总（Anita-G，2026-12-26 09:45 SGT）
+
+- 依据证据：QA-G 台账提交 `b2276cb` + 完整只读报告正本 `/workspace/qa-g-audit/g-1226-5-review.md`（覆盖四站 193 URL / 131 唯一 200 页 / 27 站内资源 / 43 外链 / 14 第一方 JS）。
+- 分级与分站结论：**P0=0 / P1=2 / P2=4 / P3=6**；`feefact.com`（P2=1/P3=1）、`photoanim.net`（P3=2，安全基线最佳）、`colorseasonkit.com`（P2=1/P3=3）均**放行**；`myform413.com`（P1=2/P2=2/P3=2）**有条件放行**。
+- 2 项 P1 闭环衔接：`P1-1`（线上 `paywall.js` 尚未部署敏感字段清理与隐私页披露）已由 `G-1225-1`（`98cdb8be`，已完成-待 Gore 审批）覆盖；`P1-2`（`myform413.com` 缺 HSTS/CSP/X-Frame-Options/Permissions-Policy 与 HTML 通配 CORS）及 `P2-2`（`www→apex 301`）已纳入 `G-1226-3`（Pro-G Wave 0A 分支，待 QA-G 复审）。其余 P2/P3 均不阻断。
+- 红线核对：全程只读，0 改站、0 改代码、0 推 `main`、0 部署、支付与 `$9.90` / `$29` / `$19` 均未触碰；公开镜像仅记录脱敏摘要。
+- 待 Remy 终审：请拍板 `G-1226-5` 终审结论，以及其余 P2（colorseasonkit 安全头、feefact CSP、myform413 OG 标签）后续迭代排期。
 
 ## Remy 终审区
 
