@@ -85,3 +85,9 @@ it('keeps checkout mode note placeholders and unchanged pricing/cap on home and 
     expect(page).toContain('1,000');
   }
 });
+
+it('states automatic credit return on generation failure on home and pricing pages', () => {
+  const copy = 'Generation fails? Your credit is automatically returned.';
+  expect(pages['../index.html']).toContain(copy);
+  expect(pages['../pricing/index.html']).toContain(copy);
+});

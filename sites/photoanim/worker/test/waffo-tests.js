@@ -1310,3 +1310,54 @@ test('Waffo refund.succeeded isolates Test and Live orders, receipts, and entitl
   assert.equal(liveRefBody.duplicate, false);
   assert.equal(testEnv.DB._db.prepare('SELECT credits_balance FROM credit_codes WHERE code = ?').get(liveCode).credits_balance, 0);
 });
+
+test('Waffo refund with a new event id but the same refundId does not revoke twice', async () => {
+  const env = makeEnv();
+  const co = await checkout(env, 'credits_200');
+  await webhook(env, evt('order.completed', 'PAY_dup_refund', {
+    orderId: 'ORD_dup_refund', orderStatus: 'completed', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co.body.orderId, chargedAmount: '4.99', amount: '4.99', total: '4.99',
+    paymentId: 'PAY_dup_refund', paymentStatus: 'succeeded',
+  }));
+  const st = await orderStatus(env, co.body.orderId);
+  assert.equal(st.creditsBalance, 200);
+  const first = await (await webhook(env, evt('refund.succeeded', 'EVT_dup_refund_1', {
+    orderId: 'ORD_dup_refund', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co.body.orderId, paymentId: 'PAY_dup_refund',
+    refundId: 'RFD_dup_1', refundedAmount: '4.99', originalChargedAmount: '4.99',
+  }))).json();
+  assert.equal(first.refunded, true);
+  assert.equal(first.duplicate, false);
+  assert.equal(first.partial, false);
+
+  const replay = await (await webhook(env, evt('refund.succeeded', 'EVT_dup_refund_2', {
+    orderId: 'ORD_dup_refund', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co.body.orderId, paymentId: 'PAY_dup_refund',
+    refundId: 'RFD_dup_1', refundedAmount: '4.99', originalChargedAmount: '4.99',
+  }))).json();
+  assert.equal(replay.duplicate, true);
+  assert.equal(replay.refunded, true);
+
+  const other = await (await webhook(env, evt('refund.succeeded', 'EVT_dup_refund_3', {
+    orderId: 'ORD_dup_refund', buyerEmail: 'buyer@example.com', currency: 'USD',
+    orderMerchantExternalId: co.body.orderId, paymentId: 'PAY_dup_refund',
+    refundId: 'RFD_dup_other', refundedAmount: '4.99', originalChargedAmount: '4.99',
+  }))).json();
+  assert.equal(other.duplicate, true);
+  assert.equal(other.ignored, 'order_already_refunded');
+
+  const after = await orderStatus(env, co.body.orderId);
+  assert.equal(after.status, 'refunded');
+  const cc = env.DB._db.prepare('SELECT id, credits_balance FROM credit_codes WHERE code = ?').get(st.creditCode);
+  assert.equal(cc.credits_balance, 0);
+  const revokes = env.DB._db.prepare(
+    "SELECT ref_id, delta, balance_after FROM credit_ledger WHERE credit_code_id = ? AND reason = 'payment_refund_revoke'"
+  ).all(cc.id);
+  assert.equal(revokes.length, 1);
+  assert.equal(revokes[0].ref_id, 'waffo:RFD_dup_1');
+  assert.equal(revokes[0].balance_after, 0);
+  const sum = env.DB._db.prepare(
+    'SELECT COALESCE(SUM(delta), 0) AS s FROM credit_ledger WHERE credit_code_id = ?'
+  ).get(cc.id).s;
+  assert.equal(sum, 0);
+});
