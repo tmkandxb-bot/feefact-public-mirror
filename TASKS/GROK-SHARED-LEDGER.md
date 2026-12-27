@@ -54,7 +54,7 @@ Grok 台账对应关系：
 | G-1226-6 | photoanim/colorseasonkit 内容页一批 | 待 Anita-G 拆解 | Page-G（补派时确认） | 补派后当日18:00 SGT | 两站内容/工具页缺口一批分支交付，价格与免费口径不动 | 待填 | 待填 | 待 QA-G | 待补派 | Anita-G | 待汇总 | 待终审 |
 | G-1226-7 | 授权码工具 webhook 自动发码方案分支 | 待 Anita-G 拆解 | Cursor（改派，原 Pro-G 暂不补派） | 补派后当日18:00 SGT | sort/check 两工具付款后自动签发授权码邮件方案+分支原型+测试，不碰现行收款与定价、不部署 | 待填 | 待填 | 待 QA-G | 暂不补派；已标注改派 Cursor | Anita-G | 待汇总 | 待终审 |
 | G-1227-1 | photoanim PA-SEO P0 整改分支（01 页脚/导航入链+移除 feefact 跨品类页脚外链、02 Organization/WebSite/Breadcrumb/Article 结构化数据、03 llms.txt/llms-full.txt 补齐 16/16 并修旧文案） | 待负责人执行 | Page-G | 2026-12-27 18:00 SGT | 依据 Antigravity 12-27 photoanim SEO 审计 Remy 终审有条件通过定版：不新增 /guides/、补图后置、严格零触碰 /pricing/ JSON-LD 与支付/价格/免费额度/验证口径；执行前先同步生产最新静态源（仓内缺 prompt-templates 与 lighting-vocabulary 两页，禁止旧镜像整站覆盖），只交分支+测试+内链计数前后对比 | 待填 | 待填 | 待 QA-G | 无 | Page-G | 待汇总 | 待终审 |
-| G-1227-2 | feefact SEO Batch A 壳层整改分支（EU DDP 页补入链解孤儿、首页隐藏 FAQ 从 JSON-LD 删除、3 篇资源页只修壳层不扩写、llms.txt bookkeeping 重复清理；SEO-07 赶 12-28 节点优先） | 待负责人执行 | Pro-G | 2026-12-27 18:00 SGT | 依据 Antigravity 12-26 feefact SEO 审计 Remy 终审通过口径，只修壳层不扩写正文，费率数字不动、支付与 $9.90 不动，只交分支+测试+sitemap/内链核对清单 | 待填 | 待填 | 待 QA-G | 无 | Pro-G | 待汇总 | 待终审 |
+| G-1227-2 | feefact SEO Batch A 壳层整改分支（EU DDP 页补入链解孤儿、首页隐藏 FAQ 从 JSON-LD 删除、3 篇资源页只修壳层不扩写、llms.txt bookkeeping 重复清理；SEO-07 赶 12-28 节点优先） | 待 QA-G 复审 | Pro-G | 2026-12-27 18:00 SGT | 依据 Antigravity 12-26 feefact SEO 审计 Remy 终审通过口径，只修壳层不扩写正文，费率数字不动、支付与 $9.90 不动，只交分支+测试+sitemap/内链核对清单 | `feat/g1227-2-feefact-seo-batch-a` @ `d1c5e45f`（基于 `main` `7497786e`，15 文件 `+195/-32`；含完整 sitemap/内链核对清单，见 Pro-G 区间） | `npx vitest run lib app/components` 177/177（15 files，含 `lib/seoBatchA.test.ts` 7/7）；`tsc --noEmit` 0 错；`next lint` 0 错/0 警；`next build` 17/17 静态页成功；全量 `vitest` 237 pass / 4 fail（4 条均在 `sites/photoanim/test/app.test.js`，与 `origin/main` 基线一致，按红线未碰 photoanim） | 待 QA-G | 无（只交分支不部署；3 篇资源页仅修壳层、正文 0 扩写） | QA-G | 待汇总 | 待终审 |
 
 结构确认（每人只改自己一行）：
 - Pro-G 结构确认：2026-12-23 19:42 SGT（Pro-G 本人确认，已核对总览表 G-1223-1 行与角色列无误，基于基线 `51961cf`，commit 见 git 提交记录）
@@ -151,6 +151,46 @@ Grok 台账对应关系：
   - `npx vitest run`：**16 files, 219 pass, 0 fail**。
   - 本地浏览器实测：一键清除归零 + 未付费点击 Download 被拦截并弹出 `$29`/`$19` 结账面板。
 - **红线核对**：只推新分支 `feat/g1226-3-myform413-wave0a`，未推 `main`、未开 PR、未部署；未碰 `pricing.js`、`waffo.js`、支付后端链路、`$29`/`$19` 定价、`feefact`（含 `$9.90`）与 `photoanim`；无密钥/个人数据。回滚点：`origin/main`（`c5ad7cb6`）。
+
+### G-1227-2（feefact SEO Batch A 壳层整改分支 — 分支已交付，待 QA-G 复审）
+
+- 写入时间：2026-12-27 12:02 SGT（Pro-G 本人写入）。
+- **分支与 HEAD**：
+  - 新分支：`feat/g1227-2-feefact-seo-batch-a`
+  - HEAD：`d1c5e45f1906b26455192f5f62dc02c422c5b62f`（短号 `d1c5e45f`）
+  - 基线：`origin/main` = `7497786ec90c1778ef246ffa41267431a44e6db0`（未推 `main`、未开 PR、未部署）。
+- **改动范围（15 文件，`+195/-32`，全部限定在 `feefact`）**：
+  - `app/eu-ddp-customs-vat-profit-impact/page.tsx`、`app/layout.tsx`、`app/page.tsx`、`app/tiktok-shop-shipping-fees/page.tsx`、`lib/seoBatchA.test.ts`（新增）、`deploy/static/SHA256SUMS`、`deploy/static/site/index.html`、`deploy/static/site/guides/index.html`、`deploy/static/site/sitemap.xml`、`deploy/static/site/llms.txt`、`deploy/static/site/llms-full.txt`、`deploy/static/site/tiktok-shop-shipping-fees/index.html`、`deploy/static/site/tiktok-shop-cross-border-seller-fees/index.html`、`deploy/static/site/why-tiktok-shop-deducted-more-than-6-percent/index.html`、`deploy/static/site/tiktok-shop-return-shipping-who-pays/index.html`。
+- **四项壳层整改逐项证据**：
+  1. **EU DDP 页补入链解孤儿（SEO-07，赶 12-28 节点优先）**：
+     - Next.js 侧：`app/layout.tsx:18`（导航）、`:22`（页脚）；`app/page.tsx:15`；`app/tiktok-shop-shipping-fees/page.tsx:337`（补尾斜杠）。
+     - 静态站侧：`deploy/static/site/index.html:278`（锚点）、`:457`（指南行）、`:492`（页脚）；`deploy/static/site/guides/index.html:304`（JSON-LD ItemList）、`:362`（卡片）；`deploy/static/site/tiktok-shop-shipping-fees/index.html:113,119`；`deploy/static/site/tiktok-shop-cross-border-seller-fees/index.html:136,138`。
+     - 索引：`deploy/static/site/sitemap.xml:39`、`llms.txt:71`、`llms-full.txt:119` 均补录 `/eu-ddp-customs-vat-profit-impact/`（各 1 次）。
+  2. **首页隐藏 FAQ 从 JSON-LD 删除**：
+     - `deploy/static/site/index.html`：删除 JSON-LD 中未在页面可见渲染的第 11 条问题（“Is the TikTok Shop referral fee 6% or 8% in the US?”），保留 10 条与可见 `<summary>` 一一对应的 FAQ；保留 `Organization` / `WebSite` / `WebApplication` 及 Offer `"price": "0"`。Next.js 首页原本无 FAQ JSON-LD。
+  3. **3 篇资源页只修壳层不扩写正文（正文 0 扩写、费率数字 0 改动）**：
+     - `deploy/static/site/tiktok-shop-cross-border-seller-fees/index.html`（L6/L11/L79/L130/L136/L138/页脚）：`title` 57 字且与 `og:title` 对齐、补面包屑与 `BreadcrumbList`、页脚 Guides 链及 EU DDP 相关卡。
+     - `deploy/static/site/why-tiktok-shop-deducted-more-than-6-percent/index.html`（L6/L11/L79/L144/页脚）：`title` 50 字且与 `og:title` 对齐、补面包屑与 `BreadcrumbList`、页脚 Guides 链。
+     - `deploy/static/site/tiktok-shop-return-shipping-who-pays/index.html`（L6/L79/L133/页脚）：`title` 50 字、补面包屑与 `BreadcrumbList`、页脚 Guides 链。
+     - 静态首页 L457 补齐上述 3 篇资源页入链；3 页原有 `canonical`、FAQ JSON-LD、正文段落、表格、FAQ 问答与费率数字完全未改。
+  4. **`llms.txt` bookkeeping 重复清理**：
+     - `deploy/static/site/llms.txt:72`、`llms-full.txt:120`、`sitemap.xml:40` 保留唯一 1 条 `/tiktok-shop-bookkeeping-basics/`（线上 `llms.txt` 原有重复 2 条，镜像补为唯一 1 条）；同时清理 `llms.txt` 中 Contact 段后重复粘贴的 3 篇资源页条目并归整至 Guides 段（L68–L70）。
+- **sitemap / 内链核对清单**：
+  - `sitemap.xml`：EU DDP 1 次（带尾斜杠）、3 篇资源页原已收录（带尾斜杠）、`tiktok-shop-bookkeeping-basics` 新增 1 次（带尾斜杠）。
+  - `llms.txt`：EU DDP Guides 1 次、3 篇资源页（Key facts + Guides，Contact 段重复已清）、bookkeeping 1 次（均带尾斜杠）。
+  - `llms-full.txt`：EU DDP 1 次、3 篇资源页原索引保留、bookkeeping 1 次（均带尾斜杠）。
+  - 静态首页：EU DDP 3 处（锚点/指南行/页脚）、3 篇资源页指南行 3 链（带尾斜杠）。
+  - `guides/index.html`：EU DDP 卡片 + ItemList、3 篇资源页原卡片保留（带尾斜杠）。
+  - `tiktok-shop-shipping-fees/index.html`：EU DDP 相关卡 + All tools、return-shipping 原卡保留（带尾斜杠）。
+  - `tiktok-shop-cross-border-seller-fees/index.html`：EU DDP 相关卡 + All tools（带尾斜杠）。
+  - Next.js 侧（`layout`/`page`/`shipping`）：EU DDP 导航/页脚/首页/shipping 均有入链，canonical 保持带 `/` 规范。
+- **实跑测试命令与结果**：
+  - `npx vitest run lib app/components`：**15 files / 177 tests passed, 0 failed**（含新增 `lib/seoBatchA.test.ts` **7/7**）。
+  - `npx tsc --noEmit`：**exit 0**。
+  - `npx next lint`：**No ESLint warnings or errors**。
+  - `npx next build`：**17/17 静态页构建成功**。
+  - 全量 `npx vitest run`：**237 passed, 4 failed**（4 条失败全部在 `sites/photoanim/test/app.test.js`，与 `origin/main` 基线一致，按红线未改 photoanim）。
+- **红线核对**：只修壳层不扩写正文；未改费率数字、支付链路、`$9.90`；未碰 `photoanim`、`myform413`、`colorseasonkit`；未推 `main`、未开 PR、未部署；无密钥/个人数据。回滚点：`origin/main`（`7497786e`）。
 
 ## Page-G 区间
 
