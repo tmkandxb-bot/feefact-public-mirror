@@ -5,7 +5,7 @@
 ## Key facts
 
 - Output formats: General, Midjourney, Flux and Nano Banana prompt formats from one uploaded image (JPG, PNG or WebP, up to 2 MB).
-- Free tier: 1 free guest try, plus 5 free General conversions per day — no signup or credit card required.
+- Free tier: 1 free guest try with no signup, plus 5 free General conversions per day after verifying your email with a 6-digit code — no password account or credit card required.
 - 200 Credits Pack: $4.99 one-time for 200 image-to-prompt credits (1 credit = 1 image analyzed); credits never expire; all 4 formats, batch upload up to 10 images, prompt history stored on our server and linked to your credit code.
 - Pro Monthly: $9.99/month for 1,000 conversions per billing month; all 4 formats, batch upload up to 10 images, prompt history stored on our server and linked to your credit code; renews monthly until cancelled, cancel anytime and Pro stays active until the end of the paid month.
 - Checkout is handled by Waffo in USD; after payment a personal credit code unlocks the purchased balance.
@@ -16,7 +16,17 @@
 - [Image to Prompt Generator](https://photoanim.net/): upload an image and get General, Midjourney, Flux or Nano Banana text prompts.
 - [Image Prompt Generator](https://photoanim.net/image-prompt-generator/): build a structured image prompt from subject, style, lighting and composition choices, entirely in the browser.
 - [AI Prompt Optimizer](https://photoanim.net/ai-prompt-optimizer/): rewrite a rough prompt into a clearer, more detailed one, entirely in the browser.
-- [Pricing](https://photoanim.net/pricing/): Free (5/day), 200 Credits Pack ($4.99 one-time) and Pro Monthly ($9.99/month, 1,000 conversions/month).
+- [Pricing](https://photoanim.net/pricing/): Free (1 guest try; 5/day with email verification), 200 Credits Pack ($4.99 one-time) and Pro Monthly ($9.99/month, 1,000 conversions/month).
+
+## Guides & Resources
+
+- [Prompt Templates](https://photoanim.net/prompt-templates/): 60 static prompt templates (portrait, product, pet, landscape, old photo, anime), each in General, Midjourney, Flux and Nano Banana formats.
+- [Lighting Vocabulary for Image Prompts](https://photoanim.net/lighting-vocabulary-image-prompts/): 12 lighting terms (window light, golden hour, rim light, softbox, low-key, caustic light) with example phrases for General, Midjourney, Flux and Nano Banana prompts. Prompt text only; PhotoAnim does not generate images, videos or audio.
+- [Photo to Animation Prompt Generator Guide](https://photoanim.net/photo-to-animation-prompt-generator/): step-by-step workflow to extract a static base prompt from a still photo and add motion and camera lines.
+- [Image to Video Prompts for AI Video Tools](https://photoanim.net/image-to-video-prompt/): what belongs in an image-to-video prompt, what to leave out, and how to reuse one across AI video tools.
+- [Turn a Photo Into an Anime Prompt](https://photoanim.net/photo-to-anime-prompt/): how to write anime-style prompts with line art and cel shading while keeping the subject's likeness.
+- [Product Photo Animation Prompts for Ecommerce](https://photoanim.net/product-photo-animation-prompt/): motion cues by product category and rules for keeping ecommerce product details true to the photo.
+- [Old Photo Animation Prompts: A Gentle Guide](https://photoanim.net/old-photo-animation-prompt/): how to write restrained motion prompts for vintage photos while preserving grain, tone and likeness.
 
 ## Legal
 

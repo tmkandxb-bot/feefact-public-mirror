@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Image to Video Prompts for AI Video Tools | PhotoAnim</title>
-<meta name="description" content="What belongs in an image-to-video prompt, what to leave out, and how to reuse one across AI video tools. PhotoAnim writes the static description; you add the motion lines.">
+<meta name="description" content="What belongs in an image-to-video prompt, what to leave out and how to reuse one across AI video tools. PhotoAnim writes the static half; you add motion.">
 <link rel="canonical" href="https://photoanim.net/image-to-video-prompt/">
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Image to Video Prompts for AI Video Tools | PhotoAnim">
-<meta property="og:description" content="What belongs in an image-to-video prompt, what to leave out, and how to reuse one across AI video tools. PhotoAnim writes the static description; you add the motion lines.">
+<meta property="og:description" content="What belongs in an image-to-video prompt, what to leave out and how to reuse one across AI video tools. PhotoAnim writes the static half; you add motion.">
 <meta property="og:url" content="https://photoanim.net/image-to-video-prompt/">
 <meta property="og:image" content="https://photoanim.net/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Image to Video Prompts for AI Video Tools | PhotoAnim">
-<meta name="twitter:description" content="What belongs in an image-to-video prompt, what to leave out, and how to reuse one across AI video tools. PhotoAnim writes the static description; you add the motion lines.">
+<meta name="twitter:description" content="What belongs in an image-to-video prompt, what to leave out and how to reuse one across AI video tools. PhotoAnim writes the static half; you add motion.">
 <meta name="twitter:image" content="https://photoanim.net/assets/og.png">
 <link rel="stylesheet" href="/assets/style.css">
 <script type="application/ld+json">
@@ -63,21 +63,88 @@
         "@type": "Answer",
         "text": "Short, typically a few sentences. Long prompts filled with quality buzzwords rarely add motion information; they mostly add noise. What matters is that every sentence tells the model something actionable: what moves, what stays still, where the camera goes, and what to preserve. If a sentence does none of those, cut it."
       }
+    },
+    {
+      "@type": "Question",
+      "name": "What is a \"hold the look\" line?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "One sentence that anchors the reference so the model keeps the photo's appearance, lighting and color — for example, \"Keep the exact appearance, lighting, and color of the reference photo.\" PhotoAnim's static prompt gives you the vocabulary to write it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What should I check first when the video ignores my prompt?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "That your tool is actually in image-to-video mode. It's the most common miss, and a text-to-video box will ignore the photo entirely. Then check whether the prompt fights the photo, whether there is more than one camera move, and whether motion strength is set too high. Most \"the prompt didn't work\" moments resolve at the second or third check."
+      }
     }
   ]
 }
 </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://photoanim.net/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Image to Video Prompts",
+      "item": "https://photoanim.net/image-to-video-prompt/"
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": "Image to Video Prompts for AI Video Tools: What to Write (and What to Leave Out)",
+  "description": "What belongs in an image-to-video prompt, what to leave out and how to reuse one across AI video tools. PhotoAnim writes the static half; you add motion.",
+  "url": "https://photoanim.net/image-to-video-prompt/",
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": "https://photoanim.net/image-to-video-prompt/"
+  },
+  "datePublished": "2026-12-21",
+  "dateModified": "2026-12-21",
+  "inLanguage": "en",
+  "author": {
+    "@type": "Organization",
+    "name": "PhotoAnim",
+    "url": "https://photoanim.net/"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "PhotoAnim",
+    "url": "https://photoanim.net/",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://photoanim.net/assets/waffo/logo-512.png"
+    }
+  }
+}
+  </script>
 </head>
 <body>
 <header class="site">
   <div class="header-in">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">P</span>PhotoAnim</a>
     <nav class="main-nav" aria-label="Primary navigation">
-      <a href="/">Image to Prompt Generator</a>
-      <a href="/image-prompt-generator/">Prompt Builder</a>
-      <a href="/ai-prompt-optimizer/">Prompt Optimizer</a>
-      <a href="/pricing/">Pricing</a>
-    </nav>
+        <a href="/">Image to Prompt Generator</a>
+        <a href="/image-prompt-generator/">Prompt Builder</a>
+        <a href="/ai-prompt-optimizer/">Prompt Optimizer</a>
+        <a href="/prompt-templates/">Prompt Templates</a>
+        <a href="/pricing/">Pricing</a>
+      </nav>
   </div>
 </header>
 
@@ -109,19 +176,22 @@
 <p>PhotoAnim gives you the starting material for line 1 — a static prompt describing your photo&#x27;s subject, lighting, and style in General, Midjourney, Flux, or Nano Banana format — so you are not staring at a blank box. Lines 2 to 5, the motion, camera, and pace, you write yourself; they are short, and the examples below show the pattern. From there, edit line by line. If the clip feels dead, strengthen the motion lines. If it feels chaotic, cut back to one action and a still camera.</p>
 <div class="notice-card" style="margin:28px 0"><p style="margin:0 0 12px"><strong>Get the descriptive lines written for you.</strong></p><a class="btn" href="/">Turn your photo into a static prompt</a></div>
 <h2>Weak prompt vs. strong prompt: three before-and-after examples</h2>
+<p>These examples build on <a href="/photo-to-animation-prompt-generator/">the six parts of a prompt that animates well</a>.</p>
 <p>The fastest way to learn is to compare prompts against the photo they were written for.</p>
 <div class="table-wrap"><table><thead><tr><th>Photo</th><th>Weak prompt</th><th>Why it falls short</th><th>Stronger prompt</th></tr></thead><tbody><tr><td>A steaming mug on a kitchen counter</td><td>&quot;Beautiful cinematic video of a coffee cup, ultra-detailed, dramatic lighting, award-winning&quot;</td><td>Stacks quality buzzwords, contradicts the photo&#x27;s soft morning light, and never says what moves</td><td>&quot;Steam rises from the mug and drifts right. Camera locked. Keep the mug, counter, and morning light exactly as in the photo.&quot;</td></tr><tr><td>A woman laughing on a rooftop at dusk</td><td>&quot;She walks forward and waves, camera orbits, wind in her hair, rain begins&quot;</td><td>Several competing actions and a new weather pattern the image can&#x27;t support</td><td>&quot;She laughs and tilts her head; her hair moves in a light breeze. Slow push-in. Keep her face and the dusk sky unchanged.&quot;</td></tr><tr><td>A rowboat on a still lake</td><td>&quot;Animate this photo&quot;</td><td>No direction, so the model invents its own</td><td>&quot;Gentle ripples spread from the hull and the boat rocks softly. Camera static. Preserve the mirror-like reflection and overcast light.&quot;</td></tr></tbody></table></div>
 <p>The pattern in the right-hand column is consistent. Every prompt says what moves, what stays still, where the camera goes, and what to preserve. None of them run long, and none of them lean on a single quality adjective.</p>
 <h2>Using one prompt across different AI video tools</h2>
+<p>For portraits, the same structure adapts to <a href="/photo-to-anime-prompt/">anime style direction for portraits</a>; for shops, see <a href="/product-photo-animation-prompt/">animation prompts for ecommerce products</a>.</p>
 <p>Most image-to-video tools, Runway, Pika, Kling, Luma, and the rest, take the same basic input: an image and a text box. But they don&#x27;t read prompts identically. One may follow camera directions closely and ignore secondary motion; another may do the reverse. A few habits keep your prompt portable:</p>
 <ul><li><strong>Write full sentences.</strong> Plain description survives the move between tools. App-specific syntax doesn&#x27;t.</li><li><strong>Lead with motion.</strong> Put the action in the first sentence, where most models weigh it most heavily.</li><li><strong>Leave settings out of the text.</strong> Clip length, aspect ratio, and motion strength usually belong in the tool&#x27;s controls. Writing them into the prompt often does nothing.</li><li><strong>Test two tools with the same prompt.</strong> You&#x27;ll learn each one&#x27;s tendencies in an afternoon, and that knowledge carries over to every prompt you write afterward.</li></ul>
 <p>A prompt written this way is also easier to debug. If the result differs between tools, the difference is in the model, not in your wording.</p>
 <h2>When the video ignores your prompt: a troubleshooting order</h2>
+<p>Archival images need a lighter touch — see <a href="/old-photo-animation-prompt/">gentle motion for old photos</a>.</p>
 <p>When the clip doesn&#x27;t match what you wrote, work through these checks in order instead of rewriting the whole prompt.</p>
 <ol><li><strong>Is the tool actually in image-to-video mode?</strong> It&#x27;s the most common miss. A text-to-video box will ignore the photo entirely.</li><li><strong>Does the prompt fight the photo?</strong> Remove weather, time of day, or appearance changes. The first frame always wins that argument.</li><li><strong>Is there more than one camera move?</strong> A push-in and an orbit in the same prompt tend to cancel out into a jittery frame. Pick one.</li><li><strong>Are there too many actions?</strong> Keep one main motion and one or two secondary ones.</li><li><strong>Is motion strength set too high?</strong> Lower the tool&#x27;s setting before you touch a prompt that was reasonable.</li><li><strong>Is the moving area low on detail?</strong> A tiny, blurry region gives the model little to animate. Recrop or use a sharper photo.</li></ol>
 <p>Most &quot;the prompt didn&#x27;t work&quot; moments resolve at step two or three.</p>
 <h2>Free, credits pack, or Pro</h2>
-<p>Free gives you 1 free guest try + 5 free conversions/day, no signup or credit card. The 200 Credits Pack is $4.99 one-time for 200 credits that never expire. Pro is $9.99/month for 1,000 conversions/month. Checkout is handled by Waffo. See <a href="/pricing/">PhotoAnim pricing</a> for the full comparison.</p>
+<p>Free gives you 1 free guest try with no signup, plus 5 free conversions/day after verifying your email with a 6-digit code — no password account or credit card. The 200 Credits Pack is $4.99 one-time for 200 credits that never expire. Pro is $9.99/month for 1,000 conversions/month. Checkout is handled by Waffo. See <a href="/pricing/">PhotoAnim pricing</a> for the full comparison.</p>
 
       <h2>Frequently asked questions</h2>
       <div class="faq">
@@ -145,10 +215,18 @@
 <summary>How long should an image-to-video prompt be?</summary>
 <p>Short, typically a few sentences. Long prompts filled with quality buzzwords rarely add motion information; they mostly add noise. What matters is that every sentence tells the model something actionable: what moves, what stays still, where the camera goes, and what to preserve. If a sentence does none of those, cut it.</p>
 </details>
+<details>
+<summary>What is a "hold the look" line?</summary>
+<p>One sentence that anchors the reference so the model keeps the photo's appearance, lighting and color — for example, "Keep the exact appearance, lighting, and color of the reference photo." PhotoAnim's static prompt gives you the vocabulary to write it.</p>
+</details>
+<details>
+<summary>What should I check first when the video ignores my prompt?</summary>
+<p>That your tool is actually in image-to-video mode. It's the most common miss, and a text-to-video box will ignore the photo entirely. Then check whether the prompt fights the photo, whether there is more than one camera move, and whether motion strength is set too high. Most "the prompt didn't work" moments resolve at the second or third check.</p>
+</details>
       </div>
 
       <div class="notice-card" style="margin:28px 0">
-        <p style="margin:0 0 12px"><strong>Free: 1 guest try + 5 conversions/day, no signup. Need more? The 200 Credits Pack is $4.99 one-time (never expires); Pro is $9.99/month for 1,000 conversions.</strong></p>
+        <p style="margin:0 0 12px"><strong>Free: 1 guest try with no signup, plus 5 conversions/day with email verification (6-digit code), no password account. Need more? The 200 Credits Pack is $4.99 one-time (never expires); Pro is $9.99/month for 1,000 conversions.</strong></p>
         <a class="btn" href="/pricing/">See Free, Credits and Pro pricing</a>
       </div>
 
@@ -158,6 +236,28 @@
       </ul>
     </div>
   </section>
+<section class="sec">
+<div class="wrap-prose prose">
+<h2>When an image-to-video prompt is the right tool</h2>
+<ul>
+<li><strong>A finished photo as the first frame.</strong> Product shots, portraits and illustrations that should move without changing.</li>
+<li><strong>A loop for a product page or feed.</strong> Short, muted clips need small motion and a still camera.</li>
+<li><strong>Comparing AI video tools.</strong> The same plain-text prompt can run in any tool that accepts an image plus a prompt; app settings stay outside the prompt.</li>
+<li><strong>Fixing a clip that ignored the prompt.</strong> The troubleshooting order on this page isolates whether the prompt is fighting the image.</li>
+<li><strong>A subtle portrait loop.</strong> A laugh and a head tilt in a light breeze is enough.</li>
+</ul>
+<h2>Common mistakes in image-to-video prompts</h2>
+<ul>
+<li><strong>Re-describing the image.</strong> The photo already defines the look; repeating it in detail can pull the result away from the reference.</li>
+<li><strong>Quality buzzwords.</strong> "Beautiful cinematic video, ultra-detailed, award-winning" never says what moves.</li>
+<li><strong>Competing actions and new weather.</strong> "Walks, waves, camera orbits, wind in her hair, rain begins" asks for several things the image can't support.</li>
+<li><strong>Writing app settings into the prompt.</strong> Clip length, aspect ratio and motion strength belong in each tool's own settings.</li>
+<li><strong>Long prompts.</strong> A few sentences are usually enough; length mostly adds noise.</li>
+</ul>
+<p>Related: <a href="/ai-prompt-optimizer/">clean up the static half in the AI Prompt Optimizer</a>.</p>
+<p>PhotoAnim writes text prompts only. It does not generate images, videos or audio — you run the prompt in your own AI tool. Free gives you 1 guest try with no signup, plus 5 free General conversions per day after verifying your email with a 6-digit code — no password account or credit card.</p>
+</div>
+</section>
 </main>
 
 <footer class="site">
@@ -178,6 +278,18 @@
         </ul>
       </div>
       <div>
+        <strong style="color:var(--fg)">Guides &amp; Resources</strong>
+        <ul class="footer-links">
+          <li><a href="/prompt-templates/">Prompt Templates</a></li>
+          <li><a href="/lighting-vocabulary-image-prompts/">Lighting Vocabulary</a></li>
+          <li><a href="/photo-to-animation-prompt-generator/">Photo to Animation Guide</a></li>
+          <li><a href="/image-to-video-prompt/">Image to Video Prompts</a></li>
+          <li><a href="/photo-to-anime-prompt/">Photo to Anime Prompts</a></li>
+          <li><a href="/product-photo-animation-prompt/">Product Photo Animation</a></li>
+          <li><a href="/old-photo-animation-prompt/">Old Photo Animation</a></li>
+        </ul>
+      </div>
+      <div>
         <strong style="color:var(--fg)">Legal &amp; Support</strong>
         <ul class="footer-links">
           <li><a href="/privacy/">Privacy Policy</a></li>
@@ -190,7 +302,6 @@
       </div>
     </div>
     <div class="footer-bottom">
-      <span>More tools: <a href="https://feefact.com/">FeeFact — TikTok Shop fee &amp; profit calculator</a></span>
       <span>© 2026 PhotoAnim (photoanim.net)</span>
       <span>Payments via Waffo</span>
       <span>Questions or support: <a href="mailto:admin@photoanim.net">admin@photoanim.net</a></span>
