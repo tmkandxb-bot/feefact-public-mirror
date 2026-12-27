@@ -151,7 +151,7 @@ export default function CoFundedShippingDiscountFeesPage() {
           Official US formula: <code>Referral Fee = Rate × (Customer Payment + Platform Discount − Tax)</code> (
           <SourceLink id="referralFee" label="Referral Fees by Category" />). Using an illustrative{" "}
           <strong>$35.00</strong> list price and <strong>$5.09</strong> carrier cost (official 11 oz LIVE Standard
-          Delivery example):
+          Delivery example, <SourceLink id="liveFlatShipping" label="What Is TikTok Shipping LIVE Flat Rate" />):
         </p>
         <ScrollHint />
         <div className="mt-4 overflow-x-auto">
@@ -223,7 +223,7 @@ export default function CoFundedShippingDiscountFeesPage() {
       <section className={card}>
         <h2 className="text-xl font-bold text-slate-900">Sources &amp; Official References</h2>
         <ul className="mt-4 list-disc space-y-2 pl-5 text-sm text-slate-700">
-          {(["freeShippingFaq", "freeShippingSetup", "referralFee", "sellerShippingProtection", "tiktokShipping"] as const).map(
+          {(["freeShippingFaq", "freeShippingSetup", "referralFee", "liveFlatShipping", "sellerShippingProtection", "tiktokShipping"] as const).map(
             (k) => {
               const s = bofuOfficialSources[k];
               return (

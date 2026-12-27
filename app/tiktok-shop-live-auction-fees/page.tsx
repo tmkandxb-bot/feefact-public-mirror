@@ -287,9 +287,6 @@ export default function LiveAuctionFeesPage() {
           </table>
         </div>
         <p className="mt-3 text-xs text-slate-500">
-          Source: official flat-rate examples in <SourceLink id="liveFlatShipping" label="What Is TikTok Shipping LIVE Flat Rate" /> (official page updated 2026-12-11, verified {bofuVerifiedOn}).
-        </p>
-        <p className="mt-3 text-xs text-slate-500">
           You can also enable <strong>Capped shipping fee for LIVE orders</strong> in Seller Center; once a shopper hits
           the cap during a LIVE session, the seller covers remaining eligible shipping fees.
         </p>
