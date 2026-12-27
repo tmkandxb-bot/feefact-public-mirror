@@ -49,7 +49,7 @@ Grok 台账对应关系：
 | G-1226-1 | 12件合并就绪度干跑报告 | 待 Remy 终审 | Anita-G | 2026-12-26 18:00 SGT | 按 excessive→bofu→eu-ddp、#127→#129→#130、fix/pr125 返工入 #125 分支顺序做冲突模拟、迁移撞号重编号方案、逐步回滚清单与合并后验收清单，只出报告分支/文件不真合并 | 分支 docs/g-1226-1-merge-readiness-dryrun @ 28941cd（文件 docs/merge-readiness-dryrun-2026-12-26.md，538行；共享正本 /workspace/anita-g-20261226-merge-readiness-dryrun.md；只出报告不真合并，main仍c5ad7cb6） | 干跑实跑通过：轨道1（excessive→bofu→eu-ddp）vitest 233/233 + tsc 0错 + lint + build 17/17；轨道2（#127→#129→#130）photoanim 72/72 + feefact notify 3/3 + root vitest 214/214 + myform 29/32（3条与main基线一致）；轨道3（返工入#125）50/50 + 13/13 + 213/213（3冲突文件整文件取返工侧后树=9d8d2136） | **放行（确认结案）**（P0=0 / P1=0 / P2=0 / P3=2）：文档分支 `28941cd` 仅新增干跑报告且与共享正本逐字节一致，12 件已于 12-26 实际合并至 `main` `7497786e`（`#125` 树等于返工树 `9d8d2136`），迁移 `0004` 与清单齐全，无代码/支付/`$9.90`改动；详单见 QA-G 区间与 `/workspace/qa-g-audit/g-1226-1-review.md` | 无 | Remy | 已核对 QA-G 复审落盘证据（commit 8fd84f9，正本 /workspace/qa-g-audit/g-1226-1-review.md）：放行（确认结案），P0=0 / P1=0 / P2=0 / P3=2；报告分支 docs/g-1226-1-merge-readiness-dryrun @ 28941cd 与共享正本逐字节一致，12 件已于 12-26 按序实合并至 main 7497786e（#125 90fb82ca 树等于返工树 9d8d2136），无代码/支付/$9.90 改动，文档分支作历史归档，提请 Remy 终审结案 | 待终审 |
 | G-1226-2 | feefact 卖家 BOFU 长尾页一批 | 待 QA-G 复审 | Page-G | 2026-12-26 18:00 SGT | 基于已有卖家真问题/资源攻略缺口做一批 BOFU 长尾页分支交付，附内链+sitemap 清单，费率数字逐条官方出处链接标注、无出处不写数字，不与已上线58页重复 | `feat/bofu-longtail-batch-20261226` @ `55b4d1422b9f22e4b380a69852d0a7b7b5de9cbc`（基线 `main` `7497786e`）；新增 4 篇 BOFU 长尾页（`/tiktok-shop-reserve-policy-payout-hold`、`/tiktok-shop-fbt-fees-storage-cost`、`/tiktok-shop-live-auction-fees`、`/tiktok-shop-co-funded-shipping-discount-fees`）+ `app/sitemap.ts`（18 条）+ 32 条站内互链 + 13 条官方出处实时核验；清单 `/workspace/pg-20261226-bofu-longtail-manifest.md` | `npx tsc --noEmit` 0 错、`npx next lint` 0 警告/0 错、`npx next build` 22/22 静态页（含 4 篇新页与 `/sitemap.xml`）；feefact 单测 `vitest --exclude 'sites/**'` 15 文件 179/179 全过（含 `lib/bofuLongtail.test.ts` 9/9）；全仓 `npm test` 239/243，仅 `sites/photoanim/test/app.test.js` 4 条基线固有失败（与纯 `origin/main` `7497786` 一致，本分支未触碰 `sites/`）；线上 59 页 + `main` 14 路由 0 重叠；支付与 `$9.90` 零触碰 | 待 QA-G | 无（全仓 `npm test` 中 `sites/photoanim/test/app.test.js` 4 条失败属 `main` `7497786` 既有基线问题，非本分支引入） | QA-G | 待汇总 | 待终审 |
 | G-1226-3 | myform413 Wave 0A 实施分支 | 待 Anita-G 汇总 | Pro-G | 2026-12-26 18:00 SGT | 按 Antigravity 审计终审有条件通过口径实施：强安全头、无 unsafe-inline 的 CSP、一键清除、checkoutUrl 白名单、关 Pages Analytics、www→主域301、前端付费墙选项A，只交分支+实跑测试不部署，价格$29/$19与支付不动 | `feat/g1226-3-myform413-wave0a` @ `5436d82e`（基于 `main` `c5ad7cb6`，20 文件 `+498/-111`，全在 `sites/myform413/`） | `npm --prefix sites/myform413/worker test` 25/25；`npx vitest run sites/myform413` 19/19（3 files）；`npx vitest run` 219/219（16 files）；本地浏览器实测一键清除与未付费拦截通过 | **有条件放行**（P0=0 / P1=2 / P2=3 / P3=2）：实跑 worker 25/25、myform413 19/19、全仓 219/219 全过，`$29/$19/$9.90` 与支付红线全守；合前须解 2 项 P1（rebase 当前 `main` `7497786e` 解 `index.html` 冲突；移除 Cloudflare Pages 不支持的 `_redirects` 全域名规则并将 Zone Redirect Rule 升级为必选）及建议同步补 P2（`_headers` 补 `! Access-Control-Allow-Origin`、一键清除加确认并清面板输入框、与 `#125` 串行保留 SSN 清洗）；详单见 QA-G 区间与 `/workspace/qa-g-audit/g-1226-3-review.md` | 合前必解：1）与当前 `main`（`7497786e`）在 `sites/myform413/index.html` 冲突；2）Cloudflare Pages `_redirects` 不支持域名级 `www→apex 301`，须改由 Zone Redirect Rule 必选执行；建议同步补 `_headers` 去通配 CORS 与一键清除确认 | Anita-G | 待汇总 | 待终审 |
-| G-1226-4 | 2027费率变更官方核验重扫 | 待负责人执行 | Fee-G | 2026-12-26 18:00 SGT | TikTok Shop/Amazon/Etsy/Whatnot 等官方页重扫，重点 2026-12-31 到期的 TikTok 2.9%促销与 LIVE 拍卖费率，逐条官方链接+生效日期+需改页面清单，查不到写未明示严禁编造，只列清单不改站 | 待填 | 待填（逐条链接可达核对） | 待 QA-G | 无 | Fee-G | 待汇总 | 待终审 |
+| G-1226-4 | 2027费率变更官方核验重扫 | 待 QA-G 复审 | Fee-G | 2026-12-26 18:00 SGT | TikTok Shop/Amazon/Etsy/Whatnot 等官方页重扫，重点 2026-12-31 到期的 TikTok 2.9%促销与 LIVE 拍卖费率，逐条官方链接+生效日期+需改页面清单，查不到写未明示严禁编造，只列清单不改站 | 正本 `/workspace/feeg-20261226-2027-fees-audit.md`；可达性日志 `/workspace/feeg-20261226-2027-fees-raw/VERIFICATION-LOG.md`；原始留档 `/workspace/feeg-20261226-2027-fees-raw/`；全文见 Fee-G 区间「G-1226-4 2027 费率变更官方核验重扫」。结论：12-26→12-27 官方页无新变化；TikTok 2.9% 促销 2026-12-31 23:59:59 GMT-8 到期、Q4 LIVE 拍卖减免 2026-12-31 23:59 PT 到期，两者 2027 延期/费率官方未明示；EU 新卖家佣金减免 2027-01-01 起调整；Amazon 2027 费率多数 2027-01-15 生效；Whatnot 仅比利时/法国 Sports/TCG 促销 12-31 结束；Etsy/Depop/Mercari/Poshmark 未见 2027 费率变化。feefact 需改 15 个 URL（P0×9、P1×4、P2×2），只列清单不改站 | 2026-12-27 11:56–12:02 SGT 复核：官方链接 49 条，curl HTTP 200×45、403×3（反爬验证页）、000×1（Poshmark 本机证书校验失败），其中 Whatnot/Depop/Poshmark 由 webFetch 取得正文；feefact.com 62 个 URL 全部 HTTP 200。TikTok 推荐费页 Updated at 12/01/2026、Q4 拍卖页 12/04/2026、LIVE 拍卖规则页 12/22/2026，正文与 12-26 留档逐字一致 | 待 QA-G | 无（官方未明示项已逐条标注；Etsy Fees Policy 页 403/超时未取得正文，Etsy 以 Fee Basics 为准；基于镜像 `ops/grok-shared-ledger` 最新头 `e4d9ef9`（2026-12-27 12:02 SGT，Anita-G `415f3d1` 之后）） | QA-G | 待汇总 | 待终审 |
 | G-1226-5 | 四站全量回归+安全复审 | 已完成-待 Gore 审批 | QA-G | 2026-12-26 18:00 SGT | feefact/photoanim/myform413/colorseasonkit 关键页、法律四页、结构化数据、死链只读全量审查，出 P0-P3 分级清单+证据链接，不改站不部署 | 完整报告 `/workspace/qa-g-audit/g-1226-5-review.md`；脱敏清单见 QA-G 区间（四站 131 页只读审查） | 四站合计 P0=0 / P1=2 / P2=4 / P3=6；feefact/photoanim/colorseasonkit 放行，myform413 有条件放行 | 本行即 QA 全量复审：feefact/photoanim/colorseasonkit **放行**，myform413 **有条件放行**（2 项 P1：线上待部署 G-1225-1 敏感字段清理、缺安全响应头）；详单见 QA-G 区间与 `/workspace/qa-g-audit/g-1226-5-review.md` | myform413 线上存在 2 项 P1（需尽快上线 G-1225-1 并补齐安全响应头） | Gore | 已核对 QA-G 落盘证据（commit b2276cb，正本 /workspace/qa-g-audit/g-1226-5-review.md）：四站 131 个唯一 200 页只读全量审查完成，独立去重 P0=0 / P1=2 / P2=4 / P3=6；feefact.com、photoanim.net、colorseasonkit.com 放行，myform413.com 有条件放行（2 项 P1：线上未部署 G-1225-1 敏感字段清理、缺失 4 项安全头且 HTML 返回通配 CORS，均已分别由 G-1225-1 与 G-1226-3 覆盖）。全程只读零改动，红线全守，提请 Remy 终审 | 【Remy 2026-12-27 群内原文代录】通过（有条件放行 myform413，2 项 P1 由 G-1225-1 与 G-1226-3 覆盖） |
 | G-1226-6 | photoanim/colorseasonkit 内容页一批 | 待 Anita-G 拆解 | Page-G（补派时确认） | 补派后当日18:00 SGT | 两站内容/工具页缺口一批分支交付，价格与免费口径不动 | 待填 | 待填 | 待 QA-G | 待补派 | Anita-G | 待汇总 | 待终审 |
 | G-1226-7 | 授权码工具 webhook 自动发码方案分支 | 待 Anita-G 拆解 | Cursor（改派，原 Pro-G 暂不补派） | 补派后当日18:00 SGT | sort/check 两工具付款后自动签发授权码邮件方案+分支原型+测试，不碰现行收款与定价、不部署 | 待填 | 待填 | 待 QA-G | 暂不补派；已标注改派 Cursor | Anita-G | 待汇总 | 待终审 |
@@ -477,6 +477,7 @@ Grok 台账对应关系：
 | G-1223-3 | Fee-G | TikTok Shop 高价值类目 2.9% 促销 2026-12-31 到期核验；保证金基础 $1,500、直邮 $3,000 与官方原文核对；只列清单不改站 | 2026-12-23 22:00 SGT（原节点 12:00，已逾期） | 已交 | `ops/grok-shared-ledger`（本区下文「G-1223-3 核验全文与官方出处」）；Bot 共享工作区正本 `/workspace/feeg-20261223-highvalue-and-deposit.md`（原始留档 `/workspace/feeg-20261223-raw/`） | 2026-12-23 09:36 SGT 复核：官方页 [US 类目推荐费](https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en)、[US 26Q4 拍卖推荐费减免](https://seller-us.tiktok.com/university/essay?knowledge_id=6219480922474258)、[US Policy Pulse November 2026](https://seller-us.tiktok.com/university/essay?knowledge_id=6747273381791534&lang=en) 均 HTTP 200；[商家店铺保证金规则（美国跨境）](https://seller.tiktokglobalshop.com/university/essay?knowledge_id=4145812335904529) 需 JS 渲染，用无头浏览器渲染抓取 HTTP 200；四页正文与 Updated at 均与 12-22 留档一致。feefact.com 按 sitemap 全量 + `/llms.txt` + `/llms-full.txt` + `/embed/fee-calculator/` 共 57 个 URL 线上抓取（全部 HTTP 200），与 12-22 基线逐字节比对：原 11 个需改 URL 逐字节一致、仍全部提到该促销；新增 `/tiktok-shop-bookkeeping-basics/` 不含该促销，不入清单；保证金专页逐字节一致。留档 `/workspace/feeg-20261223-raw/` | 无（官方未明示项已逐条标注；2.9% 到期后恢复 5%/6% 已明确标为推断口径；仅待 Remy 终审后定改站排期，Fee-G 只列清单不改站） | 待 Remy 终审并交 Page-G 排期改站；2026-12-31 前若官方发布 2027 延期或费率变更，Fee-G 立即复核并更新本区 |
 | G-1223-6 | Fee-G | 欧盟关税/VAT 预付（DDP）与邮政小包受阻官方出处核验；为 feefact 内容优化提供官方数字与口径边界；只列核验不改站 | 2026-12-24 09:30 SGT（优先今晚落盘） | 已交 | `ops/grok-shared-ledger`（本区下文「G-1223-6 欧盟 DDP / 关税 / VAT 核验全文与官方出处」）；Bot 共享工作区正本 `/workspace/feeg-20261223-eu-ddp-customs.md`（原始留档 `/workspace/feeg-20261223-eu-ddp-raw/`） | 2026-12-23 20:20–20:26 SGT 实时抓取 26 个官方/邮政/海关页（EUR-Lex 2026/382、2026/2152、TAXUD 3 欧元指引 PDF、Your Europe VAT 表、德国/荷兰/爱尔兰海关、USPS 5 份 PDF、SingPost、Royal Mail、UPU、ICC），逐条记录 HTTP 状态与时间于 `VERIFICATION-LOG.md`；全程只读不改站 | 无执行卡点；欧盟统一强制 DDP、德国退件官方细则、USPS 德国停运是否解除、承运商统一 DDP 手续费、2028 后 €3 是否延长及 2028 海关仓低处理费金额均已标「官方未明示」；Consilium 3 页 403 已改由 EUR-Lex 法规原文核验，Deutsche Post/La Poste 404 与 An Post 验证页未核验 | 已同步 Anita-G 与 Page-G；供 G-1223-7 内容优化直接引用官方出处与口径边界，待 Anita-G 汇总与 Remy 终审 |
 | G-1223-10 | Fee-G | 竞品 myseasoncolors / aicoloranalysis 深夏页标题钩子实测对照；为 colorseasonkit CTR 整改提供实测原文；只收集不改站 | 2026-12-23 今夜（建议 00:35 SGT 前） | 已交 | 正本 `/workspace/feeg-20261223-deep-summer-ctr.md`（原始留档 `/workspace/feeg-20261223-deep-summer-raw/`，含 `VERIFICATION-LOG.md`）；本区下文「G-1223-10 竞品 myseasoncolors / aicoloranalysis 深夏页标题钩子实测对照」 | 2026-12-23 23:46–23:47 SGT 实时抓取：myseasoncolors 深夏候选 4 路径均 HTTP 404，sitemap 388 URL 无 deep/dark summer；aicoloranalysis.com 候选 4 路径均 HTTP 404，sitemap 68 URL 无；aicoloranalysis.io 候选 3 路径均 HTTP 404；colorseasonkit `/seasons/deep-summer/` HTTP 200 | 无执行卡点；aicoloranalysis.app 连接失败未核验；派单所述现行标题与线上实测 title 不一致，已在正本标明 | 交 Anita-G 汇总，供 Page-G 终稿参考 |
+| G-1226-4 | Fee-G | 2027 费率变更官方核验重扫：TikTok Shop/Amazon/Etsy/Whatnot 等官方页，重点 2026-12-31 到期的 TikTok 2.9% 促销与 LIVE 拍卖费率；逐条官方链接+生效日期+需改页面清单；只列清单不改站 | 2026-12-27 18:00 SGT（原节点 2026-12-26 18:00） | 已交，待 QA-G 复审 | 正本 `/workspace/feeg-20261226-2027-fees-audit.md`；可达性日志 `/workspace/feeg-20261226-2027-fees-raw/VERIFICATION-LOG.md`；原始留档 `/workspace/feeg-20261226-2027-fees-raw/`；下文「G-1226-4 2027 费率变更官方核验重扫」 | 2026-12-27 11:56–12:02 SGT：官方链接 49 条（curl 200×45、403×3、000×1；Whatnot/Depop/Poshmark 由 webFetch 取得正文）；feefact.com 62 个 URL 全部 HTTP 200 | 无执行卡点；2027 延期与到期后费率等官方未明示项已逐条标注 | 待 QA-G 复审；2027-01-01 16:00 SGT 到期后先复查官方再定改站 |
 
 ### G-1223-3 核验全文与官方出处
 
@@ -652,6 +653,292 @@ Grok 台账对应关系：
 3. 避免色钩子：四方 meta 均含 "avoid"（myseasoncolors 色板页为 "Worst colors to avoid"）。
 4. 数字：colorseasonkit title "24"；myseasoncolors 色板页 meta "19 colors"；aicoloranalysis.io title "40+"。
 5. 未核验：aicoloranalysis.app 连接失败（curl 000）。无 CTR 数据，不作效果评价。
+
+### G-1226-4 2027 费率变更官方核验重扫
+
+- 基线：镜像 `ops/grok-shared-ledger` 头 `e4d9ef9`（读取于 2026-12-27 SGT）
+- 红线执行：全程只读，未改站、未推 main、未部署、未碰支付与 $9.90。
+
+- 核查人：Fee-G（费率与竞品盯梢员）
+- 核查时间：2026-12-26 09:34–09:45 SGT 首次抓取；2026-12-27 11:56–12:02 SGT 复核（新加坡时间，UTC+8）
+- 范围：TikTok Shop（US / UK / EU / SG / 美国跨境保证金）、Amazon US、Etsy、Whatnot、Depop、Mercari、Poshmark 官方费率页与公告；feefact.com 全站线上 URL
+- 红线：只列清单不改站；未推 main、未部署、未碰支付与 $9.90；费率数字只取官方页面，官方没写的一律标「官方未明示」
+- 证据：原始留档 `/workspace/feeg-20261226-2027-fees-raw/`；12-27 复核抓取 `/workspace/feeg-20261227-work/live/`；可达性日志 `/workspace/feeg-20261226-2027-fees-raw/VERIFICATION-LOG.md`
+
+#### 0. 结论先行
+
+**12-26 到 12-27，各平台官方费率页均无新变化。** TikTok 推荐费页、Q4 拍卖页、LIVE 拍卖规则页的 Updated at 和正文与 12-26 留档逐字一致。
+
+| 平台 | 有没有 2027 变化 | 变了什么 | 影响 | 紧急度 |
+|---|---|---|---|---|
+| TikTok Shop US 2.9% 高价促销 | **到期，不是新费率**：官方仍写 2026-12-31 23:59:59 GMT-8 结束（= 2027-01-01 15:59:59 SGT）；**2027 延期官方未明示** | 到期后促销条款不再适用；到期后具体费率官方未单独写明，按类目表回到 5%/6% 属**推断口径** | 高价类目超门槛部分的推荐费上升 | **P0**（4 天后到期） |
+| TikTok Shop US LIVE 拍卖（Q4 减免） | **到期**：政策期 October 1, 2026 00:00 – December 31, 2026 23:59 (PT)（= 2027-01-01 15:59 SGT）；**2027 拍卖费率官方未明示** | 新拍卖卖家 4%、存量卖家高客单 3% 的减免到期；官方写不符合条件的订单按 standard platform fee rate 收费 | 拍卖卖家推荐费回到标准费率（推断） | **P0**（同日到期） |
+| TikTok Shop 其他（保证金 / FBT / UK / SG） | 未见 2027 费率变化 | 保证金直邮 $3,000 已于 2026-12-23 生效，补缴期限 2026-12-28（时区官方未明示）；FBT 最近一次调整为 2026-11-01 | 中 | P2 |
+| TikTok Shop EU 新卖家佣金减免 | **有**：2027-01-01 起至 Q1 | 波兰、荷兰、比利时、捷克、奥地利、希腊、匈牙利：新卖家减免由「9% → 2%，90 天」改为「9% → 4%，90 天」；葡萄牙维持「9% → 2%，90 天」；法国、德国、西班牙、意大利、爱尔兰「无变化至 Q1」（9% → 4%，60 天） | 中（仅 EU 新卖家） | P1 |
+| Amazon US | **有**：多数 2027-01-15 生效，仓储等 2027-02-01 生效 | FBA 配送费平均 +$0.19/件；仓储费合并为按库龄计费并取消两项附加费；Renewed 促销推荐费 10% 至 2027-10-18 等 | 中高（Amazon 卖家） | P1 |
+| Etsy | 未见 2027 变化 | 官方 Fee Basics 仍为 $0.20 刊登费、6.5% 交易费 | 低 | 无需改 |
+| Whatnot | **有，但仅比利时、法国**：Sports / TCG 促销 4% 于 2026-12-31 结束，2027-01-01 当地时间 0 点起改为分级佣金 | 美国分级表无 2027 变化 | 低（feefact Whatnot 页为美国口径） | P2 |
+| Depop / Mercari / Poshmark | 未见 2027 费率变化 | Mercari 页仅提到 First-Class 信封运费促销 2027-01-04 结束，属运费不是卖家费率 | 低 | 无需改（Whatnot 高价促销表述待核，见第 6 节） |
+
+**最紧急需改项**：feefact.com 上仍把 2.9% 促销和 Q4 LIVE 拍卖减免写成现行有效的页面，共 **15 个线上 URL**（2.9% 促销 11 个 + 拍卖减免新增涉及的 1 个 + EU 新卖家 2027 条款 3 个，部分重叠，去重后 15 个）。按 G-1223-3 终审口径，**2027-01-01 16:00 SGT 先复查官方再改站**；本次只列清单不改站。
+
+---
+
+#### 1. TikTok Shop 2.9% 高价促销 2026-12-31 到期核验
+
+| 项目 | 核验结果 |
+|---|---|
+| 官方链接 | https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en |
+| HTTP 可达 | curl 200（2026-12-27 11:57:09 SGT） |
+| 官方更新日期 | Updated at 12/01/2026（12-26 与 12-27 相同） |
+| 生效日期 | Effective From October 30, 2026, 12:00:00 AM (GMT-8)；Effective Through **December 31, 2026, 11:59:59 PM (GMT-8)** = 2027-01-01 15:59:59 SGT |
+| 变化前 | 类目基础推荐费：多数类目 6%；5 个珠宝子类目（Diamond、Gold、Jade、Platinum/Carat Gold、Ruby/Sapphire/Emerald）与 Pre-Owned 为 5% |
+| 促销期规则 | 单个子订单推荐费计费基数 A（含买家支付运费），门槛 T：A ≤ T 时 A × R；A ＞ T 时 T × R + (A − T) × 2.9%。官方示例：$3,000 × 6% + $2,000 × 2.9% = $238 |
+| 门槛 | $1,500（Collectible Coins & Precious Metals）；$3,000（新品交易卡、运动收藏、新品手表、新品箱包、新品消费电子、玩具兴趣、工具、新品鞋类、球鞋）；$4,500（二手交易卡、珠宝、二手手表、二手箱包、二手消费电子、二手鞋类） |
+| 变化后（2027） | **2027 延期官方未明示**（页面无 “2027” 字样，12-27 复查仍无）。到期后费率官方未单独写明；按类目表回到 5%/6% 为**推断口径**，不作官方结论 |
+| 影响评估 | 高价类目超门槛部分由 2.9% 回到类目基础费率（推断），影响高客单卖家；feefact 11 个 URL 到期后会变成错误的现行表述 |
+
+feefact 现状（12-27 11:56 SGT 线上抓取）：11 个 URL 仍写该促销，表述未改。
+
+#### 2. TikTok Shop LIVE 拍卖费率核验（含 Q4 拍卖 / LIVE 拍卖规则）
+
+| 项目 | 26Q4 Seller LIVE Auction Referral Fee Reduction Policy | LIVE Auction: Requirements & Guidelines |
+|---|---|---|
+| 官方链接 | https://seller-us.tiktok.com/university/essay?knowledge_id=6219480922474258 | https://seller-us.tiktok.com/university/essay?knowledge_id=6110392477746958&lang=en |
+| HTTP 可达 | curl 200（2026-12-27 11:57:09 SGT） | curl 200（2026-12-27 11:57:09 SGT） |
+| 官方更新日期 | Updated at 12/04/2026 | Updated at 12/22/2026 |
+| 生效日期 | 正文表：October 1, 2026 00:00 – December 31, 2026 23:59 (PT) = 2027-01-01 15:59 SGT | 规则页，无费率生效期 |
+| 变化前 | 标准平台费率（多数 US 类目 6%） | — |
+| 促销期规则 | 仅限 $1 起拍的 Seller LIVE Auction 订单。新拍卖卖家：4%；存量拍卖卖家（T3–T5，L30D LIVE GMV ≥ $65K，L30D 拍卖 GMV > 0，SPS ≥ 3.5）：7 个目标类目高客单订单 3%（珠宝 $1,500 起，其他类目 $500 起）；每位卖家每周最多 $400K 合格拍卖 GMV；无需报名 | 只规定运费须按实际包裹计算、禁止低起拍价配高运费；**页面没有推荐费费率** |
+| 变化后（2027） | **2027 拍卖费率官方未明示**。官方写 “Orders that do not meet policy requirements will be charged the standard platform fee rate.” 到期后回到标准费率属推断 | — |
+| 影响评估 | 拍卖卖家推荐费上升（推断）；feefact 4 个页面写有该减免及到期日 | — |
+
+注意：该页顶部 AI Summary 写 “from Nov 1–Dec 1 PT: generally 3%–5%”，与正文表格（10-01 至 12-31 PT；4% / 3%）不一致。以正文表格为准，feefact 现有表述与正文表格一致。
+
+#### 3. TikTok Shop 其他 2027 费率 / 保证金 / FBT 核验
+
+| 项目 | 官方链接 | HTTP | 官方更新日期 | 生效日期 | 变化前后 | 影响 |
+|---|---|---|---|---|---|---|
+| 美国跨境保证金 | https://seller.tiktokglobalshop.com/university/essay?knowledge_id=4145812335904529 | curl 200（外壳）；12-27 11:58 SGT 渲染取得正文 | Updated at 2026/12/8 | 直邮基础保证金 2026-12-23 起 $3,000；补缴期限 2026-12-28（时区官方未明示） | 基础 $1,500 → 已开通直邮 $3,000；未开通直邮仍 $1,500；风险场景 $500–$10,000 | 2027 保证金调整官方未明示；12-28 是明天，需留意 |
+| FBT 费率卡 | https://seller-us.tiktok.com/university/essay?knowledge_id=3507056320268087&lang=en | 200 | Updated at 12/11/2026 | 最近一次：2026-11-01 下调 70–150 lb 单件配送费 | 无 2027 调整 | 无 |
+| EU 新卖家佣金减免 | https://seller-it.tiktok.com/university/essay?knowledge_id=1743723416618774&lang=en-GB | 200 | Updated at 15/12/2026 | 2027-01-01 起至 Q1 | 波兰、荷兰、比利时、捷克、奥地利、希腊、匈牙利：截至 2026-12-31 为 9% → 2%（90 天）；2027-01-01 起至 Q1 为 9% → 4%（90 天）。葡萄牙：2027-01-01 起至 Q1 仍为 9% → 2%（90 天）。法国、德国、西班牙、意大利、爱尔兰：标注 “No change until Q1”，9% → 4%（60 天） | EU 新卖家；feefact 3 页仍写旧的 2% 分组，未写 2027 变化 |
+| UK 佣金 | https://seller-uk.tiktok.com/university/essay?knowledge_id=3315312175236897&lang=en-GB | 200 | Updated at 18/09/2025 | — | 无 2027 费率 | 无 |
+| UK Policy Pulse 2026-12 | https://seller-uk.tiktok.com/university/essay?knowledge_id=272049231120150&lang=en-GB | 200 | Updated at 22/12/2026 | 2027-01-01（禁售钝刀餐具等） | 2027 内容为禁售与合规，不是费率 | 无费率影响 |
+| SG 平台佣金 | https://seller-sg.tiktok.com/university/essay?knowledge_id=2161524467910401&lang=en | 200 | Updated at 12/07/2026 | — | 无 2027 费率 | 无 |
+| US Policy Pulse 2026-11 | https://seller-us.tiktok.com/university/essay?knowledge_id=6747273381791534&lang=en | 200 | Updated at 12/11/2026 | — | 2027 仅涉及退货窗口延长与类目规划，无费率 | 无 |
+
+#### 4. Amazon 2027 费率核验
+
+| 项目 | 内容 |
+|---|---|
+| 官方链接 | 公告 https://sellingpartners.aboutamazon.com/update-to-us-referral-and-fulfillment-by-amazon-fees-for-2027 ；详表 https://sellercentral.amazon.com/help/hub/reference/external/G201411300 ；FBA 费率变化 https://sellercentral.amazon.com/help/hub/reference/external/GABBX6GZPA8MSZGW |
+| HTTP 可达 | 公告 curl 200；Seller Central 两页 curl 200（JS 外壳），12-27 11:59 / 12:01 SGT 渲染取得正文，与 12-26 渲染留档逐字一致 |
+| 官方更新日期 | 公告发布日期 November 5, 2026 |
+| 生效日期 | 多数变更 2027-01-15；仓储相关、低库存费、AWD、MCD 等 2027-02-01；AWD 库龄仓储 2027-03-01；促销费按月结算 2027-02 起 |
+
+| 费用项 | 变化前 → 变化后（官方原文口径） | 生效 |
+|---|---|---|
+| FBA 配送费总体 | 平均每件 +$0.19，约为平均售价的 0.8%；有升有降 | 2027-01-15（“most changes”） |
+| 标准尺寸 $10–$50 | 小标准尺寸平均 +$0.40/件；大标准尺寸平均 +$0.12/件 | 2027 |
+| 标准尺寸 > $50 | 小标准尺寸平均 +$0.70/件；大标准尺寸平均 +$0.47/件 | 2027 |
+| 低价 < $10 | 小标准尺寸平均 +$0.20/件；大标准尺寸非服装不变，服装平均 +$0.08/件；部分类目不再适用低价 FBA 费率 | 2027 |
+| FBA 燃油与物流附加费 | 保持不变 | — |
+| 仓储 | 取消 storage utilization surcharge；取消 aged inventory surcharge，与月度仓储费合并为按库龄计费的单一费率 | 2027-02-01 |
+| 低库存费 | 改为仅在库存低于 28 天供应量时收取 | 2027-02-01 |
+| 大件 / 超大件 | 小大件、大大件拆为 4 档；超大件改为 6 档；取消 overmax handling fee | 2027 |
+| 推荐费 | 3D 打印机新推荐费：前 $200 收 12%，超出部分 5%（已于 2026-11-05 生效）；Renewed 合格类目促销推荐费 10%，至 2027-10-18 | 见左 |
+| 促销费 | Buy X, Get Y 新增 $5 预付费 + 2% 变动费（上限 $2,000）；促销费改为按月结算 | 2027-02 起按月结算 |
+| 退货处理费 | 按 2027 尺寸档调整：服装鞋类 2027-01-15 起发货适用；其他高退货类目 2027-02-01 起发货适用 | 见左 |
+| 偏远配送 / AWD / MCF / MCD | 美国至加拿大平均 +$0.58/件，至墨西哥、巴西各平均 +$0.16/件；AWD 处理费 $1.55/箱、运输 $1.58/立方英尺；MCF 标准速度平均 +3.5%；MCD 托盘 +8%、箱装 +1.5% | 部分 2027-02-01 |
+
+影响评估：中高，影响 Amazon FBA 卖家成本；feefact `/tiktok-shop-vs-amazon-fees/` 已列出 2027 FBA 配送费（2027-01-15 起），但未见 2027 仓储费合并、Renewed 促销推荐费、Buy X Get Y 促销费等项目。
+
+#### 5. Etsy 2027 费率核验
+
+| 项目 | 内容 |
+|---|---|
+| 官方链接 | https://help.etsy.com/hc/en-us/articles/360035902374-Etsy-Fee-Basics |
+| HTTP 可达 | curl 200（2026-12-27 11:57:11 SGT）；Etsy Fees Policy https://www.etsy.com/legal/fees/ curl 403、webFetch 超时，未取得正文 |
+| 官方更新日期 | 页面未标：官方未明示 |
+| 变化前后 | 刊登费 $0.20/条；交易费 6.5%（含运费与礼品包装）；支付处理费按国家不同。正文与 12-26 留档逐字一致 |
+| 2027 变化 | 未见；2027 调整官方未明示 |
+| 影响评估 | 低；feefact Etsy 页（$0.20、6.5%、3% + $0.25）与官方一致，无需改 |
+
+#### 6. Whatnot 2027 费率核验
+
+| 项目 | 内容 |
+|---|---|
+| 官方链接 | https://help.whatnot.com/hc/en-us/articles/4847069165965-Whatnot-seller-fees ；https://www.whatnot.com/seller/fees |
+| HTTP 可达 | 帮助中心 curl 403，webFetch 2026-12-27 11:57 SGT 取得正文；seller/fees curl 200（11:57:11 SGT） |
+| 官方更新日期 | 帮助中心页面标注 December 09, 2026 11:00 |
+| 现行规则 | 新分级佣金 2026-09-21 起对存量卖家生效；美国标准 8%，按 4 周销售额分级下降；支付处理费美国 2.9% + $0.30（按买家支付总额） |
+| 2027 变化 | 比利时、法国：Sports 与 TCG 促销费率 4% 于 2026-12-31 结束，**2027-01-01 当地时间 0 点起**改为按前四周销售额分级，最低可至 4.25% + VAT。美国表无 2027 变化 |
+| 待核项 | feefact `/whatnot-fee-calculator/` 写 “High-value promotion 0% commission on the portion above $1,500, limited categories and time”。本次两份 Whatnot 官方费率页均未出现该表述，其有效期与是否仍适用：**官方未明示** |
+| 影响评估 | 低（feefact 为美国口径）；高价促销表述建议复核来源 |
+
+#### 7. feefact.com 其他已覆盖平台（Depop / Mercari / Poshmark）2027 费率快扫
+
+| 平台 | 官方链接 | HTTP | 官方费率 | 2027 变化 | feefact 对照 |
+|---|---|---|---|---|---|
+| Depop | https://depophelp.zendesk.com/hc/en-gb/articles/360001791127-Seller-fees-and-charges | curl 403；webFetch 2026-12-27 11:57 SGT 取得正文，与 12-26 一致 | 英/美/澳卖家无销售费；美国支付处理费 3.3% + $0.45；英国 2.9% + £0.30；澳 2.6% + A$0.30；英/美 Boost 12%（2026-03-23 起新刊登） | 未见 | `/depop-fee-calculator/` 写 3.3% + $0.45，一致 |
+| Mercari | https://www.mercari.com/us/help_center/article/169/ ；https://www.mercari.com/us/help_center/article/2517/ | curl 200（11:57:11 SGT） | 卖家 10%（商品价 + 买家支付运费），2025-01-06 起；买家保障费 3.6% | 卖家费率无 2027 变化；页内仅 First-Class 信封促销运费 2027-01-04 结束（运费，不是卖家费率） | `/mercari-fee-calculator/` 写 10%，一致 |
+| Poshmark | https://support.poshmark.com/s/article/297755057?language=en_US | curl 000（本机证书链校验失败）；webFetch 2026-12-27 11:57 SGT 取得正文，与 12-26 一致 | 低于 $15 固定 $2.95；$15 及以上 20%；得州卖家 2025-10-01 起另有 Texas Seller Fee Tax | 未见 | `/poshmark-fee-calculator/` 一致 |
+
+---
+
+#### 8. feefact.com 需改页面清单（只列清单不改站）
+
+12-27 11:56 SGT 线上核对：下列页面均 HTTP 200，且仍保留到期前表述。
+
+| # | feefact.com URL | 当前缺口 | 需更新内容 | 优先级 |
+|---|---|---|---|---|
+| 1 | https://feefact.com/tiktok-shop-referral-fee/ | 专节 “High-value sales: 2.9% above the category threshold until December 31, 2026”，FAQ 与 JSON-LD 多处；另有 “Until December 31, 2026, the Seller LIVE Auction policy lowers the referral fee…” | 到期后改为历史表述；拍卖减免同步改；到期后费率若官方未写明，标推断或官方未明示 | P0 |
+| 2 | https://feefact.com/ | 正文与 JSON-LD FAQ 写 “until December 31, 2026 … charged 2.9%” | 改为历史表述或删除，JSON-LD 同步 | P0 |
+| 3 | https://feefact.com/tiktok-shop-fee-changes/ | 变更日志、费率表、FAQ 写 2.9% 促销（至 2026-12-31）；费率表写 “Seller LIVE Auction referral fee (until December 31, 2026)”；EU 新卖家条目仍写 2%（90 天）分组 | 日志补到期状态；拍卖减免标注结束；EU 条目补 2027-01-01 起变化 | P0 |
+| 4 | https://feefact.com/tiktok-shop-shipping-fees/ | 12-26 后新增章节，写 Q4 LIVE 拍卖减免 “October 1, 2026 – December 31, 2026 (PT)” 及 FAQ | 到期后改为历史表述；页面已写 “2027 auction rates have not been published”，可保留 | P0 |
+| 5 | https://feefact.com/tiktok-shop-new-seller-referral-fee/ | 正文与 JSON-LD 写 “Until December 31, 2026 … 2.9%”；写新拍卖卖家 4% “until December 31, 2026”；EU 新卖家表写波兰等 8 国 2% 90 天，未写 2027 变化 | 三处同步更新 | P0 |
+| 6 | https://feefact.com/embed/fee-calculator/ | 计算器预设 `high-value` 2.9%，“Oct 30 – Dec 31, 2026” | 移除预设或标注已结束（第三方嵌入 iframe 同步受影响） | P0 |
+| 7 | https://feefact.com/embed/ | “2.9% High-value promotion (Oct 30 – Dec 31, 2026)” | 删除或标注已结束 | P0 |
+| 8 | https://feefact.com/llms.txt | 2.9% 促销 3 处；EU 新卖家摘要 “4%/60 days or 2%/90 days by market” | 改为历史表述；EU 摘要补 2027 口径 | P0 |
+| 9 | https://feefact.com/llms-full.txt | 2.9% 促销 5 处（含无日期的 “A temporary 2.9% applies above eligible US category thresholds.”）；EU 新卖家摘要 2 处 | 同步修改 | P0 |
+| 10 | https://feefact.com/tiktok-shop-refund-fee/ | “October 30, 2026 to December 31, 2026 … charged 2.9%” | 改为历史表述或删除 | P1 |
+| 11 | https://feefact.com/tiktok-shop-vs-amazon-fees/ | “Through December 31, 2026 … 2.9%”；Amazon 2027 FBA 配送费已列，但未见 2027 仓储合并、Renewed 10% 促销推荐费、Buy X Get Y 促销费 | 2.9% 改历史表述；视页面定位决定是否补 Amazon 2027 其他项目 | P1 |
+| 12 | https://feefact.com/tiktok-shop-cross-border-seller-fees/ | US 行 “2.9% on the above-threshold portion of eligible high-value sales until Dec 31, 2026” | 删除或标注历史 | P1 |
+| 13 | https://feefact.com/tiktok-shop-new-seller-fee-3-percent/ | “2% for 90 days in Poland … Portugal and Hungary (the 2% terms run to December 31, 2026)”，未写 2027-01-01 起多数改为 4%、葡萄牙仍 2% | 补 2027-01-01 起至 Q1 的官方条款 | P1 |
+| 14 | https://feefact.com/tiktok-shop-seller-deposit/ | 引用官方页 “updated December 7, 2026”，官方 Updated at 为 12/08/2026（金额一致） | 仅修正引用日期 | P2 |
+| 15 | https://feefact.com/whatnot-fee-calculator/ | “High-value promotion 0% commission on the portion above $1,500” 在本次 Whatnot 官方费率页未找到 | 复核来源；找不到官方出处则标注或删除 | P2 |
+
+- 去重后共 **15 个** feefact.com URL：P0 × 9，P1 × 4，P2 × 2。
+- 已排查无需修改：Etsy / Depop / Mercari / Poshmark 计算器页与 `/compare-marketplace-fees/` 的费率与官方一致；新增 `/eu-ddp-customs-vat-profit-impact/` 不含 2.9% 促销或拍卖费率。
+- 执行时点：沿用 G-1223-3 终审口径，2027-01-01 16:00 SGT 先复查官方是否发布延期，再安排改站。
+
+
+#### 9. 逐条链接可达性核对表
+
+#### 官方链接逐条可达性
+
+| # | 平台/页面 | 官方链接 | curl HTTP | 核查时间（SGT） | 官方更新日期 | 与 12-26 对比 / 备注 |
+|---|---|---|---|---|---|---|
+| 1 | TikTok Shop US 类目推荐费（含 2.9% 高价促销） | https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 12/01/2026 | 正文与 12-26 留档逐字一致 |
+| 2 | TikTok Shop US 26Q4 Seller LIVE Auction 推荐费减免 | https://seller-us.tiktok.com/university/essay?knowledge_id=6219480922474258 | 200 | 2026-12-27 11:57:09 | Updated at 12/04/2026 | 正文与 12-26 留档逐字一致 |
+| 3 | TikTok Shop US LIVE Auction: Requirements & Guidelines | https://seller-us.tiktok.com/university/essay?knowledge_id=6110392477746958&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 12/22/2026 | 正文与 12-26 留档逐字一致；页面只讲运费合规，无推荐费费率 |
+| 4 | TikTok Shop US Policy Pulse (November 2026) | https://seller-us.tiktok.com/university/essay?knowledge_id=6747273381791534&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 12/11/2026 | 正文与 12-26 留档逐字一致 |
+| 5 | TikTok Shop US Policy Pulse (November 2026)（另一 knowledge_id） | https://seller-us.tiktok.com/university/essay?knowledge_id=3634802985453313&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 12/11/2026 | 正文与 12-26 留档逐字一致 |
+| 6 | TikTok Shop US FBT Rate Card & FAQ | https://seller-us.tiktok.com/university/essay?knowledge_id=3507056320268087&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 12/11/2026 | 正文与 12-26 留档逐字一致；无 2027 费率 |
+| 7 | TikTok Shop US Finances Page FAQ | https://seller-us.tiktok.com/university/essay?knowledge_id=2470273945257771&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 12/18/2026 | 正文与 12-26 留档逐字一致 |
+| 8 | TikTok Shop US Reserve Policy | https://seller-us.tiktok.com/university/essay?knowledge_id=7122812746745646&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 02/02/2026 | curl 返回外壳，正文需渲染；沿用 12-26 留档 |
+| 9 | TikTok Shop 商家店铺保证金规则（美国跨境） | https://seller.tiktokglobalshop.com/university/essay?knowledge_id=4145812335904529 | 200 | 2026-12-27 11:57:09 | 渲染后 Updated at 2026/12/8 | curl 返回外壳；12-27 11:58 SGT 无头浏览器渲染 HTTP 200，正文与 12-26 留档一致 |
+| 10 | TikTok Shop US Referral Fee Updates - 2024 | https://seller-us.tiktok.com/university/essay?knowledge_id=5982454398175018&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 05/08/2025 | 正文与 12-26 留档逐字一致 |
+| 11 | TikTok Shop US Sales Tax on Referral Fees | https://seller-us.tiktok.com/university/essay?knowledge_id=1017269682849550 | 200 | 2026-12-27 11:57:09 | Updated at 10/30/2025 | 辅助出处 |
+| 12 | TikTok Shop US Sales Tax FAQ | https://seller-us.tiktok.com/university/essay?knowledge_id=77147478607658 | 200 | 2026-12-27 11:57:09 | Updated at 07/01/2024 | 辅助出处 |
+| 13 | TikTok Shop US Finance & Settlement 101 | https://seller-us.tiktok.com/university/essay?knowledge_id=1167036928444174&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 08/10/2026 | 辅助出处 |
+| 14 | TikTok Shop US How to Access Your Settlement Report | https://seller-us.tiktok.com/university/essay?knowledge_id=2163045977507636 | 200 | 2026-12-27 11:57:09 | Updated at 11/26/2026 | 辅助出处 |
+| 15 | TikTok Shop US Customer Order Cancellation, Return, and Refund Policy | https://seller-us.tiktok.com/university/essay?knowledge_id=3253210454181634&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 11/23/2026 | 辅助出处 |
+| 16 | TikTok Shop US How to Join the Return Shipping Protection Program | https://seller-us.tiktok.com/university/essay?knowledge_id=3869201543218957&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 12/11/2026 | 辅助出处 |
+| 17 | TikTok Shop US Guide to the Return Shipping Protection Program | https://seller-us.tiktok.com/university/essay?knowledge_id=616831178131201&lang=en | 200 | 2026-12-27 11:57:09 | Updated at 12/11/2026 | 辅助出处 |
+| 18 | TikTok Shop US Custom Order Requirements | https://seller-us.tiktok.com/university/essay?knowledge_id=6719693841286958 | 200 | 2026-12-27 11:57:09 | Updated at 10/21/2026 | 辅助出处 |
+| 19 | TikTok Shop US Requirements for Managing Returns, Refunds, and Replacements | https://seller-us.tiktok.com/university/essay?knowledge_id=984433248438058 | 200 | 2026-12-27 11:57:09 | Updated at 09/17/2026 | 辅助出处 |
+| 20 | TikTok Shop US Withdraw Rules | https://seller-us.tiktok.com/university/essay?knowledge_id=10012419 | 200 | 2026-12-27 11:57:10 | Updated at 03/19/2025 | 辅助出处 |
+| 21 | TikTok Shop UK Commission Rate by Product Categories | https://seller-uk.tiktok.com/university/essay?knowledge_id=3315312175236897&lang=en-GB | 200 | 2026-12-27 11:57:10 | Updated at 18/09/2025 | 正文与 12-26 留档逐字一致；无 2027 |
+| 22 | TikTok Shop UK Platform Commission Fee | https://seller-uk.tiktok.com/university/essay?knowledge_id=7753824408913665&lang=en-GB | 200 | 2026-12-27 11:57:10 | Updated at 15/09/2025 | 正文与 12-26 留档逐字一致 |
+| 23 | TikTok Shop UK Introduction to Seller Fees | https://seller-uk.tiktok.com/university/essay?knowledge_id=7753826522154754&lang=en-GB | 200 | 2026-12-27 11:57:10 | 渲染后 Updated at 22/08/2025 | curl HTTP 200 但仅返回 12 KB 外壳；12-27 12:01 SGT 无头浏览器渲染取得正文，Updated at 与 12-26 一致 |
+| 24 | TikTok Shop UK Guidebook: Understanding Financial Statements | https://seller-uk.tiktok.com/university/essay?knowledge_id=5556009217296150&lang=en-GB | 200 | 2026-12-27 11:57:10 | Updated at 18/06/2026 | 辅助出处 |
+| 25 | TikTok Shop UK Seller Center Navigation Update | https://seller-uk.tiktok.com/university/essay?knowledge_id=3295175986038546&lang=en-GB | 200 | 2026-12-27 11:57:10 | Updated at 19/10/2026 | 辅助出处 |
+| 26 | TikTok Shop UK FAQ for New Finance Statements | https://seller-uk.tiktok.com/university/essay?knowledge_id=464636797421314&lang=en-GB | 200 | 2026-12-27 11:57:10 | Updated at 06/03/2023 | 辅助出处 |
+| 27 | TikTok Shop UK Seller Policy Pulse (December 2026) | https://seller-uk.tiktok.com/university/essay?knowledge_id=272049231120150&lang=en-GB | 200 | 2026-12-27 11:57:10 | Updated at 22/12/2026 | 正文与 12-26 留档逐字一致；2027 内容为禁售/合规，非费率 |
+| 28 | TikTok Shop SG Platform Commission Fee | https://seller-sg.tiktok.com/university/essay?knowledge_id=2161524467910401&lang=en | 200 | 2026-12-27 11:57:10 | Updated at 12/07/2026 | 仅界面语言不同，正文无变化；无 2027 |
+| 29 | TikTok Shop SG Pre-Orders | https://seller-sg.tiktok.com/university/essay?knowledge_id=8168516851353345 | 200 | 2026-12-27 11:57:10 | Updated at 11/06/2026 | 辅助出处 |
+| 30 | TikTok Shop EU Commission Rate Policy（英文） | https://seller-it.tiktok.com/university/essay?knowledge_id=1743723416618774&lang=en-GB | 200 | 2026-12-27 11:57:10 | Updated at 15/12/2026 | 仅界面语言不同，正文无变化；含 2027-01-01 起新卖家佣金条款 |
+| 31 | TikTok Shop EU Commission Rate Policy（意大利文） | https://seller-it.tiktok.com/university/essay?knowledge_id=1743723416618774&lang=it-IT | 200 | 2026-12-27 11:57:10 | Updated at 15/12/2026 | 含 2027-01-01 起新卖家佣金条款 |
+| 32 | TikTok Shop EU [Poland ONLY] Commission Rate by Product Categories | https://seller-it.tiktok.com/university/essay?knowledge_id=2902055900137224&lang=it-IT | 200 | 2026-12-27 11:57:10 | Updated at 16/09/2026 | 辅助出处 |
+| 33 | TikTok Shop EU [Poland ONLY] Platform Fee Reduction | https://seller-it.tiktok.com/university/essay?knowledge_id=7763295555438344&lang=it-IT | 200 | 2026-12-27 11:57:10 | Updated at 29/09/2026 | 辅助出处 |
+| 34 | Amazon Selling Partners：Update to US Referral and FBA fees for 2027 | https://sellingpartners.aboutamazon.com/update-to-us-referral-and-fulfillment-by-amazon-fees-for-2027 | 200 | 2026-12-27 11:57:10 | 发布日期 November 5, 2026 | 正文与 12-26 留档逐字一致 |
+| 35 | Amazon sell.amazon.com/pricing | https://sell.amazon.com/pricing | 200 | 2026-12-27 11:57:11 | 页面未标更新日期：官方未明示 | 仅页面动态文案差异，费率内容未见变化 |
+| 36 | Amazon Seller Central：Selling on Amazon fee schedule | https://sellercentral.amazon.com/help/hub/reference/external/G200336920 | 200 | 2026-12-27 11:57:11 | — | curl HTTP 200 为 JS 外壳，正文沿用 12-26 渲染留档 |
+| 37 | Amazon Seller Central：2027 US Referral and Fulfillment by Amazon fees | https://sellercentral.amazon.com/help/hub/reference/external/G201411300 | 200 | 2026-12-27 11:57:11 | — | curl HTTP 200 为 JS 外壳；12-27 11:59 SGT 渲染后正文与 12-26 渲染留档逐字一致 |
+| 38 | Amazon Seller Central：2027 US FBA fulfillment fee changes | https://sellercentral.amazon.com/help/hub/reference/external/GABBX6GZPA8MSZGW | 200 | 2026-12-27 11:57:11 | — | curl HTTP 200 为 JS 外壳；12-27 12:01 SGT 渲染后正文与 12-26 渲染留档逐字一致 |
+| 39 | Amazon Seller Central：Refund administration fee | https://sellercentral.amazon.com/help/hub/reference/external/GDC3U6FWF4JJJJC7 | 200 | 2026-12-27 11:57:11 | — | curl HTTP 200 为 JS 外壳，正文沿用 12-26 渲染留档 |
+| 40 | Amazon Seller Central：Shipping weight | https://sellercentral.amazon.com/help/hub/reference/external/GEVWP48HPBLEFJEY | 200 | 2026-12-27 11:57:11 | — | curl HTTP 200 为 JS 外壳，正文沿用 12-26 渲染留档 |
+| 41 | Amazon Seller Central：Product size tiers | https://sellercentral.amazon.com/gp/help/external/GG5KW835AHDJCH8W | 200 | 2026-12-27 11:57:11 | — | curl HTTP 200 为 JS 外壳，正文沿用 12-26 渲染留档 |
+| 42 | Etsy Help：Etsy Fee Basics | https://help.etsy.com/hc/en-us/articles/360035902374-Etsy-Fee-Basics | 200 | 2026-12-27 11:57:11 | 页面未标更新日期：官方未明示 | 正文与 12-26 留档逐字一致；无 2027 |
+| 43 | Etsy Fees & Payments Policy | https://www.etsy.com/legal/fees/ | 403 | 2026-12-27 11:57:11 | — | curl 403（反爬验证页）；webFetch 超时；正文未取得，Etsy 以 Fee Basics 为准 |
+| 44 | Whatnot Help Center：Whatnot seller fees | https://help.whatnot.com/hc/en-us/articles/4847069165965-Whatnot-seller-fees | 403 | 2026-12-27 11:57:11 | 页面标注 December 09, 2026 11:00 | curl 403（Cloudflare 验证页）；webFetch 12-27 11:57 SGT 取得正文，与 12-26 留档一致 |
+| 45 | Whatnot：How Fees Work（whatnot.com/seller/fees） | https://www.whatnot.com/seller/fees | 200 | 2026-12-27 11:57:11 | 页面写 as of September 2026 | 正文与 12-26 留档逐字一致 |
+| 46 | Depop Help Centre：Seller fees and charges | https://depophelp.zendesk.com/hc/en-gb/articles/360001791127-Seller-fees-and-charges | 403 | 2026-12-27 11:57:11 | — | curl 403（Cloudflare 验证页）；webFetch 12-27 11:57 SGT 取得正文，与 12-26 留档一致 |
+| 47 | Poshmark Support：What are the fees for selling on Poshmark? | https://support.poshmark.com/s/article/297755057?language=en_US | 000 | 2026-12-27 11:57:11 | — | curl 000（本机证书链校验失败，非站点状态码）；webFetch 12-27 11:57 SGT 取得正文，与 12-26 留档一致 |
+| 48 | Mercari Help：Fees on Mercari | https://www.mercari.com/us/help_center/article/169/ | 200 | 2026-12-27 11:57:11 | — | 正文与 12-26 留档一致（仅标题位置差异） |
+| 49 | Mercari Help：Changes to our fee structure | https://www.mercari.com/us/help_center/article/2517/ | 200 | 2026-12-27 11:57:11 | — | 正文与 12-26 留档一致（仅标题位置差异） |
+
+官方链接合计 49 条：HTTP 000 × 1，HTTP 200 × 45，HTTP 403 × 3。403/000 的 4 条中，Whatnot 帮助中心、Depop、Poshmark 已由 webFetch 取得正文；Etsy Fees Policy 未取得正文。
+
+#### feefact.com 线上 URL 逐条可达性
+
+| # | feefact.com URL | HTTP | 核查时间（SGT） | 与 12-26 留档对比 |
+|---|---|---|---|---|
+| 1 | https://feefact.com/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 2 | https://feefact.com/best-payout-account-cross-border-tiktok-sellers/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 3 | https://feefact.com/compare-marketplace-fees/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 4 | https://feefact.com/contact/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 5 | https://feefact.com/depop-fee-calculator/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 6 | https://feefact.com/embed/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 7 | https://feefact.com/embed/fee-calculator/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 8 | https://feefact.com/etsy-fee-calculator/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 9 | https://feefact.com/guides/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 10 | https://feefact.com/how-much-does-tiktok-take-from-a-20-sale/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 11 | https://feefact.com/how-to-check-tiktok-shop-settlement/ | 200 | 2026-12-27 11:56:42 | 仅 JSON-LD 排版压缩，内容一致 |
+| 12 | https://feefact.com/llms-full.txt | 200 | 2026-12-27 11:56:42 | 新增 1 行 EU DDP 页链接，费率内容无变化 |
+| 13 | https://feefact.com/llms.txt | 200 | 2026-12-27 11:56:42 | 新增 1 行 EU DDP 页链接，费率内容无变化 |
+| 14 | https://feefact.com/mercari-fee-calculator/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 15 | https://feefact.com/merchant-of-record-digital-products-comparison/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 16 | https://feefact.com/methodology/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 17 | https://feefact.com/poshmark-fee-calculator/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 18 | https://feefact.com/pricing/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 19 | https://feefact.com/privacy/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 20 | https://feefact.com/refund-policy/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 21 | https://feefact.com/terms/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 22 | https://feefact.com/tiktok-shop-affiliate-commission/ | 200 | 2026-12-27 11:56:42 | 仅 JSON-LD 排版压缩，内容一致 |
+| 23 | https://feefact.com/tiktok-shop-batch-sku-check/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 24 | https://feefact.com/tiktok-shop-bookkeeping-basics/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 25 | https://feefact.com/tiktok-shop-break-even-roas/ | 200 | 2026-12-27 11:56:42 | 新增章节 |
+| 26 | https://feefact.com/tiktok-shop-cross-border-seller-fees/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 27 | https://feefact.com/tiktok-shop-fee-appeal-template/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 28 | https://feefact.com/tiktok-shop-fee-calculator-eu/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 29 | https://feefact.com/tiktok-shop-fee-calculator-uk/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 30 | https://feefact.com/tiktok-shop-fee-calculator-vs-spreadsheet/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 31 | https://feefact.com/tiktok-shop-fee-changes/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 32 | https://feefact.com/tiktok-shop-fee-per-sale/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 33 | https://feefact.com/tiktok-shop-fees-for-handmade-sellers/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 34 | https://feefact.com/tiktok-shop-fees/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 35 | https://feefact.com/tiktok-shop-monthly-fee/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 36 | https://feefact.com/tiktok-shop-monthly-numbers-routine/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 37 | https://feefact.com/tiktok-shop-new-seller-fee-3-percent/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 38 | https://feefact.com/tiktok-shop-new-seller-referral-fee/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 39 | https://feefact.com/tiktok-shop-payout-schedule/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 40 | https://feefact.com/tiktok-shop-plus/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 41 | https://feefact.com/tiktok-shop-pre-order-fee/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 42 | https://feefact.com/tiktok-shop-pricing-formula/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 43 | https://feefact.com/tiktok-shop-profit-margin-calculator-guide/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 44 | https://feefact.com/tiktok-shop-reduce-fees/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 45 | https://feefact.com/tiktok-shop-referral-fee-on-shipping/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 46 | https://feefact.com/tiktok-shop-referral-fee/ | 200 | 2026-12-27 11:56:42 | 新增 1 句运费口径说明，2.9% 促销表述未变 |
+| 47 | https://feefact.com/tiktok-shop-refund-fee/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 48 | https://feefact.com/tiktok-shop-return-shipping-cost/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 49 | https://feefact.com/tiktok-shop-return-shipping-who-pays/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 50 | https://feefact.com/tiktok-shop-sales-tax/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 51 | https://feefact.com/tiktok-shop-seller-deposit/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 52 | https://feefact.com/tiktok-shop-seller-fees-beginners/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 53 | https://feefact.com/tiktok-shop-seller-tools-stack/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 54 | https://feefact.com/tiktok-shop-settlement-checker/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 55 | https://feefact.com/tiktok-shop-shipping-fees/ | 200 | 2026-12-27 11:56:42 | 新增 excessive shipping 等章节（含 Q4 拍卖减免表述） |
+| 56 | https://feefact.com/tiktok-shop-smart-promotion-fee/ | 200 | 2026-12-27 11:56:42 | 仅 JSON-LD 排版压缩，内容一致 |
+| 57 | https://feefact.com/tiktok-shop-subscribe/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 58 | https://feefact.com/tiktok-shop-vs-amazon-fees/ | 200 | 2026-12-27 11:56:42 | 新增 Amazon coupon 章节 |
+| 59 | https://feefact.com/tiktok-shop-vs-etsy-fees/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 60 | https://feefact.com/whatnot-fee-calculator/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 61 | https://feefact.com/why-tiktok-shop-deducted-more-than-6-percent/ | 200 | 2026-12-27 11:56:42 | 逐字节一致 |
+| 62 | https://feefact.com/eu-ddp-customs-vat-profit-impact/ | 200 | 2026-12-27 11:56:49 | 12-26 之后新增页（sitemap 新增）；不含 2.9% 促销或拍卖费率 |
+
+feefact.com 合计 62 个 URL：HTTP 200 × 62。
 
 ## QA-G 区间
 
