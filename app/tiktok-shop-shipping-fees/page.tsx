@@ -337,6 +337,15 @@ export default function ShippingFeesPage() {
       <p className={body}>While EU regulations do not publish a blanket EU-wide DDP mandate, postal DDP requirements vary by destination lane: USPS requires DDP on 16 EU and related destinations (and suspended commercial non-DDP parcels to Germany starting November 14, 2026), SingPost shifted 16 EU destinations to DDP on November 1, 2026, and Royal Mail offers PDDP or DDU depending on what the receiving country accepts. If your checkout does not collect VAT and duties upfront, shipping prepaid DDP out of pocket can turn a profitable order into a loss. <a className="font-semibold text-indigo-700 underline" href="/eu-ddp-customs-vat-profit-impact/">Read the full EU DDP customs, VAT &amp; profit impact breakdown →</a></p>
     </section>
 
+    <section className={card} aria-labelledby="related-shipping-guides">
+      <h2 id="related-shipping-guides" className="text-xl font-bold">Related shipping &amp; fulfillment guides</h2>
+      <ul className="mt-4 list-disc space-y-2 pl-5 text-sm text-slate-700">
+        <li><a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-fbt-fees-storage-cost/">TikTok Shop FBT Fees &amp; Storage Cost</a> — 60-day free storage, dim-weight threshold, $5.99/$0.75 opt-out math, and SIOC discounts.</li>
+        <li><a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-live-auction-fees/">TikTok Shop LIVE Auction Fees &amp; Flat-Rate Shipping</a> — Q4 4%/3% promo (ends Dec 31, 2026 PT) and &lt;5 lb LIVE bundle flat rates.</li>
+        <li><a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-co-funded-shipping-discount-fees/">Post-CFFS Free Shipping &amp; Discount Fee Impact</a> — $30 threshold rule, seller vs. platform coupons, and Seller Shipping Protection.</li>
+      </ul>
+    </section>
+
     <section className="mt-14" aria-labelledby="faq-heading"><h2 id="faq-heading" className="text-2xl font-bold">Frequently asked questions</h2>{faqs.map(faq => <div key={faq.question} className="mt-6"><h3 className="font-semibold">{faq.question}</h3><p className="mt-2 leading-relaxed text-slate-600">{faq.answer}</p></div>)}</section>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
   </main>;

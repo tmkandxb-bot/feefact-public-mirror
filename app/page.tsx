@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { bofuLongtailPages } from "../lib/bofuLongtail";
 
 export default function Home() {
   return (
@@ -19,6 +20,21 @@ export default function Home() {
           TikTok Shop shipping fees →
         </Link>
       </div>
+      <section className="mt-12 rounded-2xl border bg-white p-6">
+        <h2 className="text-lg font-bold text-slate-900">TikTok Shop Seller Fee &amp; Margin Guides</h2>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {bofuLongtailPages.map((page) => (
+            <Link
+              key={page.slug}
+              href={page.path}
+              className="rounded-xl border p-4 hover:border-indigo-300 hover:bg-slate-50"
+            >
+              <div className="font-semibold text-indigo-700">{page.shortTitle} →</div>
+              <p className="mt-1 text-xs text-slate-600">{page.summary}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
     </main>
   );
 }
