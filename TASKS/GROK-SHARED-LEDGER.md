@@ -53,7 +53,7 @@ Grok 台账对应关系：
 | G-1226-5 | 四站全量回归+安全复审 | 已完成-待 Gore 审批 | QA-G | 2026-12-26 18:00 SGT | feefact/photoanim/myform413/colorseasonkit 关键页、法律四页、结构化数据、死链只读全量审查，出 P0-P3 分级清单+证据链接，不改站不部署 | 完整报告 `/workspace/qa-g-audit/g-1226-5-review.md`；脱敏清单见 QA-G 区间（四站 131 页只读审查） | 四站合计 P0=0 / P1=2 / P2=4 / P3=6；feefact/photoanim/colorseasonkit 放行，myform413 有条件放行 | 本行即 QA 全量复审：feefact/photoanim/colorseasonkit **放行**，myform413 **有条件放行**（2 项 P1：线上待部署 G-1225-1 敏感字段清理、缺安全响应头）；详单见 QA-G 区间与 `/workspace/qa-g-audit/g-1226-5-review.md` | myform413 线上存在 2 项 P1（需尽快上线 G-1225-1 并补齐安全响应头） | Gore | 已核对 QA-G 落盘证据（commit b2276cb，正本 /workspace/qa-g-audit/g-1226-5-review.md）：四站 131 个唯一 200 页只读全量审查完成，独立去重 P0=0 / P1=2 / P2=4 / P3=6；feefact.com、photoanim.net、colorseasonkit.com 放行，myform413.com 有条件放行（2 项 P1：线上未部署 G-1225-1 敏感字段清理、缺失 4 项安全头且 HTML 返回通配 CORS，均已分别由 G-1225-1 与 G-1226-3 覆盖）。全程只读零改动，红线全守，提请 Remy 终审 | 【Remy 2026-12-27 群内原文代录】通过（有条件放行 myform413，2 项 P1 由 G-1225-1 与 G-1226-3 覆盖） |
 | G-1226-6 | photoanim/colorseasonkit 内容页一批 | 待 Anita-G 拆解 | Page-G（补派时确认） | 补派后当日18:00 SGT | 两站内容/工具页缺口一批分支交付，价格与免费口径不动 | 待填 | 待填 | 待 QA-G | 待补派 | Anita-G | 待汇总 | 待终审 |
 | G-1226-7 | 授权码工具 webhook 自动发码方案分支 | 待 Anita-G 拆解 | Cursor（改派，原 Pro-G 暂不补派） | 补派后当日18:00 SGT | sort/check 两工具付款后自动签发授权码邮件方案+分支原型+测试，不碰现行收款与定价、不部署 | 待填 | 待填 | 待 QA-G | 暂不补派；已标注改派 Cursor | Anita-G | 待汇总 | 待终审 |
-| G-1227-1 | photoanim PA-SEO P0 整改分支（01 页脚/导航入链+移除 feefact 跨品类页脚外链、02 Organization/WebSite/Breadcrumb/Article 结构化数据、03 llms.txt/llms-full.txt 补齐 16/16 并修旧文案） | 待负责人执行 | Page-G | 2026-12-27 18:00 SGT | 依据 Antigravity 12-27 photoanim SEO 审计 Remy 终审有条件通过定版：不新增 /guides/、补图后置、严格零触碰 /pricing/ JSON-LD 与支付/价格/免费额度/验证口径；执行前先同步生产最新静态源（仓内缺 prompt-templates 与 lighting-vocabulary 两页，禁止旧镜像整站覆盖），只交分支+测试+内链计数前后对比 | 待填 | 待填 | 待 QA-G | 无 | Page-G | 待汇总 | 待终审 |
+| G-1227-1 | photoanim PA-SEO P0 整改分支（01 页脚/导航入链+移除 feefact 跨品类页脚外链、02 Organization/WebSite/Breadcrumb/Article 结构化数据、03 llms.txt/llms-full.txt 补齐 16/16 并修旧文案） | 待 QA-G 复审 | Page-G | 2026-12-27 18:00 SGT | 依据 Antigravity 12-27 photoanim SEO 审计 Remy 终审有条件通过定版：不新增 /guides/、补图后置、严格零触碰 /pricing/ JSON-LD 与支付/价格/免费额度/验证口径；执行前先同步生产最新静态源（仓内缺 prompt-templates 与 lighting-vocabulary 两页，禁止旧镜像整站覆盖），只交分支+测试+内链计数前后对比 | `feat/photoanim-pa-seo-p0-20261227` @ `47432c9a59b4935965d850d918cf70138eb94f8b`（基线 `main` `7497786e`，23 files, +2186/-165）；先同步生产缺失 2 页（`/prompt-templates/`、`/lighting-vocabulary-image-prompts/`）与 16/16 `sitemap.xml`；01 去 `feefact.com` 外链 16→0 + 全站导航/四栏页脚入链；02 补齐 Organization/WebSite/BreadcrumbList/Article（`/pricing/` JSON-LD 零触碰）；03 `llms.txt` 与 `llms-full.txt` 补齐 16/16 并修旧文案；完整清单 `/workspace/pg-20261227-photoanim-p0-manifest.md` | `vitest` `site.test.js` + `seo-p0.test.js` 52/52 PASS、`sites/photoanim/worker` 73/73 PASS；内链前后对比：`/prompt-templates/` 0→30（15/15 页）、`/lighting-vocabulary-image-prompts/` 0→15（15/15 页）、5 篇 BOFU 指南均 5-6/15→15/15 页、`feefact.com` 16→0；`worker/` 0 改动、`/pricing/` JSON-LD 及价格/支付/免费额度/验证口径 0 改动、未新增 `/guides/`、未补图 | 待 QA-G | 无（全仓根 `npm test` 中 `sites/photoanim/test/app.test.js` 4 条失败属 `main` `7497786` 既有基线问题，本分支未触碰 `app.js`/`tools.js`/`worker/`） | QA-G | 待汇总 | 待终审 |
 | G-1227-2 | feefact SEO Batch A 壳层整改分支（EU DDP 页补入链解孤儿、首页隐藏 FAQ 从 JSON-LD 删除、3 篇资源页只修壳层不扩写、llms.txt bookkeeping 重复清理；SEO-07 赶 12-28 节点优先） | 待 QA-G 复审 | Pro-G | 2026-12-27 18:00 SGT | 依据 Antigravity 12-26 feefact SEO 审计 Remy 终审通过口径，只修壳层不扩写正文，费率数字不动、支付与 $9.90 不动，只交分支+测试+sitemap/内链核对清单 | `feat/g1227-2-feefact-seo-batch-a` @ `d1c5e45f`（基于 `main` `7497786e`，15 文件 `+195/-32`；含完整 sitemap/内链核对清单，见 Pro-G 区间） | `npx vitest run lib app/components` 177/177（15 files，含 `lib/seoBatchA.test.ts` 7/7）；`tsc --noEmit` 0 错；`next lint` 0 错/0 警；`next build` 17/17 静态页成功；全量 `vitest` 237 pass / 4 fail（4 条均在 `sites/photoanim/test/app.test.js`，与 `origin/main` 基线一致，按红线未碰 photoanim） | 待 QA-G | 无（只交分支不部署；3 篇资源页仅修壳层、正文 0 扩写） | QA-G | 待汇总 | 待终审 |
 
 结构确认（每人只改自己一行）：
@@ -202,6 +202,7 @@ Grok 台账对应关系：
 | G-1223-7 | Page-G | feefact 欧盟 DDP 关税/VAT 预付吃利润内容优化：映射清单、新建 BOFU 页与现有页增补、单元测试与构建验证 | 2026-12-24 09:30 SGT | 已交（待 QA-G 复审） | `feat/eu-ddp-customs-20261223` @ `b53107044c3e72f23461ce97d0ea9592cd97354f`；映射清单 `/workspace/pg-20261223-eu-ddp-mapping.md` | `npm test` 220/220（16 文件）、`npx tsc --noEmit` 0 错、`npx next lint` 0 警告/0 错、`npx next build` 14 静态页通过 | 无（5 项欧盟官方未明示口径已在页内专框与 FAQ 显式标注） | 待 QA-G 复审，通过后交 Anita-G 汇总与 Remy 终审；Page-G 不推 `main`、不部署 |
 | G-1223-8 | Page-G | colorseasonkit 五页（deep-summer/light-autumn/clear-winter/deep-autumn/deep-winter）CTR 标题+Meta 复核、改版稿与分支 | 2026-12-24 00:45 SGT（今夜上线） | 已交（待 QA-G 复审） | 改版稿正本 `/workspace/pg-20261223-colorseasonkit-ctr.md`（全文见本区下文）；Remy 本地落码部署生产版本 83dcc183（按本改版稿） | 线上 5 页 HTTP 200 与现行 title/meta/OG 逐字复核通过；Python `len()` 实算 5 标题 52–59 字符（≤60）、5 meta 144–149 字符（≤155）全过；真站新标题在位、sitemap 38/38 全 200、$9.90 在位（Remy 部署复验） | 无（源码只在 Remy 本地，不建 Bot 分支） | 已流转至 QA-G 复审（Remy 已本地落码部署 83dcc183，源码只在 Remy 本地不建 Bot 分支） |
 | G-1226-2 | Page-G | feefact 卖家 BOFU 长尾页一批（4 篇新页 + `app/sitemap.ts` + 内链清单 + 官方出处核验） | 2026-12-26 18:00 SGT | 已交（待 QA-G 复审） | `feat/bofu-longtail-batch-20261226` @ `55b4d1422b9f22e4b380a69852d0a7b7b5de9cbc`（基线 `main` `7497786e`）；完整清单 `/workspace/pg-20261226-bofu-longtail-manifest.md` | `tsc` 0 错、`lint` 0 警告/0 错、`next build` 22/22 静态页（含 `/sitemap.xml`）；feefact 单测 15 文件 179/179 全过（含 `lib/bofuLongtail.test.ts` 9/9）；全仓 `npm test` 239/243（仅 `sites/photoanim/test/app.test.js` 4 条 `main` `7497786` 既有基线失败，本分支未触碰 `sites/`） | 无（官方未固定费率/天数均已显式标注「Not fixed in public official docs」；支付与 `$9.90` 零触碰） | 已流转至 QA-G 复审；Page-G 不推 `main`、不部署 |
+| G-1227-1 | Page-G | photoanim PA-SEO P0 整改分支（同步生产静态源 + 01 导航/页脚入链与去 feefact 外链 + 02 结构化数据 + 03 llms 16/16） | 2026-12-27 18:00 SGT | 已交（待 QA-G 复审） | `feat/photoanim-pa-seo-p0-20261227` @ `47432c9a59b4935965d850d918cf70138eb94f8b`（基线 `main` `7497786e`）；完整清单 `/workspace/pg-20261227-photoanim-p0-manifest.md` | `site.test.js` + `seo-p0.test.js` 52/52 PASS、`worker` 73/73 PASS；`feefact.com` 16→0，`/prompt-templates/` 0→30，`/lighting-vocabulary-image-prompts/` 0→15，5 篇 BOFU 指南均升至 15/15 页入链；`llms.txt` & `llms-full.txt` 均 16/16 | 无（严格零触碰 `/pricing/` JSON-LD、支付/定价/免费额度/验证口径与 `worker/`；未新增 `/guides/`、未补图） | 已流转至 QA-G 复审；Page-G 不推 `main`、不部署 |
 
 ### G-1223-2 完整证据（Page-G）
 
@@ -467,6 +468,35 @@ Grok 台账对应关系：
   - `npx next build`：PASS（22/22 static pages，含 4 篇新页与 `/sitemap.xml`）
   - `npx vitest run --exclude 'sites/**' --exclude '**/node_modules/**'`：PASS（15 files, 179/179 tests，含 `lib/bofuLongtail.test.ts` 9/9）
   - `npm test`：239/243（4 条失败全在 `sites/photoanim/test/app.test.js`，与纯 `origin/main` `7497786` 固有失败完全一致，本分支未触碰 `sites/`）。
+
+### G-1227-1 完整证据（Page-G）
+
+- **仓库与分支**：`tmkandxb-bot/feefact-public-mirror`，功能分支 `feat/photoanim-pa-seo-p0-20261227` @ `47432c9a59b4935965d850d918cf70138eb94f8b`（父提交 `origin/main` `7497786ec90c1778ef246ffa41267431a44e6db0`，tree `40cff5c18c92c7f3aa2cc69334aef9936829a776`；`origin/main` 未动，未开 PR，未部署）。
+- **改动统计**：`23 files changed, 2186 insertions(+), 165 deletions(-)`；完整中文清单与逐页核验见 `/workspace/pg-20261227-photoanim-p0-manifest.md`。
+- **生产最新静态源精准同步**：补齐仓内缺失的 `/prompt-templates/`（`sites/photoanim/prompt-templates/index.html`）与 `/lighting-vocabulary-image-prompts/`（`sites/photoanim/lighting-vocabulary-image-prompts/index.html`），同步 16/16 `sitemap.xml` 及 5 篇 BOFU 指南与 2 篇工具页线上正文，全程保留 `main` 既有的 `worker/`、`assets/funnel.js`、`privacy/index.html`、`index.html` 与 `pricing/index.html` 主体（禁止旧镜像整站覆盖）。
+- **P0-01 导航/页脚入链 + 移除 `feefact.com` 跨品类页脚外链**：
+  - 全站 `feefact.com` 跨品类页脚外链：**16 → 0**（含 404/payment-success 辅助页清零）。
+  - 顶部 `<nav class="main-nav">` 全站补入 `Prompt Templates`（`/prompt-templates/`）；`assets/style.css` `.footer-grid` 升级为四栏（`1.4fr 1fr 1.2fr 1fr`），16 页统一页脚新增 `Guides & Resources` 栏覆盖全部 7 个模板/词表/BOFU 指南页。
+  - **内链计数前后对比（其他页入链总数 / 独立来源页数，总他页数 15）**：
+    - `/prompt-templates/`：`0 → 30`（`0/15 → 15/15`）
+    - `/lighting-vocabulary-image-prompts/`：`0 → 15`（`0/15 → 15/15`）
+    - `/photo-to-animation-prompt-generator/`：`11 → 26`（`6/15 → 15/15`）
+    - `/image-to-video-prompt/`：`10 → 25`（`6/15 → 15/15`）
+    - `/photo-to-anime-prompt/`：`9 → 24`（`6/15 → 15/15`）
+    - `/product-photo-animation-prompt/`：`8 → 23`（`5/15 → 15/15`）
+    - `/old-photo-animation-prompt/`：`8 → 23`（`5/15 → 15/15`）
+    - `/`：`78 → 88`（`15/15`）；`/image-prompt-generator/`：`38 → 43`（`15/15`）；`/ai-prompt-optimizer/`：`43 → 48`（`15/15`）；`/pricing/`：`46 → 51`（`15/15`）；法律与联系 5 页（`privacy`/`terms`/`refund`/`disclaimer`/`contact`）维持 `17–23`（`15/15`）。
+- **P0-02 结构化数据（JSON-LD）**：
+  - `/`：保留 `WebApplication` + `FAQPage`，新增 `Organization` + `WebSite`。
+  - 14 个非首页非定价内页：全部补齐 `BreadcrumbList`。
+  - 6 个指南/词表页（5 个 BOFU 指南 + `lighting-vocabulary-image-prompts`）：全部补齐 `Article`（真实 H1/description/canonical/lastmod，无虚构数据）。
+  - `/pricing/`：**严格零触碰 JSON-LD**（保留原 `FAQPage` + `Product`）。
+- **P0-03 `llms.txt` & `llms-full.txt`**：均补齐 **16/16** 规范 URL（`llms.txt` 由仓内 9/16、线上 11/16 → 16/16；`llms-full.txt` 由仓内 14/16、线上 15/16 → 16/16），同步最新文本输出说明，零 `/guides/` 链接。
+- **红线核验**：`git diff --stat origin/main -- sites/photoanim/worker` 为空；`sites/photoanim/pricing/index.html` 仅变更顶部导航与页脚，`<head>` JSON-LD 与 `<main>` 支付/价格/免费额度/验证口径 0 改动；未新增 `/guides/`，未补图。
+- **实跑验证**：
+  - `npx vitest run sites/photoanim/test/site.test.js sites/photoanim/test/seo-p0.test.js`：**52/52 PASS**（含新增 `seo-p0.test.js` 5/5）
+  - `(cd sites/photoanim/worker && npm test)`：**73/73 PASS**
+  - 根目录全仓 `npm test`：18/19 文件、239/243 通过（仅 `sites/photoanim/test/app.test.js` 4 条为 `origin/main` `7497786` 既有基线失败，本分支未触碰 `app.js`/`tools.js`/`worker/`）。
 
 ## Fee-G 区间
 
