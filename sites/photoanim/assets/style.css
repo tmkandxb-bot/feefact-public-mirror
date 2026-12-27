@@ -648,7 +648,7 @@ footer.site {
 }
 .footer-grid {
   display: grid;
-  grid-template-columns: 1.5fr 1fr 1fr;
+  grid-template-columns: 1.4fr 1fr 1.2fr 1fr;
   gap: 24px;
   margin-bottom: 24px;
 }
