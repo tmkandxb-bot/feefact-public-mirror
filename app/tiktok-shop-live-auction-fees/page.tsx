@@ -100,6 +100,7 @@ export default function LiveAuctionFeesPage() {
 
   return (
     <main className="mx-auto max-w-4xl px-6 py-12">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify([{ "@context": "https://schema.org", "@type": "Article", headline: pageMeta.title, description: pageMeta.description, url: pageMeta.canonical, dateModified: bofuVerifiedOn, author: { "@type": "Organization", name: "FeeFact", url: "https://feefact.com/" } }, { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) }]) }} />
       <div className="flex flex-wrap items-center gap-2">
         <span className={policyBadge}>TikTok Shop US · Verified {bofuVerifiedOn}</span>
         <span className={badge}>Q4 4%/3% Promo Ends Dec 31, 2026 23:59 PT</span>
@@ -286,6 +287,9 @@ export default function LiveAuctionFeesPage() {
           </table>
         </div>
         <p className="mt-3 text-xs text-slate-500">
+          Source: official flat-rate examples in <SourceLink id="liveFlatShipping" label="What Is TikTok Shipping LIVE Flat Rate" /> (official page updated 2026-12-11, verified {bofuVerifiedOn}).
+        </p>
+        <p className="mt-3 text-xs text-slate-500">
           You can also enable <strong>Capped shipping fee for LIVE orders</strong> in Seller Center; once a shopper hits
           the cap during a LIVE session, the seller covers remaining eligible shipping fees.
         </p>
@@ -326,7 +330,7 @@ export default function LiveAuctionFeesPage() {
               <p className="mt-1 text-xs text-slate-600">{p.summary}</p>
             </Link>
           ))}
-          <Link href="/tiktok-shop-referral-fee" className="rounded-xl border p-4 hover:border-indigo-300 hover:bg-slate-50">
+          <Link href="/tiktok-shop-referral-fee/" className="rounded-xl border p-4 hover:border-indigo-300 hover:bg-slate-50">
             <div className="font-semibold text-indigo-700">TikTok Shop Referral Fee by Category →</div>
             <p className="mt-1 text-xs text-slate-600">Full US 6% / 5% category table and high-value tier rules.</p>
           </Link>

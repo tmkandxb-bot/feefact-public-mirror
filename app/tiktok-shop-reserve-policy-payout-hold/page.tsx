@@ -76,6 +76,7 @@ export default function ReservePolicyPayoutHoldPage() {
 
   return (
     <main className="mx-auto max-w-4xl px-6 py-12">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify([{ "@context": "https://schema.org", "@type": "Article", headline: pageMeta.title, description: pageMeta.description, url: pageMeta.canonical, dateModified: bofuVerifiedOn, author: { "@type": "Organization", name: "FeeFact", url: "https://feefact.com/" } }, { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) }]) }} />
       <div className="flex flex-wrap items-center gap-2">
         <span className={policyBadge}>TikTok Shop US · Official Policy Verified {bofuVerifiedOn}</span>
         <span className={badge}>30-Day Rolling Reserve</span>
@@ -214,11 +215,11 @@ export default function ReservePolicyPayoutHoldPage() {
           <li>
             Separate <strong>profitability</strong> (referral fee, shipping, COGS, returns) from{" "}
             <strong>cash timing</strong> (30-day reserve holds) when checking your{" "}
-            <Link className="font-semibold text-indigo-700 underline" href="/tools/batch-sku-profit">
+            <Link className="font-semibold text-indigo-700 underline" href="/tools/batch-sku-profit/">
               Batch SKU Profit calculator
             </Link>{" "}
             and{" "}
-            <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-referral-fee">
+            <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-referral-fee/">
               US Referral Fee table
             </Link>
             .
@@ -261,7 +262,7 @@ export default function ReservePolicyPayoutHoldPage() {
               <p className="mt-1 text-xs text-slate-600">{p.summary}</p>
             </Link>
           ))}
-          <Link href="/tools/batch-sku-profit" className="rounded-xl border p-4 hover:border-indigo-300 hover:bg-slate-50">
+          <Link href="/tools/batch-sku-profit/" className="rounded-xl border p-4 hover:border-indigo-300 hover:bg-slate-50">
             <div className="font-semibold text-indigo-700">Batch SKU Profit Calculator →</div>
             <p className="mt-1 text-xs text-slate-600">Check per-SKU net profit across your catalog before scaling ad spend.</p>
           </Link>

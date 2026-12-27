@@ -64,7 +64,7 @@ describe("bofuLongtail metadata & official sources", () => {
       expect(seen.has(page.slug)).toBe(false);
       seen.add(page.slug);
       expect(reservedSlugs.has(page.slug)).toBe(false);
-      expect(page.path).toBe(`/${page.slug}`);
+      expect(page.path).toBe(`/${page.slug}/`);
       expect(page.canonical).toBe(`https://feefact.com/${page.slug}/`);
       expect(page.title.length).toBeGreaterThan(20);
       expect(page.description.length).toBeGreaterThan(50);

@@ -87,6 +87,7 @@ export default function FbtFeesStorageCostPage() {
 
   return (
     <main className="mx-auto max-w-4xl px-6 py-12">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify([{ "@context": "https://schema.org", "@type": "Article", headline: pageMeta.title, description: pageMeta.description, url: pageMeta.canonical, dateModified: bofuVerifiedOn, author: { "@type": "Organization", name: "FeeFact", url: "https://feefact.com/" } }, { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) }]) }} />
       <div className="flex flex-wrap items-center gap-2">
         <span className={policyBadge}>TikTok Shop US · FBT Rate Card Verified {bofuVerifiedOn}</span>
         <span className={badge}>Effective Nov 1, 2026</span>
@@ -304,7 +305,7 @@ export default function FbtFeesStorageCostPage() {
               <p className="mt-1 text-xs text-slate-600">{p.summary}</p>
             </Link>
           ))}
-          <Link href="/tiktok-shop-shipping-fees" className="rounded-xl border p-4 hover:border-indigo-300 hover:bg-slate-50">
+          <Link href="/tiktok-shop-shipping-fees/" className="rounded-xl border p-4 hover:border-indigo-300 hover:bg-slate-50">
             <div className="font-semibold text-indigo-700">TikTok Shop Shipping Fees (Seller vs. FBT) →</div>
             <p className="mt-1 text-xs text-slate-600">Compare Seller Shipping, TikTok Shipping, and FBT side by side.</p>
           </Link>

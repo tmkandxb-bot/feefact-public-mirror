@@ -95,6 +95,7 @@ export default function CoFundedShippingDiscountFeesPage() {
 
   return (
     <main className="mx-auto max-w-4xl px-6 py-12">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify([{ "@context": "https://schema.org", "@type": "Article", headline: pageMeta.title, description: pageMeta.description, url: pageMeta.canonical, dateModified: bofuVerifiedOn, author: { "@type": "Organization", name: "FeeFact", url: "https://feefact.com/" } }, { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) }]) }} />
       <div className="flex flex-wrap items-center gap-2">
         <span className={policyBadge}>TikTok Shop US · Official Policy Verified {bofuVerifiedOn}</span>
         <span className={badge}>CFFS Ended May 29, 2025</span>
@@ -127,7 +128,7 @@ export default function CoFundedShippingDiscountFeesPage() {
             <strong>${coFundedDiscountRules.endedFbtPerItemSubsidyUsd.toFixed(2)} per-item CFFS subsidy</strong> was
             discontinued; sellers pay the standard FBT fulfillment fee while shoppers keep free shipping benefits (see
             our{" "}
-            <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-fbt-fees-storage-cost">
+            <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-fbt-fees-storage-cost/">
               FBT Fees &amp; Opt-Out guide
             </Link>{" "}
             for the separate FBT no-threshold opt-out rule).
@@ -244,7 +245,7 @@ export default function CoFundedShippingDiscountFeesPage() {
               <p className="mt-1 text-xs text-slate-600">{p.summary}</p>
             </Link>
           ))}
-          <Link href="/tiktok-shop-refund-fee" className="rounded-xl border p-4 hover:border-indigo-300 hover:bg-slate-50">
+          <Link href="/tiktok-shop-refund-fee/" className="rounded-xl border p-4 hover:border-indigo-300 hover:bg-slate-50">
             <div className="font-semibold text-indigo-700">TikTok Shop Refund Fee &amp; Return Shipping →</div>
             <p className="mt-1 text-xs text-slate-600">See how refund administration fees and returns impact net margin.</p>
           </Link>

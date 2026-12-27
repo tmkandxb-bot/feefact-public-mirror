@@ -132,7 +132,7 @@ export interface BofuPageMeta {
 export const bofuLongtailPages: readonly BofuPageMeta[] = [
   {
     slug: "tiktok-shop-reserve-policy-payout-hold",
-    path: "/tiktok-shop-reserve-policy-payout-hold",
+    path: "/tiktok-shop-reserve-policy-payout-hold/",
     canonical: "https://feefact.com/tiktok-shop-reserve-policy-payout-hold/",
     title: "TikTok Shop Reserve Policy & Payout Holds: 30-Day Rolling Cash Impact",
     shortTitle: "Reserve policy & 30-day payout holds",
@@ -143,7 +143,7 @@ export const bofuLongtailPages: readonly BofuPageMeta[] = [
   },
   {
     slug: "tiktok-shop-fbt-fees-storage-cost",
-    path: "/tiktok-shop-fbt-fees-storage-cost",
+    path: "/tiktok-shop-fbt-fees-storage-cost/",
     canonical: "https://feefact.com/tiktok-shop-fbt-fees-storage-cost/",
     title: "TikTok Shop FBT Fees & Storage Cost: 2026 Rate Card, Opt-Out & SIOC",
     shortTitle: "FBT fees, storage & free-shipping opt-out",
@@ -154,7 +154,7 @@ export const bofuLongtailPages: readonly BofuPageMeta[] = [
   },
   {
     slug: "tiktok-shop-live-auction-fees",
-    path: "/tiktok-shop-live-auction-fees",
+    path: "/tiktok-shop-live-auction-fees/",
     canonical: "https://feefact.com/tiktok-shop-live-auction-fees/",
     title: "TikTok Shop LIVE Auction Fees & Flat-Rate Shipping Margin Guide (2026)",
     shortTitle: "LIVE auction fees & flat-rate shipping",
@@ -165,7 +165,7 @@ export const bofuLongtailPages: readonly BofuPageMeta[] = [
   },
   {
     slug: "tiktok-shop-co-funded-shipping-discount-fees",
-    path: "/tiktok-shop-co-funded-shipping-discount-fees",
+    path: "/tiktok-shop-co-funded-shipping-discount-fees/",
     canonical: "https://feefact.com/tiktok-shop-co-funded-shipping-discount-fees/",
     title: "TikTok Shop Co-Funded Free Shipping Ended: Discount & Voucher Fee Impact",
     shortTitle: "Post-CFFS free shipping & discount fees",
