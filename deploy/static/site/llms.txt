@@ -65,6 +65,11 @@
 - [TikTok Shop Seller Fees for Beginners](https://feefact.com/tiktok-shop-seller-fees-beginners/): the only platform fee is the referral fee — 6% US, 3% new-seller promo, 9% UK/EU — with worked examples for a first sale, first refund, first month, and how discounts and buyer-paid shipping change the fee base.
 - [TikTok Shop Affiliate Commission](https://feefact.com/tiktok-shop-affiliate-commission/): creator commission is set by the seller and stacks on top of the referral fee; worked example at the 6% US baseline.
 - [TikTok Shop Subscribe for Sellers](https://feefact.com/tiktok-shop-subscribe/): approved sellers offer 5–20% off repeat orders; no platform subscription fee — the cost is the discount plus free shipping.
+- [TikTok Shop Cross-Border Seller Fees](https://feefact.com/tiktok-shop-cross-border-seller-fees/): China-based XBorder sellers pay the destination rate: US 6%, UK/EU 9%. Global-selling new sellers: 3% for 60 days, capped at $500,000 GMV.
+- [Why Did TikTok Shop Deduct More Than 6%?](https://feefact.com/why-tiktok-shop-deducted-more-than-6-percent/): The referral base includes buyer shipping, and commission, shipping, promotion, refunds and reserve stack on top — line-by-line diagnosis.
+- [Who Pays Return Shipping on TikTok Shop?](https://feefact.com/tiktok-shop-return-shipping-who-pays/): Seller pays on drop-off returns for every reason, buyer-fault included. Official US table and forward-shipping rules.
+- [EU DDP Customs Duty & VAT Profit Impact for Cross-Border Sellers (2026)](https://feefact.com/eu-ddp-customs-vat-profit-impact/): EU fixed charges, postal DDP lanes, and uncollected duty/VAT profit impact for cross-border sellers.
+- [TikTok Shop Bookkeeping Basics: A Simple Chart of Accounts](https://feefact.com/tiktok-shop-bookkeeping-basics/): Record gross revenue, give referral fee, creator commission, shipping and returns their own accounts, and tie the settlement to the ledger monthly.
 
 ## Legal
 
@@ -78,6 +83,3 @@
 - Contact page: https://feefact.com/contact/
 - Email: hello@feefact.com
 - X: https://x.com/feefact
-- [TikTok Shop Cross-Border Seller Fees](https://feefact.com/tiktok-shop-cross-border-seller-fees/): China-based XBorder sellers pay the destination rate: US 6%, UK/EU 9%. Global-selling new sellers: 3% for 60 days, capped at $500,000 GMV.
-- [Why Did TikTok Shop Deduct More Than 6%?](https://feefact.com/why-tiktok-shop-deducted-more-than-6-percent/): The referral base includes buyer shipping, and commission, shipping, promotion, refunds and reserve stack on top — line-by-line diagnosis.
-- [Who Pays Return Shipping on TikTok Shop?](https://feefact.com/tiktok-shop-return-shipping-who-pays/): Seller pays on drop-off returns for every reason, buyer-fault included. Official US table and forward-shipping rules.

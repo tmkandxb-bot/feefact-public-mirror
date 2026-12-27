@@ -12,8 +12,11 @@ export default function Home() {
         <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-refund-fee">
           TikTok Shop refund fee &amp; return shipping →
         </Link>
-        <Link className="font-semibold text-indigo-700 underline" href="/eu-ddp-customs-vat-profit-impact">
+        <Link className="font-semibold text-indigo-700 underline" href="/eu-ddp-customs-vat-profit-impact/">
           EU DDP customs &amp; VAT profit impact →
+        </Link>
+        <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-shipping-fees/">
+          TikTok Shop shipping fees →
         </Link>
       </div>
     </main>

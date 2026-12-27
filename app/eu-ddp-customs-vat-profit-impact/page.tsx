@@ -12,11 +12,20 @@ import {
 
 const title = "EU DDP Customs Duty & VAT Profit Impact for Cross-Border Sellers (2026)";
 
+const description =
+  "How the EU's €3/item customs duty (July 1, 2026), €2/item Union Handling Fee (November 1, 2026), VAT, and postal DDP rules erode cross-border seller margins when duties are uncollected at checkout.";
+
 export const metadata: Metadata = {
   title,
-  description:
-    "How the EU's €3/item customs duty (July 1, 2026), €2/item Union Handling Fee (November 1, 2026), VAT, and postal DDP rules erode cross-border seller margins when duties are uncollected at checkout.",
+  description,
   alternates: { canonical: "https://feefact.com/eu-ddp-customs-vat-profit-impact/" },
+  openGraph: {
+    title,
+    description,
+    url: "https://feefact.com/eu-ddp-customs-vat-profit-impact/",
+    type: "article",
+    siteName: "FeeFact",
+  },
 };
 
 const card = "mt-8 rounded-2xl border bg-white p-6 sm:p-8";
@@ -150,6 +159,13 @@ export default function EuDdpCustomsProfitPage() {
 
   return (
     <main className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
+      <nav aria-label="Breadcrumb" className="mb-4 text-sm text-slate-500">
+        <Link className="underline" href="/">Home</Link>
+        {" · "}
+        <Link className="underline" href="/tiktok-shop-shipping-fees">Shipping fees</Link>
+        {" · "}
+        <span>EU DDP customs &amp; VAT</span>
+      </nav>
       <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-indigo-700">
         Cross-Border EU Customs &amp; Margin Guide
       </p>
