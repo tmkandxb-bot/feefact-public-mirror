@@ -14,13 +14,12 @@
 5. 镜像仓库为公开仓库：不得写入密钥、令牌、付款信息、客户或个人数据；安全问题只写严重程度、结论和分支，详细利用路径留在 Bot 共享工作区文件并在此引用路径。
 6. 红线：feefact 正式支付不碰；$9.90 定价不动；费率数字只认官方出处，官方未明示必须标注；只交分支，不推 main，不部署；Remy 终审后才合并或部署。
 
-## 额度状态与串行优先级（G-QUOTA-1224）
+## 额度状态与并行口径（2026-12-27 重置后实读）
 
-- **生效令**：2026-12-24 09:05（Asia/Singapore，UTC+8），Remy 传达、Gore 批准。
-- **当前额度**：Grok 本周额度 **已用 68% / 剩 32%**；重置时间 **2026-12-26 19:37 SGT**。
-- **降并行规则**：即日起至重置前，Grok 五 Bot 与 Cursor 共用额度统一降并行——**只串行关键活**，停非紧急与备用活，不为填满五 Bot 硬派活；已在跑的关键活可跑完，**新活由 Remy 逐件放行**。
-- **串行优先级**：先清 **Remy 终审后合并顺序关键项**，其余非关键项一律排队到 2026-12-26 19:37 SGT 重置后处理。
-- **红线不变**：feefact 正式支付与 `$9.90` 不碰；未终审不合并、不推 `main`、不部署。
+- **最新实读时间**：2026-12-27 11:55（Asia/Singapore，UTC+8），Anita-G 实读系统用量。
+- **当前额度**：Premium 方案本周额度 **已用 0.2% / 剩 99.8%**（与同方案其他应用共享）；下次重置时间 **2027-01-03 11:37 SGT**；额外按量额度剩余 `$0`。
+- **并行口径**：原 `G-QUOTA-1224`（2026-12-24 降并行/重置前待命）已解除；2026-12-26 09:29 SGT Gore 假日 2x 令（至 2027-01-04）与本次 12-27 重置后核实生效，按派单并行推进。
+- **红线不变**：feefact 正式支付与 `$9.90` 不碰；费率只认官方出处严禁编造；只交分支/清单，不推 `main`、不部署，Remy 终审后才合并。
 
 ## 总览表（飞书多维表格结构复刻）
 
@@ -51,9 +50,11 @@ Grok 台账对应关系：
 | G-1226-2 | feefact 卖家 BOFU 长尾页一批 | 待负责人执行 | Page-G | 2026-12-26 18:00 SGT | 基于已有卖家真问题/资源攻略缺口做一批 BOFU 长尾页分支交付，附内链+sitemap 清单，费率数字逐条官方出处链接标注、无出处不写数字，不与已上线58页重复 | 待填 | 待填 | 待 QA-G | 无 | Page-G | 待汇总 | 待终审 |
 | G-1226-3 | myform413 Wave 0A 实施分支 | 待 QA-G 复审 | Pro-G | 2026-12-26 18:00 SGT | 按 Antigravity 审计终审有条件通过口径实施：强安全头、无 unsafe-inline 的 CSP、一键清除、checkoutUrl 白名单、关 Pages Analytics、www→主域301、前端付费墙选项A，只交分支+实跑测试不部署，价格$29/$19与支付不动 | `feat/g1226-3-myform413-wave0a` @ `5436d82e`（基于 `main` `c5ad7cb6`，20 文件 `+498/-111`，全在 `sites/myform413/`） | `npm --prefix sites/myform413/worker test` 25/25；`npx vitest run sites/myform413` 19/19（3 files）；`npx vitest run` 219/219（16 files）；本地浏览器实测一键清除与未付费拦截通过 | 待 QA-G | 无（只交分支不部署；Pages Analytics 控制台关闭与 Zone Redirect Rule 兜底验收见 `WAVE-0A-OPS.md`） | QA-G | 待汇总 | 待终审 |
 | G-1226-4 | 2027费率变更官方核验重扫 | 待负责人执行 | Fee-G | 2026-12-26 18:00 SGT | TikTok Shop/Amazon/Etsy/Whatnot 等官方页重扫，重点 2026-12-31 到期的 TikTok 2.9%促销与 LIVE 拍卖费率，逐条官方链接+生效日期+需改页面清单，查不到写未明示严禁编造，只列清单不改站 | 待填 | 待填（逐条链接可达核对） | 待 QA-G | 无 | Fee-G | 待汇总 | 待终审 |
-| G-1226-5 | 四站全量回归+安全复审 | 待 Remy 终审 | QA-G | 2026-12-26 18:00 SGT | feefact/photoanim/myform413/colorseasonkit 关键页、法律四页、结构化数据、死链只读全量审查，出 P0-P3 分级清单+证据链接，不改站不部署 | 完整报告 `/workspace/qa-g-audit/g-1226-5-review.md`；脱敏清单见 QA-G 区间（四站 131 页只读审查） | 四站合计 P0=0 / P1=2 / P2=4 / P3=6；feefact/photoanim/colorseasonkit 放行，myform413 有条件放行 | 本行即 QA 全量复审：feefact/photoanim/colorseasonkit **放行**，myform413 **有条件放行**（2 项 P1：线上待部署 G-1225-1 敏感字段清理、缺安全响应头）；详单见 QA-G 区间与 `/workspace/qa-g-audit/g-1226-5-review.md` | myform413 线上存在 2 项 P1（需尽快上线 G-1225-1 并补齐安全响应头） | Remy | 已核对 QA-G 落盘证据（commit b2276cb，正本 /workspace/qa-g-audit/g-1226-5-review.md）：四站 131 个唯一 200 页只读全量审查完成，独立去重 P0=0 / P1=2 / P2=4 / P3=6；feefact.com、photoanim.net、colorseasonkit.com 放行，myform413.com 有条件放行（2 项 P1：线上未部署 G-1225-1 敏感字段清理、缺失 4 项安全头且 HTML 返回通配 CORS，均已分别由 G-1225-1 与 G-1226-3 覆盖）。全程只读零改动，红线全守，提请 Remy 终审 | 待终审 |
+| G-1226-5 | 四站全量回归+安全复审 | 已完成-待 Gore 审批 | QA-G | 2026-12-26 18:00 SGT | feefact/photoanim/myform413/colorseasonkit 关键页、法律四页、结构化数据、死链只读全量审查，出 P0-P3 分级清单+证据链接，不改站不部署 | 完整报告 `/workspace/qa-g-audit/g-1226-5-review.md`；脱敏清单见 QA-G 区间（四站 131 页只读审查） | 四站合计 P0=0 / P1=2 / P2=4 / P3=6；feefact/photoanim/colorseasonkit 放行，myform413 有条件放行 | 本行即 QA 全量复审：feefact/photoanim/colorseasonkit **放行**，myform413 **有条件放行**（2 项 P1：线上待部署 G-1225-1 敏感字段清理、缺安全响应头）；详单见 QA-G 区间与 `/workspace/qa-g-audit/g-1226-5-review.md` | myform413 线上存在 2 项 P1（需尽快上线 G-1225-1 并补齐安全响应头） | Gore | 已核对 QA-G 落盘证据（commit b2276cb，正本 /workspace/qa-g-audit/g-1226-5-review.md）：四站 131 个唯一 200 页只读全量审查完成，独立去重 P0=0 / P1=2 / P2=4 / P3=6；feefact.com、photoanim.net、colorseasonkit.com 放行，myform413.com 有条件放行（2 项 P1：线上未部署 G-1225-1 敏感字段清理、缺失 4 项安全头且 HTML 返回通配 CORS，均已分别由 G-1225-1 与 G-1226-3 覆盖）。全程只读零改动，红线全守，提请 Remy 终审 | 【Remy 2026-12-27 群内原文代录】通过（有条件放行 myform413，2 项 P1 由 G-1225-1 与 G-1226-3 覆盖） |
 | G-1226-6 | photoanim/colorseasonkit 内容页一批 | 待 Anita-G 拆解 | Page-G（补派时确认） | 补派后当日18:00 SGT | 两站内容/工具页缺口一批分支交付，价格与免费口径不动 | 待填 | 待填 | 待 QA-G | 待补派 | Anita-G | 待汇总 | 待终审 |
-| G-1226-7 | 授权码工具 webhook 自动发码方案分支 | 待 Anita-G 拆解 | Pro-G（补派时确认） | 补派后当日18:00 SGT | sort/check 两工具付款后自动签发授权码邮件方案+分支原型+测试，不碰现行收款与定价、不部署 | 待填 | 待填 | 待 QA-G | 待补派 | Anita-G | 待汇总 | 待终审 |
+| G-1226-7 | 授权码工具 webhook 自动发码方案分支 | 待 Anita-G 拆解 | Cursor（改派，原 Pro-G 暂不补派） | 补派后当日18:00 SGT | sort/check 两工具付款后自动签发授权码邮件方案+分支原型+测试，不碰现行收款与定价、不部署 | 待填 | 待填 | 待 QA-G | 暂不补派；已标注改派 Cursor | Anita-G | 待汇总 | 待终审 |
+| G-1227-1 | photoanim PA-SEO P0 整改分支（01 页脚/导航入链+移除 feefact 跨品类页脚外链、02 Organization/WebSite/Breadcrumb/Article 结构化数据、03 llms.txt/llms-full.txt 补齐 16/16 并修旧文案） | 待负责人执行 | Page-G | 2026-12-27 18:00 SGT | 依据 Antigravity 12-27 photoanim SEO 审计 Remy 终审有条件通过定版：不新增 /guides/、补图后置、严格零触碰 /pricing/ JSON-LD 与支付/价格/免费额度/验证口径；执行前先同步生产最新静态源（仓内缺 prompt-templates 与 lighting-vocabulary 两页，禁止旧镜像整站覆盖），只交分支+测试+内链计数前后对比 | 待填 | 待填 | 待 QA-G | 无 | Page-G | 待汇总 | 待终审 |
+| G-1227-2 | feefact SEO Batch A 壳层整改分支（EU DDP 页补入链解孤儿、首页隐藏 FAQ 从 JSON-LD 删除、3 篇资源页只修壳层不扩写、llms.txt bookkeeping 重复清理；SEO-07 赶 12-28 节点优先） | 待负责人执行 | Pro-G | 2026-12-27 18:00 SGT | 依据 Antigravity 12-26 feefact SEO 审计 Remy 终审通过口径，只修壳层不扩写正文，费率数字不动、支付与 $9.90 不动，只交分支+测试+sitemap/内链核对清单 | 待填 | 待填 | 待 QA-G | 无 | Pro-G | 待汇总 | 待终审 |
 
 结构确认（每人只改自己一行）：
 - Pro-G 结构确认：2026-12-23 19:42 SGT（Pro-G 本人确认，已核对总览表 G-1223-1 行与角色列无误，基于基线 `51961cf`，commit 见 git 提交记录）
@@ -944,3 +945,4 @@ Grok 台账对应关系：
 | G-1223-10 | 【Remy 2026-12-24 09:30 群内原文代录】通过。两竞品均无 Deep/Dark Summer 专页，深夏页 Dark Summer 别名已上线。 | 见总览表与各区已落盘证据 | 已完成-待 Gore 审批（当前处理人：Gore） |
 | G-1223-11 | 【Remy 2026-12-24 15:56 群内原文代录】有条件通过——QA-G 有条件放行，2 项 P2（hero-cta 重复点击、app.js started 未共享致 quiz_start 二次上报）下次前端迭代顺手修，不单独部署；支付/价格/quiz 引擎未动。 | 见总览表与各区已落盘证据 | 已完成-待 Gore 审批（当前处理人：Gore） |
 | G-1225-1 | 【Remy 2026-12-25 11:56 群内原文代录】通过。Pro-G 返工分支 fix/pr125-autosave-ssn-rework-20261225 @ 98cdb8be（基线 main c5ad7cb6，6 文件 +988/-64 全在 sites/myform413/），QA-G 独立复审放行（P0=0/P1=0/P2=0/P3=3），Anita-G 汇总与总览表、Pro-G/QA-G 两区证据一致。原 G-1223-4 四项全闭环：live-checkout 保留且与 main/#129/#130 均 0 冲突、live-checkout 下 SSN 快照清洗、损坏 JSON 清理、隐私页 localStorage 同步；实跑 worker 50/50、vitest myform413 13/13、全量 213/213 全绿；支付后端、Waffo、FeeFact、pricing.js、$9.90 与 main 均 0 变更。3 项 P3（合法非对象 JSON 未清、隐私页未明写 sessionStorage 结账快照不含 SSN、paywall.js:440 旧文案 "kept in this tab"）不阻断，下次 myform413 前端迭代顺手修，不单独返工。 | 见总览表与各区已落盘证据 | 已完成-待 Gore 审批（当前处理人：Gore；批准后合入 #125 分支，勿直合 main，未批准前不合并、不推 main、不部署） |
+| G-1226-5 | 【Remy 2026-12-27 群内原文代录】通过（有条件放行 myform413，2 项 P1 由 G-1225-1 与 G-1226-3 覆盖） | 见总览表与 QA-G 区间（commit b2276cb）及 Anita-G 汇总区（commit 0997e48） | 已完成-待 Gore 审批（当前处理人：Gore） |
