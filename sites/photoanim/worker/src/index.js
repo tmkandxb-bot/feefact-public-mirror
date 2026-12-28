@@ -33,6 +33,7 @@ const VERIFY = Object.freeze({
   MAX_ATTEMPTS: 5,            // wrong guesses per code
 });
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const GUEST_GLOBAL_SUBJECT = 'guest_global';
 
 function allowedOrigin(request, env) {
   const origin = request.headers.get('Origin') || '';
@@ -328,18 +329,26 @@ async function resolveCaller(request, env, overrides = {}, nowMs = Date.now()) {
   const guestSeed = ip || clientId || 'anonymous';
   const subjectKey = 'guest:' + await sha256Hex(guestSeed);
   const bucket = 'lifetime';
+  const dailyBucket = utcDay(nowMs);
   const usage = await env.DB.prepare(
     'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
   ).bind(subjectKey, bucket).first();
+  const globalUsage = await env.DB.prepare(
+    'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+  ).bind(GUEST_GLOBAL_SUBJECT, dailyBucket).first();
   const used = usage ? usage.used_count : 0;
+  const globalUsed = globalUsage ? globalUsage.used_count : 0;
+  const personalRemaining = Math.max(0, QUOTAS.GUEST_LIFETIME_LIMIT - used);
+  const globalRemaining = Math.max(0, QUOTAS.GUEST_GLOBAL_DAILY_LIMIT - globalUsed);
   return {
     tier: 'guest',
     isPaid: false,
     subjectKey,
     bucket,
+    dailyBucket,
     limit: QUOTAS.GUEST_LIFETIME_LIMIT,
     used,
-    remaining: Math.max(0, QUOTAS.GUEST_LIFETIME_LIMIT - used),
+    remaining: Math.min(personalRemaining, globalRemaining),
   };
 }
 
@@ -429,12 +438,15 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
     return { ok: false, code: stillEntitled ? 'PRO_MONTHLY_LIMIT_REACHED' : 'PRO_SUBSCRIPTION_CHANGED' };
   }
 
-  // Guest (lifetime limit 1) or Free (daily limit 5). The marker, every key increment, and any
-  // partial undo commit in one batch: a lost acknowledgement cannot leave the first key incremented
-  // while cron decrements it again, and the guest trial marker cannot commit apart from its counter.
+  // Guest (lifetime limit 1, plus the shared UTC-day cap of 200) or Free (daily limit 5).
+  // The marker, every key increment, and any partial undo commit in one batch: a lost
+  // acknowledgement cannot leave the first key incremented while cron decrements it again,
+  // and the guest trial marker cannot commit apart from its counter.
   const convId = conversionId || `pa_conv_${randomHex(12)}`;
   const opToken = `op:${randomHex(16)}`;
   const ipKey = caller.ipSubjectKey || null;
+  const dailyKey = caller.tier === 'guest' ? GUEST_GLOBAL_SUBJECT : null;
+  const dailyBucket = caller.tier === 'guest' ? caller.dailyBucket : null;
   const reserveStmts = [
     env.DB.prepare(
       `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
@@ -447,14 +459,20 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
        VALUES (?1, ?2, 0, ?3)`
     ).bind(ipKey, caller.bucket, nowIso));
   }
+  if (dailyKey) {
+    reserveStmts.push(env.DB.prepare(
+      `INSERT OR IGNORE INTO quota_usage (subject_key, bucket, used_count, updated_at)
+       VALUES (?1, ?2, 0, ?3)`
+    ).bind(dailyKey, dailyBucket, nowIso));
+  }
   reserveStmts.push(
     env.DB.prepare(
       `INSERT INTO quota_reservations (
-         conversion_id, subject_key, ip_subject_key, bucket, count, status, created_at, updated_at
+         conversion_id, subject_key, ip_subject_key, bucket, daily_bucket, count, status, created_at, updated_at
        )
-       SELECT ?1, ?2, ?3, ?4, ?5, 'reserving', ?6, ?6
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, 'reserving', ?7, ?7
        WHERE NOT EXISTS (SELECT 1 FROM quota_reservations WHERE conversion_id = ?1)`
-    ).bind(convId, caller.subjectKey, ipKey, caller.bucket, count, nowIso),
+    ).bind(convId, caller.subjectKey, ipKey, caller.bucket, dailyBucket, count, nowIso),
     env.DB.prepare(
       `UPDATE quota_usage
        SET used_count = used_count + ?1, updated_at = ?2
@@ -476,7 +494,16 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
          AND changes() > 0`
     ).bind(count, opToken, ipKey, caller.bucket, caller.limit));
   }
-  const undoTouched = (key) => env.DB.prepare(
+  if (dailyKey) {
+    reserveStmts.push(env.DB.prepare(
+      `UPDATE quota_usage
+       SET used_count = used_count + ?1, updated_at = ?2
+       WHERE subject_key = ?3 AND bucket = ?4
+         AND used_count + ?1 <= ?5
+         AND changes() > 0`
+    ).bind(count, opToken, dailyKey, dailyBucket, QUOTAS.GUEST_GLOBAL_DAILY_LIMIT));
+  }
+  const undoTouched = (key, bucket) => env.DB.prepare(
     `UPDATE quota_usage
      SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
          updated_at = ?2
@@ -485,16 +512,17 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
          SELECT 1 FROM quota_reservations
          WHERE conversion_id = ?6 AND status = 'reserving'
        )`
-  ).bind(count, nowIso, key, caller.bucket, opToken, convId);
+  ).bind(count, nowIso, key, bucket, opToken, convId);
   reserveStmts.push(
     env.DB.prepare(
       `UPDATE quota_reservations
        SET status = 'reserved', updated_at = ?1
        WHERE conversion_id = ?2 AND status = 'reserving' AND changes() > 0`
     ).bind(nowIso, convId),
-    undoTouched(caller.subjectKey)
+    undoTouched(caller.subjectKey, caller.bucket)
   );
-  if (ipKey) reserveStmts.push(undoTouched(ipKey));
+  if (ipKey) reserveStmts.push(undoTouched(ipKey, caller.bucket));
+  if (dailyKey) reserveStmts.push(undoTouched(dailyKey, dailyBucket));
   reserveStmts.push(
     env.DB.prepare(
       `UPDATE quota_usage
@@ -504,7 +532,20 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
            SELECT 1 FROM quota_reservations
            WHERE conversion_id = ?4 AND status = 'reserved'
          )`
-    ).bind(nowIso, caller.bucket, opToken, convId),
+    ).bind(nowIso, caller.bucket, opToken, convId)
+  );
+  if (dailyKey) {
+    reserveStmts.push(env.DB.prepare(
+      `UPDATE quota_usage
+       SET updated_at = ?1
+       WHERE bucket = ?2 AND updated_at = ?3
+         AND EXISTS (
+           SELECT 1 FROM quota_reservations
+           WHERE conversion_id = ?4 AND status = 'reserved'
+         )`
+    ).bind(nowIso, dailyBucket, opToken, convId));
+  }
+  reserveStmts.push(
     env.DB.prepare(
       `DELETE FROM quota_reservations
        WHERE conversion_id = ?1 AND status = 'reserving'`
@@ -515,9 +556,24 @@ async function reserveQuota(env, caller, count, nowIso, conversionId = null) {
     'SELECT status FROM quota_reservations WHERE conversion_id = ?1'
   ).bind(convId).first();
   if (marker && marker.status === 'reserved') return { ok: true };
+  if (caller.tier === 'guest') {
+    const personal = await env.DB.prepare(
+      'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+    ).bind(caller.subjectKey, caller.bucket).first();
+    if (personal && personal.used_count >= caller.limit) {
+      return { ok: false, code: 'GUEST_QUOTA_EXCEEDED' };
+    }
+    const globalUsage = await env.DB.prepare(
+      'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+    ).bind(GUEST_GLOBAL_SUBJECT, caller.dailyBucket).first();
+    if (globalUsage && globalUsage.used_count >= QUOTAS.GUEST_GLOBAL_DAILY_LIMIT) {
+      return { ok: false, code: 'GUEST_GLOBAL_DAILY_LIMIT' };
+    }
+    return { ok: false, code: 'GUEST_QUOTA_EXCEEDED' };
+  }
   return {
     ok: false,
-    code: caller.tier === 'guest' ? 'GUEST_QUOTA_EXCEEDED' : 'FREE_QUOTA_EXCEEDED',
+    code: 'FREE_QUOTA_EXCEEDED',
   };
 }
 
@@ -609,10 +665,18 @@ async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_ref
     return { ok: true, returned: true, verified: true };
   }
   const keys = caller.ipSubjectKey ? [caller.subjectKey, caller.ipSubjectKey] : [caller.subjectKey];
+  const guestDailyBucket = caller.tier === 'guest' ? caller.dailyBucket : null;
+  const guestDailyDecrement = (requireChanges) => env.DB.prepare(
+    `UPDATE quota_usage
+     SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+         updated_at = ?2
+     WHERE subject_key = ?3 AND bucket = ?4
+       ${requireChanges ? 'AND changes() > 0' : ''}`
+  ).bind(count, nowIso, GUEST_GLOBAL_SUBJECT, guestDailyBucket);
   if (conversionId) {
     // changes() ties each decrement to the reserved→rolled_back transition in this batch.
     // A retry whose wall-clock timestamp matches the committed attempt no longer matches.
-    const res = await env.DB.batch([
+    const stmts = [
       env.DB.prepare(
         `UPDATE quota_reservations
          SET status = 'rolled_back', updated_at = ?1
@@ -625,7 +689,9 @@ async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_ref
          WHERE subject_key = ?3 AND bucket = ?4
            AND changes() > 0`
       ).bind(count, nowIso, key, caller.bucket)),
-    ]);
+    ];
+    if (guestDailyBucket) stmts.push(guestDailyDecrement(true));
+    const res = await env.DB.batch(stmts);
     if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
       return { ok: true, returned: true, verified: true };
     }
@@ -637,15 +703,16 @@ async function rollbackQuota(env, caller, count, nowIso, { reason = 'convert_ref
     }
     return { ok: false, returned: false, verifyFailed: true };
   }
-  const res = await env.DB.batch(
-    keys.map(key => env.DB.prepare(
-      `UPDATE quota_usage
-       SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
-           updated_at = ?2
-       WHERE subject_key = ?3 AND bucket = ?4`
-    ).bind(count, nowIso, key, caller.bucket))
-  );
-  const allUpdated = Array.isArray(res) && res.length === keys.length &&
+  const rollbackStmts = keys.map(key => env.DB.prepare(
+    `UPDATE quota_usage
+     SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+         updated_at = ?2
+     WHERE subject_key = ?3 AND bucket = ?4`
+  ).bind(count, nowIso, key, caller.bucket));
+  if (guestDailyBucket) rollbackStmts.push(guestDailyDecrement(false));
+  const res = await env.DB.batch(rollbackStmts);
+  const expected = rollbackStmts.length;
+  const allUpdated = Array.isArray(res) && res.length === expected &&
     res.every(r => r && r.meta && r.meta.changes > 0);
   if (!allUpdated) {
     return { ok: false, returned: false, verifyFailed: true };
@@ -659,9 +726,9 @@ async function enqueuePendingQuotaRollback(env, caller, count, reason, conversio
     await env.DB.prepare(
       `INSERT INTO pending_quota_rollbacks (
          id, conversion_id, tier, credit_code_id, pro_reservation_id,
-         subject_key, ip_subject_key, bucket, count, reason,
+         subject_key, ip_subject_key, bucket, daily_bucket, count, reason,
          attempts, status, created_at, updated_at
-       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', ?12, ?12)`
+       ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?13)`
     ).bind(
       id,
       conversionId,
@@ -671,6 +738,7 @@ async function enqueuePendingQuotaRollback(env, caller, count, reason, conversio
       caller.subjectKey || null,
       caller.ipSubjectKey || null,
       caller.bucket || null,
+      caller.tier === 'guest' ? (caller.dailyBucket || null) : null,
       count,
       reason,
       attempts,
@@ -817,7 +885,7 @@ export async function processPendingQuotaRollbacks(env, nowMs = Date.now(), { st
       } else if (row.subject_key && row.bucket) {
         const keys = row.ip_subject_key ? [row.subject_key, row.ip_subject_key] : [row.subject_key];
         if (row.conversion_id) {
-          const res = await env.DB.batch([
+          const cronStmts = [
             env.DB.prepare(
               `UPDATE quota_reservations
                SET status = 'rolled_back', updated_at = ?1
@@ -830,16 +898,26 @@ export async function processPendingQuotaRollbacks(env, nowMs = Date.now(), { st
                WHERE subject_key = ?3 AND bucket = ?4
                  AND changes() > 0`
             ).bind(row.count, nowIso, key, row.bucket)),
-            env.DB.prepare(
-              `UPDATE pending_quota_rollbacks
-               SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
-               WHERE id = ?2 AND status = 'pending'
-                 AND EXISTS (
-                   SELECT 1 FROM quota_reservations
-                   WHERE conversion_id = ?3 AND status = 'rolled_back'
-                 )`
-            ).bind(nowIso, row.id, row.conversion_id),
-          ]);
+          ];
+          if (row.tier === 'guest' && row.daily_bucket) {
+            cronStmts.push(env.DB.prepare(
+              `UPDATE quota_usage
+               SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+                   updated_at = ?2
+               WHERE subject_key = ?3 AND bucket = ?4
+                 AND changes() > 0`
+            ).bind(row.count, nowIso, GUEST_GLOBAL_SUBJECT, row.daily_bucket));
+          }
+          cronStmts.push(env.DB.prepare(
+            `UPDATE pending_quota_rollbacks
+             SET status = 'resolved', attempts = attempts + 1, updated_at = ?1, resolved_at = ?1
+             WHERE id = ?2 AND status = 'pending'
+               AND EXISTS (
+                 SELECT 1 FROM quota_reservations
+                 WHERE conversion_id = ?3 AND status = 'rolled_back'
+               )`
+          ).bind(nowIso, row.id, row.conversion_id));
+          const res = await env.DB.batch(cronStmts);
           if (res && res[res.length - 1] && res[res.length - 1].meta && res[res.length - 1].meta.changes > 0) {
             resolved++;
           } else {
@@ -871,6 +949,15 @@ export async function processPendingQuotaRollbacks(env, nowMs = Date.now(), { st
                  AND changes() > 0`
             ).bind(row.count, nowIso, key, row.bucket)),
           ];
+          if (row.tier === 'guest' && row.daily_bucket) {
+            stmts.push(env.DB.prepare(
+              `UPDATE quota_usage
+               SET used_count = CASE WHEN used_count >= ?1 THEN used_count - ?1 ELSE 0 END,
+                   updated_at = ?2
+               WHERE subject_key = ?3 AND bucket = ?4
+                 AND changes() > 0`
+            ).bind(row.count, nowIso, GUEST_GLOBAL_SUBJECT, row.daily_bucket));
+          }
           const res = await env.DB.batch(stmts);
           if (res && res[0] && res[0].meta && res[0].meta.changes > 0) {
             resolved++;
@@ -1851,6 +1938,7 @@ export async function handleConvert(request, env, deps = {}) {
   if (outcome.rejected) {
     const messages = {
       GUEST_QUOTA_EXCEEDED: 'Guest trial used (1/1). Register your email for 5 free conversions/day or upgrade.',
+      GUEST_GLOBAL_DAILY_LIMIT: 'Guest conversions are capped for today. Register your email for 5 free conversions/day or upgrade.',
       FREE_QUOTA_EXCEEDED: 'Daily free limit reached (5/5). Upgrade for 200 credits ($4.99) or Pro ($9.99/mo).',
       INSUFFICIENT_CREDITS: `Insufficient credits: need ${images.length}, remaining ${caller.creditsBalance ?? 0}.`,
       PRO_MONTHLY_LIMIT_REACHED: `Pro monthly limit reached: ${QUOTAS.PRO_MONTHLY_LIMIT} conversions per billing period, need ${images.length}${proRemainingAfter === null ? '' : `, remaining ${proRemainingAfter}`}. Your allowance starts again at your next renewal.`,
@@ -1864,7 +1952,9 @@ export async function handleConvert(request, env, deps = {}) {
       limit: caller.limit ?? null,
       required: images.length,
       remaining: isPro ? proRemainingAfter : (caller.remaining ?? 0),
-    }, outcome.rejected === 'PRO_SUBSCRIPTION_CHANGED' ? 409 : 402, request, env);
+    }, outcome.rejected === 'PRO_SUBSCRIPTION_CHANGED' ? 409
+      : outcome.rejected === 'GUEST_GLOBAL_DAILY_LIMIT' ? 429
+      : 402, request, env);
   }
   if (outcome.refundedBeforeDelivery) {
     return json({
