@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Prompt Optimizer — Refine Image Prompts | PhotoAnim</title>
-<meta name="description" content="Free AI prompt optimizer for Midjourney, Flux, Nano Banana and General image prompts. Remove filler, add lighting and camera cues, and format cleanly.">
+<title>AI Prompt Optimizer: Clean Up &amp; Refine Prompts | PhotoAnim</title>
+<meta name="description" content="Paste a rough or bloated prompt and get a focused, model-ready version for Midjourney, Flux, Nano Banana or General, with filler removed and cues added.">
 <link rel="canonical" href="https://photoanim.net/ai-prompt-optimizer/">
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <meta property="og:type" content="website">
-<meta property="og:title" content="AI Prompt Optimizer — Refine Image Prompts | PhotoAnim">
-<meta property="og:description" content="Free AI prompt optimizer for Midjourney, Flux, Nano Banana and General image prompts. Remove filler, add lighting and camera cues, and format cleanly.">
+<meta property="og:title" content="AI Prompt Optimizer: Clean Up &amp; Refine Prompts | PhotoAnim">
+<meta property="og:description" content="Paste a rough or bloated prompt and get a focused, model-ready version for Midjourney, Flux, Nano Banana or General, with filler removed and cues added.">
 <meta property="og:url" content="https://photoanim.net/ai-prompt-optimizer/">
 <meta property="og:image" content="https://photoanim.net/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="AI Prompt Optimizer — Refine Image Prompts | PhotoAnim">
-<meta name="twitter:description" content="Free AI prompt optimizer for Midjourney, Flux, Nano Banana and General image prompts. Remove filler, add lighting and camera cues, and format cleanly.">
+<meta name="twitter:title" content="AI Prompt Optimizer: Clean Up &amp; Refine Prompts | PhotoAnim">
+<meta name="twitter:description" content="Paste a rough or bloated prompt and get a focused, model-ready version for Midjourney, Flux, Nano Banana or General, with filler removed and cues added.">
 <meta name="twitter:image" content="https://photoanim.net/assets/og.png">
 <link rel="stylesheet" href="/assets/style.css">
 <script type="application/ld+json">
@@ -145,6 +145,7 @@
         <span class="eyebrow">Prompt Refinement Tool</span>
         <h1>AI Prompt Optimizer</h1>
         <p class="lead">Turn a rough idea or bloated tag list into a focused, model-ready prompt for <strong>Midjourney</strong>, <strong>Flux</strong>, <strong>Nano Banana</strong>, or <strong>General</strong> workflows. Need to start from a reference photo? Use our <a href="/">Image to Prompt Generator</a>.</p>
+        <p class="small intent-cue"><strong>Start here if you already have a draft prompt:</strong> paste it to remove filler and reformat it for your model. Starting from a photo? Use the <a href="/">Image to Prompt Generator</a>. Starting from a blank page? Use the <a href="/image-prompt-generator/">Image Prompt Generator</a>.</p>
       </div>
 
       <div class="tool-grid" id="optimizer-app">
@@ -248,6 +249,35 @@
       <h3>Pairing photo extraction with an AI prompt optimizer</h3>
       <p>A fast workflow for art directors, designers, and ecommerce teams is to start with a real reference photograph on our <a href="/">Image to Prompt Generator</a>, extract the scene's baseline lighting and composition, and then send that prompt into this AI prompt optimizer to adapt it for a different aspect ratio, lighting mood, or model family. If you want to assemble a scene from scratch with guided dropdowns, try our <a href="/image-prompt-generator/">Image Prompt Generator</a>.</p>
 
+<h2>When to run a prompt through the optimizer</h2>
+<ul>
+<li><strong>Right after a photo conversion.</strong> Click "Optimize prompt" under the output box; the text carries over through browser session storage, never in the URL.</li>
+<li><strong>When an old draft is full of tags.</strong> "8k, masterpiece, trending on artstation" dates from another era of models; the optimizer strips it.</li>
+<li><strong>When you switch models.</strong> Midjourney adds clean --ar, --stylize and --no flags without duplicating existing parameters; Flux rewrites the prompt into natural photographic prose; Nano Banana restructures it into scene, camera, lighting and exclusions.</li>
+<li><strong>When a team needs consistent wording.</strong> Run every prompt through the same settings so the clause order matches across a set.</li>
+<li><strong>When a prompt starts with conversation.</strong> "Please create an image of…" is removed so the subject sits at position one.</li>
+</ul>
+<h2>Common mistakes when optimizing a prompt</h2>
+<ul>
+<li><strong>Optimizing before fixing the subject.</strong> The tool removes filler and rebuilds syntax; it cannot tell that "a nice scene" is the wrong subject. Name the subject first.</li>
+<li><strong>Choosing the wrong target format.</strong> Midjourney flags inside a Flux prompt read as clutter — set the format to the model you will actually use.</li>
+<li><strong>Letting a lighting preset override the look you want.</strong> Lighting enhancement defaults to "Keep original lighting"; pick a preset only when you want the light to change.</li>
+<li><strong>Adding a new idea and expecting the optimizer to keep it.</strong> It normalizes and cleans; write the idea as a clear clause first.</li>
+<li><strong>Using the optimizer to generate.</strong> It outputs text only and runs completely in your browser.</li>
+</ul>
+<p>Related: <a href="/image-to-video-prompt/">image to video prompt guide</a>, <a href="/photo-to-animation-prompt-generator/">photo to animation prompt workflow</a>, <a href="/photo-to-anime-prompt/">turn a photo into an anime prompt</a>.</p>
+<p>PhotoAnim writes text prompts only. It does not generate images, videos or audio — you run the prompt in your own AI tool. Free gives you 1 guest try with no signup, plus 5 free General conversions per day after verifying your email with a 6-digit code — no password account or credit card.</p>
+
+<h2>Optimize prompts for Midjourney, Flux, Nano Banana and AI video models</h2>
+<p>The optimizer reformats your draft for the model you choose, so the same idea reads naturally wherever you paste it:</p>
+<ul>
+<li><strong>Midjourney:</strong> adds clean <code>--ar</code>, <code>--stylize</code> and <code>--no</code> flags without duplicating parameters you already wrote.</li>
+<li><strong>Flux:</strong> rewrites tag lists into natural photographic prose.</li>
+<li><strong>Nano Banana (Google Gemini image):</strong> restructures the draft into scene, camera, lighting and exclusions.</li>
+<li><strong>General:</strong> keeps clean, portable wording for other text-to-image tools, such as ChatGPT image generation or Stable Diffusion.</li>
+</ul>
+<p>If the optimized prompt is headed for an image-to-video tool such as Runway, Kling, Pika, Luma Dream Machine, Hailuo (MiniMax) or Sora, optimize the static description first, then add your motion and camera lines. The <a href="/image-to-video-prompt/">image to video prompt guide</a> shows the structure that travels well between video tools.</p>
+
       <h2>Frequently asked questions</h2>
       <div class="faq">
         <details>
@@ -281,28 +311,6 @@
       </div>
     </div>
   </section>
-<section class="sec">
-<div class="wrap-prose prose">
-<h2>When to run a prompt through the optimizer</h2>
-<ul>
-<li><strong>Right after a photo conversion.</strong> Click "Optimize prompt" under the output box; the text carries over through browser session storage, never in the URL.</li>
-<li><strong>When an old draft is full of tags.</strong> "8k, masterpiece, trending on artstation" dates from another era of models; the optimizer strips it.</li>
-<li><strong>When you switch models.</strong> Midjourney adds clean --ar, --stylize and --no flags without duplicating existing parameters; Flux rewrites the prompt into natural photographic prose; Nano Banana restructures it into scene, camera, lighting and exclusions.</li>
-<li><strong>When a team needs consistent wording.</strong> Run every prompt through the same settings so the clause order matches across a set.</li>
-<li><strong>When a prompt starts with conversation.</strong> "Please create an image of…" is removed so the subject sits at position one.</li>
-</ul>
-<h2>Common mistakes when optimizing a prompt</h2>
-<ul>
-<li><strong>Optimizing before fixing the subject.</strong> The tool removes filler and rebuilds syntax; it cannot tell that "a nice scene" is the wrong subject. Name the subject first.</li>
-<li><strong>Choosing the wrong target format.</strong> Midjourney flags inside a Flux prompt read as clutter — set the format to the model you will actually use.</li>
-<li><strong>Letting a lighting preset override the look you want.</strong> Lighting enhancement defaults to "Keep original lighting"; pick a preset only when you want the light to change.</li>
-<li><strong>Adding a new idea and expecting the optimizer to keep it.</strong> It normalizes and cleans; write the idea as a clear clause first.</li>
-<li><strong>Using the optimizer to generate.</strong> It outputs text only and runs completely in your browser.</li>
-</ul>
-<p>Related: <a href="/image-to-video-prompt/">image to video prompt guide</a>, <a href="/photo-to-animation-prompt-generator/">photo to animation prompt workflow</a>, <a href="/photo-to-anime-prompt/">turn a photo into an anime prompt</a>.</p>
-<p>PhotoAnim writes text prompts only. It does not generate images, videos or audio — you run the prompt in your own AI tool. Free gives you 1 guest try with no signup, plus 5 free General conversions per day after verifying your email with a 6-digit code — no password account or credit card.</p>
-</div>
-</section>
 </main>
 
 <footer class="site">
@@ -355,6 +363,5 @@
 </footer>
 
 <script src="/assets/tools.js" defer></script>
-  <script src="/assets/funnel.js" defer></script>
 </body>
 </html>
