@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Image Prompt Generator — Build AI Art Prompts | PhotoAnim</title>
-<meta name="description" content="Free image prompt generator: combine subject, lighting, camera and style into clean prompts for Midjourney, Flux, Nano Banana and General AI models.">
+<title>Image Prompt Generator: Build from Scratch | PhotoAnim</title>
+<meta name="description" content="Build an AI image prompt from scratch: set subject, setting, lighting, camera and style, then format it for Midjourney, Flux, Nano Banana or General.">
 <link rel="canonical" href="https://photoanim.net/image-prompt-generator/">
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Image Prompt Generator — Build AI Art Prompts | PhotoAnim">
-<meta property="og:description" content="Free image prompt generator: combine subject, lighting, camera and style into clean prompts for Midjourney, Flux, Nano Banana and General AI models.">
+<meta property="og:title" content="Image Prompt Generator: Build from Scratch | PhotoAnim">
+<meta property="og:description" content="Build an AI image prompt from scratch: set subject, setting, lighting, camera and style, then format it for Midjourney, Flux, Nano Banana or General.">
 <meta property="og:url" content="https://photoanim.net/image-prompt-generator/">
 <meta property="og:image" content="https://photoanim.net/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Image Prompt Generator — Build AI Art Prompts | PhotoAnim">
-<meta name="twitter:description" content="Free image prompt generator: combine subject, lighting, camera and style into clean prompts for Midjourney, Flux, Nano Banana and General AI models.">
+<meta name="twitter:title" content="Image Prompt Generator: Build from Scratch | PhotoAnim">
+<meta name="twitter:description" content="Build an AI image prompt from scratch: set subject, setting, lighting, camera and style, then format it for Midjourney, Flux, Nano Banana or General.">
 <meta name="twitter:image" content="https://photoanim.net/assets/og.png">
 <link rel="stylesheet" href="/assets/style.css">
 <script type="application/ld+json">
@@ -145,6 +145,7 @@
         <span class="eyebrow">Structured Prompt Builder</span>
         <h1>Image Prompt Generator</h1>
         <p class="lead">Assemble consistent, model-ready prompts from scratch. Fill in subject, setting, lighting, and camera details—then switch between <strong>General</strong>, <strong>Midjourney</strong>, <strong>Flux</strong>, and <strong>Nano Banana</strong> formats. Have a reference photo instead? Use our <a href="/">Image to Prompt Generator</a>.</p>
+        <p class="small intent-cue"><strong>Start here if you have no photo:</strong> build a new prompt from scratch, field by field. Have a reference photo? Use the <a href="/">Image to Prompt Generator</a>. Have a rough draft? Use the <a href="/ai-prompt-optimizer/">AI Prompt Optimizer</a>.</p>
       </div>
 
       <div class="tool-grid" id="builder-app">
@@ -275,6 +276,35 @@
       <h3>6. Avoid prompt bloat</h3>
       <p>Long lists of repeated quality tags ("8k, 4k, UHD, hyperrealistic, photorealistic, award winning, trending") dilute the tokens that actually describe your scene. Using a structured image prompt generator keeps every clause focused on visible details. If you already have a messy draft prompt, paste it into our <a href="/ai-prompt-optimizer/">AI Prompt Optimizer</a> to strip redundant filler and reformat it for your target model.</p>
 
+<h2>When to start with the Prompt Builder instead of a photo</h2>
+<ul>
+<li><strong>You have an idea, not a reference.</strong> Start from words when no existing photo shows the look you want.</li>
+<li><strong>You need a specific lens or light.</strong> The Camera &amp; framing and Lighting fields name the shot — a 50mm medium shot, golden hour rim light, overcast diffused daylight — instead of hoping the model guesses.</li>
+<li><strong>You are comparing style directions.</strong> Switch the Style / medium field between editorial photography, watercolor &amp; ink or an isometric 3D render while keeping the subject fixed, and change one field at a time.</li>
+<li><strong>You want one concept in several formats.</strong> Switch tabs to reformat the same inputs for Midjourney, Flux, Nano Banana or General.</li>
+<li><strong>You started from a photo.</strong> Upload it to the Image to Prompt Generator for a base prompt, then adapt its lighting and camera structure here.</li>
+</ul>
+<h2>Common mistakes when building an image prompt</h2>
+<ul>
+<li><strong>Burying the subject.</strong> Open with the primary subject; a long scene-setting preamble leaves the model guessing what matters.</li>
+<li><strong>Stacking quality tags.</strong> "8k, UHD, hyperrealistic, masterpiece" dilute the words that describe the scene — name real surfaces and materials instead.</li>
+<li><strong>Conflicting light.</strong> "Neon cyberpunk" next to "soft natural window light" pulls the render in two directions; name one light source and its softness.</li>
+<li><strong>Leaving the Avoid field empty.</strong> If text or a watermark keeps appearing, add it as an exclusion.</li>
+<li><strong>Expecting the tool to make the image.</strong> This builder runs in your browser and outputs text only — you run the prompt in your own image tool.</li>
+</ul>
+<p>Related: <a href="/pricing/">PhotoAnim pricing</a>, <a href="/image-to-video-prompt/">image to video prompts</a>, <a href="/photo-to-animation-prompt-generator/">photo to animation prompt workflow</a>.</p>
+<p>PhotoAnim writes text prompts only. It does not generate images, videos or audio — you run the prompt in your own AI tool. Free gives you 1 guest try with no signup, plus 5 free General conversions per day after verifying your email with a 6-digit code — no password account or credit card.</p>
+
+<h2>Model-ready prompts for Midjourney, Flux, Nano Banana and video tools</h2>
+<p>The Prompt Builder runs in your browser and outputs text only. Pick the format that matches the model you will paste into:</p>
+<ul>
+<li><strong>Midjourney:</strong> comma-separated phrases plus <code>--ar</code>, <code>--stylize</code> and <code>--no</code> parameters.</li>
+<li><strong>Flux:</strong> full photographic sentences that describe materials, lens and lighting.</li>
+<li><strong>Nano Banana (Google Gemini image):</strong> scene, camera, lighting and style written as clear instructions.</li>
+<li><strong>General:</strong> portable plain English for other text-to-image tools, such as ChatGPT image generation or Stable Diffusion.</li>
+</ul>
+<p>To animate the result, start from the General or Flux wording, add one main motion and one camera move, and paste it with your image into an image-to-video tool such as Runway, Kling, Pika, Luma Dream Machine, Hailuo (MiniMax) or Sora. See <a href="/image-to-video-prompt/">how to write an image-to-video prompt</a>.</p>
+
       <h2>Frequently asked questions</h2>
       <div class="faq">
         <details>
@@ -308,28 +338,6 @@
       </div>
     </div>
   </section>
-<section class="sec">
-<div class="wrap-prose prose">
-<h2>When to start with the Prompt Builder instead of a photo</h2>
-<ul>
-<li><strong>You have an idea, not a reference.</strong> Start from words when no existing photo shows the look you want.</li>
-<li><strong>You need a specific lens or light.</strong> The Camera &amp; framing and Lighting fields name the shot — a 50mm medium shot, golden hour rim light, overcast diffused daylight — instead of hoping the model guesses.</li>
-<li><strong>You are comparing style directions.</strong> Switch the Style / medium field between editorial photography, watercolor &amp; ink or an isometric 3D render while keeping the subject fixed, and change one field at a time.</li>
-<li><strong>You want one concept in several formats.</strong> Switch tabs to reformat the same inputs for Midjourney, Flux, Nano Banana or General.</li>
-<li><strong>You started from a photo.</strong> Upload it to the Image to Prompt Generator for a base prompt, then adapt its lighting and camera structure here.</li>
-</ul>
-<h2>Common mistakes when building an image prompt</h2>
-<ul>
-<li><strong>Burying the subject.</strong> Open with the primary subject; a long scene-setting preamble leaves the model guessing what matters.</li>
-<li><strong>Stacking quality tags.</strong> "8k, UHD, hyperrealistic, masterpiece" dilute the words that describe the scene — name real surfaces and materials instead.</li>
-<li><strong>Conflicting light.</strong> "Neon cyberpunk" next to "soft natural window light" pulls the render in two directions; name one light source and its softness.</li>
-<li><strong>Leaving the Avoid field empty.</strong> If text or a watermark keeps appearing, add it as an exclusion.</li>
-<li><strong>Expecting the tool to make the image.</strong> This builder runs in your browser and outputs text only — you run the prompt in your own image tool.</li>
-</ul>
-<p>Related: <a href="/pricing/">PhotoAnim pricing</a>, <a href="/image-to-video-prompt/">image to video prompts</a>, <a href="/photo-to-animation-prompt-generator/">photo to animation prompt workflow</a>.</p>
-<p>PhotoAnim writes text prompts only. It does not generate images, videos or audio — you run the prompt in your own AI tool. Free gives you 1 guest try with no signup, plus 5 free General conversions per day after verifying your email with a 6-digit code — no password account or credit card.</p>
-</div>
-</section>
 </main>
 
 <footer class="site">
