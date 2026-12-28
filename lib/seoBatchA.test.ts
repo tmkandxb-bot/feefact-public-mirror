@@ -109,7 +109,10 @@ describe("SEO Batch A shell fixes", () => {
   it("keeps a single bookkeeping listing in llms.txt and llms-full.txt", () => {
     for (const file of ["deploy/static/site/llms.txt", "deploy/static/site/llms-full.txt"]) {
       const text = read(file);
-      const matches = text.match(/tiktok-shop-bookkeeping-basics/g) ?? [];
+      // Count only markdown index entries; the prose summary above the
+      // index also links the page and must not count as a duplicate listing.
+      const matches =
+        text.match(/\]\(https:\/\/feefact\.com\/tiktok-shop-bookkeeping-basics\/\)/g) ?? [];
       expect(matches.length).toBe(1);
     }
     expect(read("deploy/static/site/sitemap.xml").match(/tiktok-shop-bookkeeping-basics/g)).toHaveLength(1);
