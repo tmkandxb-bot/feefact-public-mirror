@@ -11,6 +11,12 @@ See the [payment Worker README](worker/README.md#live-cutover-owner-only) for th
 Live checklist. Leave the D1 database ID and real store slug pending until the
 requester provides the exact values.
 
+Wave 0A security headers, CSP, checkout URL allowlisting, the clear-all control,
+and the Pages operations checklist are in [WAVE-0A-OPS.md](WAVE-0A-OPS.md).
+`www.myform413.com` → apex is a required Cloudflare Zone Redirect Rule; Pages
+`_redirects` cannot do domain-level redirects. This repository change does not
+deploy the site or change live Cloudflare configuration.
+
 ## Static legal routes
 
 ### Previous diagnosis
