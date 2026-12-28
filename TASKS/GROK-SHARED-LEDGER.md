@@ -56,7 +56,7 @@ Grok 台账对应关系：
 | G-1227-2 | feefact SEO Batch A 壳层整改分支（EU DDP 页补入链解孤儿、首页隐藏 FAQ 从 JSON-LD 删除、3 篇资源页只修壳层不扩写、llms.txt bookkeeping 重复清理；SEO-07 赶 12-28 节点优先） | 已完成-已上线 | Pro-G | 2026-12-27 18:00 SGT | 依据 Antigravity 12-26 feefact SEO 审计 Remy 终审通过口径，只修壳层不扩写正文，费率数字不动、支付与 $9.90 不动，只交分支+测试+sitemap/内链核对清单 | `feat/g1227-2-feefact-seo-batch-a` @ `d1c5e45f`（基于 `main` `7497786e`，15 文件 `+195/-32`；含完整 sitemap/内链核对清单，见 Pro-G 区间） | `npx vitest run lib app/components` 177/177（15 files，含 `lib/seoBatchA.test.ts` 7/7）；`tsc --noEmit` 0 错；`next lint` 0 错/0 警；`next build` 17/17 静态页成功；全量 `vitest` 237 pass / 4 fail（4 条均在 `sites/photoanim/test/app.test.js`，与 `origin/main` 基线一致，按红线未碰 photoanim） | 放行（P0=0/P1=0/P2=1/P3=4）。独立复核 feat/g1227-2-feefact-seo-batch-a @ d1c5e45f（基线 main 7497786e，15 文件 +195/-32，merge-tree 0 冲突，SHA256SUMS 5/5 OK）：EU DDP 入链补齐、首页隐藏 FAQ 已从 JSON-LD 移除（10 条可见 1:1 匹配）、3 篇资源页纯壳层整改 0 扩写/0 改费率、llms.txt bookkeeping 去重完成；sites/、支付、$9.90 与费率数字 0 触碰；vitest 177/177（seoBatchA 7/7）、tsc 0 错、lint 0/0、next build 17/17 全过（全量 237/241 仅 sites/photoanim 固有 4 失败）。P2-1（部署提醒）：镜像 deploy/static/site/sitemap.xml 与 llms.txt 较线上滞后 21 页（origin/main 既有差异），上线须按 diff 合并勿整文件覆盖。报告：/workspace/qa-g-audit/g-1227-2-review.md | 无（只交分支不部署；3 篇资源页仅修壳层、正文 0 扩写） | Remy 已结案 | 已核对 Pro-G 交付（commit e4d9ef9，分支 feat/g1227-2-feefact-seo-batch-a @ d1c5e45f）与 QA-G 复审（commit cb3995c，正本 /workspace/qa-g-audit/g-1227-2-review.md）：QA 结论放行（P0=0/P1=0/P2=1/P3=4），15 文件 +195/-32、merge-tree 0 冲突、SHA256SUMS 5/5 OK、Batch A 五项壳层整改（含 SEO-07）全过且 0 正文扩写、vitest 177/177+tsc/lint/build(17/17) 全过、费率/支付/$9.90 零触碰；提请 Remy 终审（P2-1 上线须按 diff 增量合入 sitemap/llms.txt 勿整文件覆盖） 已通知 QA-G 开展部署后抽查（photoanim 生产 cc277edc 4 页及 main e909e726），待 QA-G 抽查结论写入台账。 | 【Remy 2026-12-27 14:11 群内原文代录】G-1227-2 feefact SEO Batch A feat/g1227-2-feefact-seo-batch-a@d1c5e45f：通过。P2-1 上线时 sitemap.xml 与 llms.txt 按 diff 增量合入，勿整文件覆盖线上。 【Gore 2026-12-27 14:42 群内原文代录】Gore 已批准合并部署四件（按条件补齐后）。 【Remy 2026-12-27 15:00 群内原文代录】Gore 已批准四件合并部署。合并结果已推送远程 main e909e726（7497786..e909e72，ls-remote 回读一致）。photoanim PA-SEO P0 已部署生产 cc277edc。 【Remy 2026-12-27 15:18 群内原文代录】四件全部完成。合并已推送 main 2e7012e2（QA-G 补修复核通过 741b21c）；feefact 已部署生产 4bc86230（回滚 80b2c2a8，恰 13 文件，预览验后 promote 100%），真站 sitemap 63/63 全 200、假页 404、pricing $9.90 在位，Mac 前台浏览器桌面+375px 实测通过（新页渲染/JSON-LD/liveFlatShipping 来源链 2 处/首页 EU DDP 内链点击跳转正常、无溢出，截图已存）；photoanim 生产 cc277edc QA 线上复核通过；G-1226-4 清单已入 G-0101-1 派单（2027-01-01 16:00 新加坡时间先复查官方）。 |
 | G-0101-1 | feefact 2027-01-01 费率官方复查与改站派单 | 待 2027-01-01 16:00 SGT 复查启动 | Fee-G → Page-G | 2027-01-01 16:00 SGT | 【Gore 2026-12-27 14:42 群内原文代录】2027-01-01 改站派单（含 2 项 P2：/guides/ 补第 16 条 P1、#12 补标 EU 2%/90d；01-01 16:00 新加坡时间先复查官方再定改站）。红线不变：feefact 支付与 $9.90、photoanim 价格/额度/验证零触碰；官方未明示严禁编造。 | - | - | - | 待 2027-01-01 16:00 SGT 复查官方后定改站 | Remy | - | - |
 | G-1228-1 | myform413 Wave 0A 合前补丁分支（解 G-1226-3 的 2 项 P1+3 项 P2） | 待 QA-G 复审 | Pro-G | 2026-12-28 18:00 SGT | 基于当前 main 2e7012e2 新建补丁分支（等价 rebase，解 sites/myform413/index.html 冲突且保留 live-checkout 与 #125 的 SSN 清洗）；移除 Cloudflare Pages 不支持的 _redirects 全域名 www 规则、台账写明 www→apex 改 Zone Redirect Rule 必选（只写清单不改线上配置）；同步补 P2：_headers 去通配 CORS、一键清除加确认并清面板输入框。价格 $29/$19 与支付不动，只交分支+实跑测试，不合并 main 不部署，合并仍等 Gore 审批 | `feat/g1228-1-myform413-wave0a-premerge` @ `55bd3e78`（基于 `main` `2e7012e2`，21 文件 `+795/-130`，全在 `sites/myform413/`；已删 `_redirects`，`www→apex` 改 Cloudflare Zone Redirect Rule 必选见 `WAVE-0A-OPS.md`） | `git merge-tree --write-tree origin/main HEAD` 退出码 0（0 冲突，`2fc7d694`）；`npm --prefix sites/myform413/worker test` 43/43；`npx vitest run sites/myform413` 19/19（3 files）；全量 `npx vitest run` 261/265（4 失败全在 `sites/photoanim/test/app.test.js`，与干净 `main` `2e7012e2` 基线一致，按红线未改 photoanim） | 待 QA-G | 无（只交分支不部署不改线上配置；`www→apex` 301 须上线时按 `WAVE-0A-OPS.md` 配置 Cloudflare Zone Redirect Rule 必选项；合并仍等 Gore 审批） | QA-G | 待汇总 | 待终审 |
-| G-1228-2 | feefact SEO-04 索引文件修复分支（llms.txt/llms-full.txt/sitemap lastmod） | 待负责人执行 | Fee-G | 2026-12-28 18:00 SGT | 以线上 sitemap 64 页为底核对 llms.txt 与 llms-full.txt：补漏录、去重复、修标题漂移与结构损坏，校准 sitemap.xml lastmod 漂移；严禁以仓内旧 sitemap/llms 整文件覆盖线上 64 页，只交分支+64 页逐条核对清单（漏/重/漂移计数前后对比）；费率数字与正文零改动、支付与 $9.90 不动 | - | - | - | - | Fee-G | - | - |
+| G-1228-2 | feefact SEO-04 索引文件修复分支（llms.txt/llms-full.txt/sitemap lastmod） | 待 QA-G 复审 | Fee-G | 2026-12-28 18:00 SGT | 以线上 sitemap 64 页为底核对 llms.txt 与 llms-full.txt：补漏录、去重复、修标题漂移与结构损坏，校准 sitemap.xml lastmod 漂移；严禁以仓内旧 sitemap/llms 整文件覆盖线上 64 页，只交分支+64 页逐条核对清单（漏/重/漂移计数前后对比）；费率数字与正文零改动、支付与 $9.90 不动 | 分支 `fix/g-1228-2-seo04-index-files` @ `e93975b`（基线 main 2e7012e；仅改 deploy/static/site/llms.txt、deploy/static/site/llms-full.txt、deploy/static/site/sitemap.xml；以线上 64 页文件为底，未用仓内旧文件覆盖）；清单 /workspace/feeg-20261228-seo04/G-1228-2-64page-checklist.md；修复文件 /workspace/feeg-20261228-seo04/repaired/ | 线上 64/64 HTTP 200、canonical 一致。llms.txt 漏/重/标题漂移/结构损坏 3/0/39/6 → 0/0/0/0；llms-full.txt 10/33/38 页/7 → 0/0/0/0；sitemap lastmod 漂移 5 → 0，64 条顺序不变，XML 解析通过。Key facts/Quick answers 逐字节不变，线上 llms 描述逐字保留，页面正文、支付与 $9.90 未动 | - | 无执行卡点；56 页无 dateModified 且无 Last-Modified 头，lastmod 无可对照证据，保留线上值 | QA-G | - | - |
 | G-1228-3 | feefact 线上 64 页部署后全量回归（只读） | 待负责人执行 | QA-G | 2026-12-28 18:00 SGT | 只读核 feefact.com 线上 sitemap 64/64 状态码、新增 /tiktok-shop-free-sample-cost/ 与 reserve-policy 断链修复、Batch A 与 BOFU 4 页 JSON-LD/canonical/尾斜杠、pricing $9.90 在位、法律四页与页脚入口；出 P0-P3 分级清单+证据链接，不改站不部署。另：G-1226-6/G-1228-1/G-1228-2 交付后由 QA-G 串行复审写各自复审列 | - | - | - | - | QA-G | - | - |
 | G-1228-4 | feefact SEO-03 首页 H1+多平台锚文本卡片+4 组蚕食意图分工分支 | 待补派（备用） | Page-G/Pro-G | 提前交完才串行补派 | 备用活：今日主线提前交完才串行补派 | - | - | - | - | Anita-G | - | - |
 | G-1228-5 | photoanim PA-SEO-06 原创 SVG 光影图解+首页 UI 示意卡（零版权素材） | 待补派（备用） | Page-G | 提前交完才串行补派 | 备用活：今日主线提前交完才串行补派 | - | - | - | - | Anita-G | - | - |
@@ -536,6 +536,7 @@ Grok 台账对应关系：
 | G-1223-6 | Fee-G | 欧盟关税/VAT 预付（DDP）与邮政小包受阻官方出处核验；为 feefact 内容优化提供官方数字与口径边界；只列核验不改站 | 2026-12-24 09:30 SGT（优先今晚落盘） | 已交 | `ops/grok-shared-ledger`（本区下文「G-1223-6 欧盟 DDP / 关税 / VAT 核验全文与官方出处」）；Bot 共享工作区正本 `/workspace/feeg-20261223-eu-ddp-customs.md`（原始留档 `/workspace/feeg-20261223-eu-ddp-raw/`） | 2026-12-23 20:20–20:26 SGT 实时抓取 26 个官方/邮政/海关页（EUR-Lex 2026/382、2026/2152、TAXUD 3 欧元指引 PDF、Your Europe VAT 表、德国/荷兰/爱尔兰海关、USPS 5 份 PDF、SingPost、Royal Mail、UPU、ICC），逐条记录 HTTP 状态与时间于 `VERIFICATION-LOG.md`；全程只读不改站 | 无执行卡点；欧盟统一强制 DDP、德国退件官方细则、USPS 德国停运是否解除、承运商统一 DDP 手续费、2028 后 €3 是否延长及 2028 海关仓低处理费金额均已标「官方未明示」；Consilium 3 页 403 已改由 EUR-Lex 法规原文核验，Deutsche Post/La Poste 404 与 An Post 验证页未核验 | 已同步 Anita-G 与 Page-G；供 G-1223-7 内容优化直接引用官方出处与口径边界，待 Anita-G 汇总与 Remy 终审 |
 | G-1223-10 | Fee-G | 竞品 myseasoncolors / aicoloranalysis 深夏页标题钩子实测对照；为 colorseasonkit CTR 整改提供实测原文；只收集不改站 | 2026-12-23 今夜（建议 00:35 SGT 前） | 已交 | 正本 `/workspace/feeg-20261223-deep-summer-ctr.md`（原始留档 `/workspace/feeg-20261223-deep-summer-raw/`，含 `VERIFICATION-LOG.md`）；本区下文「G-1223-10 竞品 myseasoncolors / aicoloranalysis 深夏页标题钩子实测对照」 | 2026-12-23 23:46–23:47 SGT 实时抓取：myseasoncolors 深夏候选 4 路径均 HTTP 404，sitemap 388 URL 无 deep/dark summer；aicoloranalysis.com 候选 4 路径均 HTTP 404，sitemap 68 URL 无；aicoloranalysis.io 候选 3 路径均 HTTP 404；colorseasonkit `/seasons/deep-summer/` HTTP 200 | 无执行卡点；aicoloranalysis.app 连接失败未核验；派单所述现行标题与线上实测 title 不一致，已在正本标明 | 交 Anita-G 汇总，供 Page-G 终稿参考 |
 | G-1226-4 | Fee-G | 2027 费率变更官方核验重扫：TikTok Shop/Amazon/Etsy/Whatnot 等官方页，重点 2026-12-31 到期的 TikTok 2.9% 促销与 LIVE 拍卖费率；逐条官方链接+生效日期+需改页面清单；只列清单不改站 | 2026-12-27 18:00 SGT（原节点 2026-12-26 18:00） | 已交，待 QA-G 复审 | 正本 `/workspace/feeg-20261226-2027-fees-audit.md`；可达性日志 `/workspace/feeg-20261226-2027-fees-raw/VERIFICATION-LOG.md`；原始留档 `/workspace/feeg-20261226-2027-fees-raw/`；下文「G-1226-4 2027 费率变更官方核验重扫」 | 2026-12-27 11:56–12:02 SGT：官方链接 49 条（curl 200×45、403×3、000×1；Whatnot/Depop/Poshmark 由 webFetch 取得正文）；feefact.com 62 个 URL 全部 HTTP 200 | 无执行卡点；2027 延期与到期后费率等官方未明示项已逐条标注 | 待 QA-G 复审；2027-01-01 16:00 SGT 到期后先复查官方再定改站 |
+| G-1228-2 | Fee-G | feefact SEO-04 索引文件修复分支（llms.txt/llms-full.txt/sitemap lastmod）；以线上 sitemap 64 页为底；只交分支+清单，不改站 | 2026-12-28 18:00 SGT | 已交，待 QA-G 复审 | 分支 `fix/g-1228-2-seo04-index-files` @ `e93975b`；清单 /workspace/feeg-20261228-seo04/G-1228-2-64page-checklist.md；修复文件 /workspace/feeg-20261228-seo04/repaired/；下文「G-1228-2 feefact SEO-04 索引文件修复」 | 见下文校验结果 | 无执行卡点 | 待 QA-G 复审 |
 
 ### G-1223-3 核验全文与官方出处
 
@@ -997,6 +998,36 @@ feefact 现状（12-27 11:56 SGT 线上抓取）：11 个 URL 仍写该促销，
 | 62 | https://feefact.com/eu-ddp-customs-vat-profit-impact/ | 200 | 2026-12-27 11:56:49 | 12-26 之后新增页（sitemap 新增）；不含 2.9% 促销或拍卖费率 |
 
 feefact.com 合计 62 个 URL：HTTP 200 × 62。
+
+### G-1228-2 feefact SEO-04 索引文件修复
+
+- 负责人：Fee-G
+- 抓取：2026-12-28 09:31 SGT 起（新加坡时间），线上 https://feefact.com/sitemap.xml、/llms.txt、/llms-full.txt 与 64 个页面
+- 基线：线上 sitemap 64 页（64/64 HTTP 200，64/64 canonical 一致）
+- 仓库：https://github.com/tmkandxb-bot/feefact-public-mirror，基线 main 2e7012e260b6b56337ba873efd638c58e2233750
+- 修复分支：`fix/g-1228-2-seo04-index-files` @ `e93975b`（已推送远程功能分支；未推 main、未部署、未开 PR）
+- 改动文件仅 3 个：deploy/static/site/llms.txt、deploy/static/site/llms-full.txt、deploy/static/site/sitemap.xml
+
+**结论**：线上 llms.txt 漏录 3、索引条目重复 0、标题漂移 39 页、结构损坏 6；llms-full.txt 漏录 10、重复 33 个 URL、标题漂移 38 页、结构损坏 7；sitemap lastmod 漂移 5。修复后全部为 0。
+
+| 文件 | 指标 | 修复前（线上） | 修复后 |
+|---|---|---|---|
+| llms.txt | 漏录 | 3 | 0 |
+| llms.txt | 重复 URL（索引条目） | 0 | 0 |
+| llms.txt | 标题漂移页面 | 39 | 0 |
+| llms.txt | 索引结构损坏 | 6 | 0 |
+| llms-full.txt | 漏录 | 10 | 0 |
+| llms-full.txt | 重复 URL（索引条目） | 33 | 0 |
+| llms-full.txt | 标题漂移页面 | 38 | 0 |
+| llms-full.txt | 索引结构损坏 | 7 | 0 |
+| sitemap.xml | lastmod 漂移 | 5 | 0 |
+| sitemap.xml | URL 条数 | 64 | 64 |
+
+- 漏录页：llms.txt 缺 /merchant-of-record-digital-products-comparison/、/best-payout-account-cross-border-tiktok-sellers/、/tiktok-shop-seller-tools-stack/；llms-full.txt 另缺 Etsy/Depop/Whatnot/Poshmark/Mercari 计算器、/compare-marketplace-fees/、/methodology/。
+- lastmod 校准（依据页面 JSON-LD dateModified）：首页 2026-12-17 → 2026-12-16；/tiktok-shop-reserve-policy-payout-hold/、/tiktok-shop-fbt-fees-storage-cost/、/tiktok-shop-live-auction-fees/、/tiktok-shop-co-funded-shipping-discount-fees/ 2026-12-27 → 2026-12-26。其余 3 个有 dateModified 的页面一致；56 页无 dateModified、64 页均无 Last-Modified 响应头，无可对照证据，保留线上 lastmod。
+- 仓内对照：main 的 deploy/static/site/sitemap.xml 为 63 条（缺 /tiktok-shop-free-sample-cost/），仓内两个 llms 各只覆盖 38 个唯一 URL。修复文件以线上文件为底，未用仓内旧文件覆盖线上 64 页。
+- 零改动核验：两个 llms 从开头到 ## Free tools 之前逐字节不变；线上 llms 的每条描述在修复文件中逐字保留（llms-full 同一 URL 两处描述不同时两段均保留）；补录描述逐字取自线上 meta description；未改任何页面正文、支付与 $9.90。
+- 清单正本：/workspace/feeg-20261228-seo04/G-1228-2-64page-checklist.md（64 页逐条前后对比）。
 
 ## QA-G 区间
 
