@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340" role="img" aria-labelledby="ctTitle ctDesc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <title id="ctTitle">Kelvin color temperature scale for image prompts</title>
+  <desc id="ctDesc">Color temperature spectrum from warm to cool: 2000K candlelight, 3200K tungsten or golden hour, 5600K daylight, 7500K overcast, and 9000K or higher blue hour or neon, each with a matching AI prompt phrase.</desc>
+  <defs>
+    <linearGradient id="ctBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff7a18"/>
+      <stop offset="0.28" stop-color="#ffc46b"/>
+      <stop offset="0.52" stop-color="#fff7e6"/>
+      <stop offset="0.75" stop-color="#dbeafe"/>
+      <stop offset="1" stop-color="#6d8dff"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="918" height="338" rx="18" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/>
+  <text x="28" y="40" font-size="22" font-weight="700" fill="#0f172a">Color temperature · Kelvin scale</text>
+  <text x="36" y="64" font-size="13" fill="#b45309" font-weight="600">warm</text>
+  <text x="884" y="64" font-size="13" fill="#3730a3" font-weight="600" text-anchor="end">cool</text>
+  <rect x="78" y="54" width="760" height="12" rx="6" fill="url(#ctBar)" stroke="#e2e8f0"/>
+  <g>
+    <rect x="36.0" y="78" width="161.6" height="92" rx="12" fill="#ff8a1f" stroke="#e2e8f0"/>
+    <text x="116.8" y="122" font-size="22" font-weight="800" fill="#0f172a" text-anchor="middle">2000K</text>
+    <text x="116.8" y="148" font-size="13" font-weight="600" fill="#1e293b" text-anchor="middle">Candlelight</text>
+    <line x1="116.8" y1="170" x2="116.8" y2="196" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="36.0" y="196" width="161.6" height="108" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="116.8" y="222" font-size="12" fill="#64748b" text-anchor="middle">prompt phrasing</text>
+  </g><g>
+    <rect x="207.6" y="78" width="161.6" height="92" rx="12" fill="#ffb347" stroke="#e2e8f0"/>
+    <text x="288.4" y="122" font-size="22" font-weight="800" fill="#0f172a" text-anchor="middle">3200K</text>
+    <text x="288.4" y="148" font-size="13" font-weight="600" fill="#1e293b" text-anchor="middle">Tungsten / golden hour</text>
+    <line x1="288.4" y1="170" x2="288.4" y2="196" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="207.6" y="196" width="161.6" height="108" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="288.4" y="222" font-size="12" fill="#64748b" text-anchor="middle">prompt phrasing</text>
+  </g><g>
+    <rect x="379.2" y="78" width="161.6" height="92" rx="12" fill="#fff4d6" stroke="#e2e8f0"/>
+    <text x="460.0" y="122" font-size="22" font-weight="800" fill="#0f172a" text-anchor="middle">5600K</text>
+    <text x="460.0" y="148" font-size="13" font-weight="600" fill="#1e293b" text-anchor="middle">Daylight</text>
+    <line x1="460.0" y1="170" x2="460.0" y2="196" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="379.2" y="196" width="161.6" height="108" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="460.0" y="222" font-size="12" fill="#64748b" text-anchor="middle">prompt phrasing</text>
+  </g><g>
+    <rect x="550.8" y="78" width="161.6" height="92" rx="12" fill="#dbeafe" stroke="#e2e8f0"/>
+    <text x="631.6" y="122" font-size="22" font-weight="800" fill="#0f172a" text-anchor="middle">7500K</text>
+    <text x="631.6" y="148" font-size="13" font-weight="600" fill="#1e293b" text-anchor="middle">Overcast</text>
+    <line x1="631.6" y1="170" x2="631.6" y2="196" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="550.8" y="196" width="161.6" height="108" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="631.6" y="222" font-size="12" fill="#64748b" text-anchor="middle">prompt phrasing</text>
+  </g><g>
+    <rect x="722.4" y="78" width="161.6" height="92" rx="12" fill="#7aa2ff" stroke="#e2e8f0"/>
+    <text x="803.2" y="122" font-size="22" font-weight="800" fill="#0f172a" text-anchor="middle">9000K+</text>
+    <text x="803.2" y="148" font-size="13" font-weight="600" fill="#1e293b" text-anchor="middle">Blue hour / neon</text>
+    <line x1="803.2" y1="170" x2="803.2" y2="196" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="722.4" y="196" width="161.6" height="108" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="803.2" y="222" font-size="12" fill="#64748b" text-anchor="middle">prompt phrasing</text>
+  </g><text x="116.8" y="248" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">candlelight,</text><text x="116.8" y="270" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">warm amber</text><text x="116.8" y="292" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">glow</text><text x="288.4" y="248" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">golden hour,</text><text x="288.4" y="270" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">warm tungsten</text><text x="288.4" y="292" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">light</text><text x="460.0" y="248" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">neutral</text><text x="460.0" y="270" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">daylight,</text><text x="460.0" y="292" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">5600K</text><text x="631.6" y="248" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">soft overcast,</text><text x="631.6" y="270" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">cool daylight</text><text x="803.2" y="248" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">blue hour,</text><text x="803.2" y="270" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">cool neon</text><text x="803.2" y="292" font-size="13" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">light</text>
+</svg>

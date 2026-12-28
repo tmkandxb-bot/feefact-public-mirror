@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 724" width="420" height="724" role="img" aria-labelledby="ppmTitle ppmDesc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <title id="ppmTitle">Four classic portrait lighting patterns</title>
+  <desc id="ppmDesc">Two-by-two comparison for small screens: Rembrandt cheek triangle, split 50/50 contrast, butterfly under-nose shadow, and rim or edge halo silhouette, each with a prompt tag.</desc>
+  <rect x="1" y="1" width="418" height="722" rx="18" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/>
+  <text x="18" y="38" font-size="20" font-weight="700" fill="#0f172a">Portrait lighting patterns</text>
+  <rect x="16" y="64" width="190" height="312" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="111" y="92" font-size="17" font-weight="700" fill="#0f172a" text-anchor="middle">Rembrandt</text>
+    <text x="111" y="112" font-size="13" fill="#64748b" text-anchor="middle">cheek triangle</text>
+    <ellipse cx="111" cy="204" rx="40" ry="48" fill="#fde7c7" stroke="#d6b48a" stroke-width="1.5"/>
+    <path d="M57 308 Q61 258 93 248 L129 248 Q161 258 165 308 Z" fill="#e7d3b5" stroke="#d6b48a" stroke-width="1.5"/><path d="M111 156 A40 48 0 0 1 111 252 Z" fill="#7c4a1e" opacity="0.42"/>
+      <path d="M118 206 q14 4 17 17 q-12 7 -24 -2 q2 -9 7 -15z" fill="#fde7c7" stroke="#b45309" stroke-width="1.4" stroke-dasharray="3 3"/><ellipse cx="97" cy="198" rx="3.5" ry="4.5" fill="#334155"/>
+    <ellipse cx="125" cy="198" rx="3.5" ry="4.5" fill="#334155"/>
+    <path d="M111 204 L107 218 L115 218" stroke="#b08968" stroke-width="1.5" fill="none"/>
+    <path d="M101 230 Q111 235 121 230" stroke="#9a6b4f" stroke-width="2" fill="none"/>
+    <rect x="26" y="332" width="170" height="30" rx="15" fill="#eef2ff" stroke="#c7d2fe"/>
+    <text x="111" y="352" font-size="12" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"Rembrandt lighting"</text>
+<rect x="214" y="64" width="190" height="312" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="309" y="92" font-size="17" font-weight="700" fill="#0f172a" text-anchor="middle">Split</text>
+    <text x="309" y="112" font-size="13" fill="#64748b" text-anchor="middle">50/50 contrast</text>
+    <ellipse cx="309" cy="204" rx="40" ry="48" fill="#fde7c7" stroke="#d6b48a" stroke-width="1.5"/>
+    <path d="M255 308 Q259 258 291 248 L327 248 Q359 258 363 308 Z" fill="#e7d3b5" stroke="#d6b48a" stroke-width="1.5"/><path d="M309 156 A40 48 0 0 1 309 252 Z" fill="#0f172a" opacity="0.62"/>
+      <path d="M309 248 L327 248 Q359 258 363 308 L309 308 Z" fill="#0f172a" opacity="0.5"/><ellipse cx="295" cy="198" rx="3.5" ry="4.5" fill="#334155"/>
+    <ellipse cx="323" cy="198" rx="3.5" ry="4.5" fill="#334155"/>
+    <path d="M309 204 L305 218 L313 218" stroke="#b08968" stroke-width="1.5" fill="none"/>
+    <path d="M299 230 Q309 235 319 230" stroke="#9a6b4f" stroke-width="2" fill="none"/>
+    <rect x="224" y="332" width="170" height="30" rx="15" fill="#eef2ff" stroke="#c7d2fe"/>
+    <text x="309" y="352" font-size="12" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"split lighting"</text>
+<rect x="16" y="392" width="190" height="312" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="111" y="420" font-size="17" font-weight="700" fill="#0f172a" text-anchor="middle">Butterfly</text>
+    <text x="111" y="440" font-size="13" fill="#64748b" text-anchor="middle">under-nose shadow</text>
+    <ellipse cx="111" cy="532" rx="40" ry="48" fill="#fde7c7" stroke="#d6b48a" stroke-width="1.5"/>
+    <path d="M57 636 Q61 586 93 576 L129 576 Q161 586 165 636 Z" fill="#e7d3b5" stroke="#d6b48a" stroke-width="1.5"/><path d="M103 547 Q111 566 119 547 Q111 554 103 547 Z" fill="#7c4a1e" opacity="0.55"/><ellipse cx="97" cy="526" rx="3.5" ry="4.5" fill="#334155"/>
+    <ellipse cx="125" cy="526" rx="3.5" ry="4.5" fill="#334155"/>
+    <path d="M111 532 L107 546 L115 546" stroke="#b08968" stroke-width="1.5" fill="none"/>
+    <path d="M101 558 Q111 563 121 558" stroke="#9a6b4f" stroke-width="2" fill="none"/>
+    <rect x="26" y="660" width="170" height="30" rx="15" fill="#eef2ff" stroke="#c7d2fe"/>
+    <text x="111" y="680" font-size="12" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"butterfly lighting"</text>
+<rect x="214" y="392" width="190" height="312" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="309" y="420" font-size="17" font-weight="700" fill="#0f172a" text-anchor="middle">Rim / Edge</text>
+    <text x="309" y="440" font-size="13" fill="#64748b" text-anchor="middle">halo silhouette</text>
+    <ellipse cx="309" cy="532" rx="40" ry="48" fill="#fde7c7" stroke="#d6b48a" stroke-width="1.5"/>
+    <path d="M255 636 Q259 586 291 576 L327 576 Q359 586 363 636 Z" fill="#e7d3b5" stroke="#d6b48a" stroke-width="1.5"/><ellipse cx="309" cy="532" rx="40" ry="48" fill="#0f172a" opacity="0.84"/>
+      <path d="M255 636 Q259 586 291 576 L327 576 Q359 586 363 636 Z" fill="#0f172a" opacity="0.8"/>
+      <path d="M273 504 A40 48 0 0 0 273 562" stroke="#fde68a" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+      <path d="M345 504 A40 48 0 0 1 345 562" stroke="#fde68a" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+    <rect x="224" y="660" width="170" height="30" rx="15" fill="#eef2ff" stroke="#c7d2fe"/>
+    <text x="309" y="680" font-size="12" fill="#3730a3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"rim light"</text>
+
+</svg>

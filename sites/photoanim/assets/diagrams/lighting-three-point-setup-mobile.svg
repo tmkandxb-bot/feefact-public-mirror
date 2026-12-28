@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 760" width="420" height="760" role="img" aria-labelledby="tpmTitle tpmDesc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <title id="tpmTitle">Top-down three-point lighting studio floorplan</title>
+  <desc id="tpmDesc">Mobile floorplan: key light at 45 degrees upper left, softer fill on the opposite side, rim or back light behind the subject, camera below, with shadow falloff and prompt keyword callouts.</desc>
+  <defs>
+    <marker id="tpmArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker>
+    <radialGradient id="tpmKey" cx="0.2" cy="0.2" r="0.8"><stop offset="0" stop-color="#fbbf24" stop-opacity="0.45"/><stop offset="1" stop-color="#fbbf24" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect x="1" y="1" width="418" height="758" rx="18" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/>
+  <text x="20" y="36" font-size="20" font-weight="700" fill="#0f172a">Three-point lighting</text>
+  <text x="20" y="58" font-size="14" fill="#64748b">top-down studio floorplan</text>
+
+  <!-- rim -->
+  <rect x="176" y="78" width="68" height="36" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+  <circle cx="210" cy="96" r="7" fill="#8b5cf6"/>
+  <line x1="210" y1="116" x2="210" y2="196" stroke="#7c3aed" stroke-width="2.5" marker-end="url(#tpmArrow)"/>
+  <text x="210" y="74" font-size="13" fill="#5b21b6" text-anchor="middle" font-weight="700">Rim / back light</text>
+
+  <!-- key -->
+  <g transform="translate(78 168) rotate(42)">
+    <rect x="-28" y="-18" width="56" height="36" rx="5" fill="#f59e0b" stroke="#b45309" stroke-width="2"/>
+    <rect x="-21" y="-11" width="42" height="22" rx="3" fill="#fde68a"/>
+  </g>
+  <line x1="104" y1="190" x2="176" y2="236" stroke="#d97706" stroke-width="2.5" marker-end="url(#tpmArrow)"/>
+
+  <!-- fill -->
+  <g transform="translate(344 168) rotate(-42)">
+    <rect x="-28" y="-18" width="56" height="36" rx="5" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+    <rect x="-21" y="-11" width="42" height="22" rx="3" fill="#f0f9ff" stroke="#7dd3fc"/>
+  </g>
+  <line x1="318" y1="190" x2="246" y2="236" stroke="#0284c7" stroke-width="2.5" marker-end="url(#tpmArrow)"/>
+
+  <!-- subject -->
+  <circle cx="210" cy="250" r="36" fill="#fde68a" stroke="#b45309" stroke-width="2"/>
+  <path d="M210 214 a36 36 0 0 1 0 72 z" fill="#b45309" opacity="0.35"/>
+  <path d="M242 224 a36 36 0 0 1 2 52" stroke="#a78bfa" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <circle cx="210" cy="250" r="6" fill="#0f172a"/>
+  <text x="210" y="306" font-size="14" font-weight="700" fill="#0f172a" text-anchor="middle">Subject</text>
+
+  <!-- shadow -->
+  <path d="M236 268 C280 286 312 320 322 356 C276 346 240 316 226 286 Z" fill="#0f172a" opacity="0.16"/>
+  <text x="300" y="372" font-size="13" fill="#475569">shadow falloff</text>
+
+  <line x1="210" y1="430" x2="210" y2="318" stroke="#475569" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#tpmArrow)"/>
+  <path d="M210 360 A42 42 0 0 1 180 346" stroke="#b45309" stroke-width="2" fill="none"/>
+  <text x="158" y="372" font-size="15" font-weight="700" fill="#b45309">45°</text>
+  <text x="222" y="392" font-size="13" fill="#475569">camera axis</text>
+
+  <g transform="translate(210 448)">
+    <rect x="-26" y="-14" width="52" height="28" rx="6" fill="#0f172a"/>
+    <circle cx="0" cy="0" r="7" fill="#e2e8f0"/>
+    <circle cx="0" cy="0" r="3.5" fill="#4f46e5"/>
+  </g>
+  <text x="210" y="486" font-size="14" font-weight="700" fill="#0f172a" text-anchor="middle">Camera</text>
+
+  <g>
+    <rect x="16" y="506" width="388" height="70" rx="12" fill="#fffbeb" stroke="#fde68a"/>
+    <text x="30" y="532" font-size="16" font-weight="700" fill="#92400e">Key light · 45° upper left</text>
+    <text x="30" y="558" font-size="14" fill="#92400e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"key light 45° left"</text>
+  </g>
+  <g>
+    <rect x="16" y="586" width="388" height="70" rx="12" fill="#f0f9ff" stroke="#bae6fd"/>
+    <text x="30" y="612" font-size="16" font-weight="700" fill="#075985">Fill light · opposite, softer</text>
+    <text x="30" y="638" font-size="14" fill="#075985" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"gentle fill"</text>
+  </g>
+  <g>
+    <rect x="16" y="666" width="388" height="74" rx="12" fill="#f5f3ff" stroke="#ddd6fe"/>
+    <text x="30" y="692" font-size="16" font-weight="700" fill="#5b21b6">Rim / back light · behind subject</text>
+    <text x="30" y="718" font-size="14" fill="#5b21b6" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"rim light on hair"</text>
+  </g>
+</svg>

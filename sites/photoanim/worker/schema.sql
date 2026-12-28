@@ -103,8 +103,8 @@ CREATE INDEX IF NOT EXISTS email_verifications_email_created ON email_verificati
 CREATE INDEX IF NOT EXISTS email_verifications_ip_created ON email_verifications (ip_hash, created_at);
 
 CREATE TABLE IF NOT EXISTS quota_usage (
-  subject_key TEXT NOT NULL,           -- 'guest:<hash>', 'free:<email_hash>' or 'free_ip:<ip_hash>'
-  bucket TEXT NOT NULL,                -- 'lifetime' for guest, 'YYYY-MM-DD' (UTC) for free daily,
+  subject_key TEXT NOT NULL,           -- 'guest:<hash>', 'guest_global', 'free:<email_hash>' or 'free_ip:<ip_hash>'
+  bucket TEXT NOT NULL,                -- 'lifetime' for guest, 'YYYY-MM-DD' (UTC) for free daily and guest_global,
   used_count INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (subject_key, bucket)
@@ -245,6 +245,7 @@ CREATE TABLE IF NOT EXISTS pending_quota_rollbacks (
   subject_key TEXT,
   ip_subject_key TEXT,
   bucket TEXT,
+  daily_bucket TEXT,                   -- UTC day of a guest global reservation; NULL for other tiers
   count INTEGER NOT NULL,
   reason TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -274,6 +275,7 @@ CREATE TABLE IF NOT EXISTS quota_reservations (
   subject_key TEXT NOT NULL,
   ip_subject_key TEXT,
   bucket TEXT NOT NULL,
+  daily_bucket TEXT,                   -- UTC day of a guest global reservation; NULL for other tiers
   count INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'reserved', -- 'reserved' | 'rolled_back'
   created_at TEXT NOT NULL,

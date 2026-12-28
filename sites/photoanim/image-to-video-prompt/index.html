@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Image to Video Prompts for AI Video Tools | PhotoAnim</title>
-<meta name="description" content="What belongs in an image-to-video prompt, what to leave out and how to reuse one across AI video tools. PhotoAnim writes the static half; you add motion.">
+<title>Image to Video Prompt Guide: What to Write | PhotoAnim</title>
+<meta name="description" content="What belongs in an image-to-video prompt, what to leave out, and how to reuse one prompt across Runway, Kling, Pika and other AI video tools.">
 <link rel="canonical" href="https://photoanim.net/image-to-video-prompt/">
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Image to Video Prompts for AI Video Tools | PhotoAnim">
-<meta property="og:description" content="What belongs in an image-to-video prompt, what to leave out and how to reuse one across AI video tools. PhotoAnim writes the static half; you add motion.">
+<meta property="og:title" content="Image to Video Prompt Guide: What to Write | PhotoAnim">
+<meta property="og:description" content="What belongs in an image-to-video prompt, what to leave out, and how to reuse one prompt across Runway, Kling, Pika and other AI video tools.">
 <meta property="og:url" content="https://photoanim.net/image-to-video-prompt/">
 <meta property="og:image" content="https://photoanim.net/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Image to Video Prompts for AI Video Tools | PhotoAnim">
-<meta name="twitter:description" content="What belongs in an image-to-video prompt, what to leave out and how to reuse one across AI video tools. PhotoAnim writes the static half; you add motion.">
+<meta name="twitter:title" content="Image to Video Prompt Guide: What to Write | PhotoAnim">
+<meta name="twitter:description" content="What belongs in an image-to-video prompt, what to leave out, and how to reuse one prompt across Runway, Kling, Pika and other AI video tools.">
 <meta name="twitter:image" content="https://photoanim.net/assets/og.png">
 <link rel="stylesheet" href="/assets/style.css">
 <script type="application/ld+json">
@@ -108,7 +108,7 @@
   "@context": "https://schema.org",
   "@type": "Article",
   "headline": "Image to Video Prompts for AI Video Tools: What to Write (and What to Leave Out)",
-  "description": "What belongs in an image-to-video prompt, what to leave out and how to reuse one across AI video tools. PhotoAnim writes the static half; you add motion.",
+  "description": "What belongs in an image-to-video prompt, what to leave out, and how to reuse one prompt across Runway, Kling, Pika and other AI video tools.",
   "url": "https://photoanim.net/image-to-video-prompt/",
   "mainEntityOfPage": {
     "@type": "WebPage",
@@ -159,6 +159,7 @@
         <span class="eyebrow">Image-to-Video Prompt Guide</span>
         <h1>Image to Video Prompts for AI Video Tools: What to Write (and What to Leave Out)</h1>
         <p class="lead">An image to video prompt tells an AI video tool how your still image should move. Because the image already defines the look, the prompt should focus on motion, camera, and what to keep unchanged, not re-describe every detail. PhotoAnim reads your photo and writes the static description of subject and look; you add the motion and camera lines yourself, following the five-line formula below.</p>
+        <p class="small intent-cue"><strong>This guide covers prompt anatomy:</strong> what belongs in an image-to-video prompt, what to leave out, and how to reuse one across AI video tools. For the full still-to-motion workflow, see the <a href="/photo-to-animation-prompt-generator/">photo to animation prompt guide</a>.</p>
         <p><a class="btn" href="/">Try PhotoAnim free — 1 guest try, no signup</a></p>
       </div>
     </div>
@@ -190,6 +191,25 @@
 <p>When the clip doesn&#x27;t match what you wrote, work through these checks in order instead of rewriting the whole prompt.</p>
 <ol><li><strong>Is the tool actually in image-to-video mode?</strong> It&#x27;s the most common miss. A text-to-video box will ignore the photo entirely.</li><li><strong>Does the prompt fight the photo?</strong> Remove weather, time of day, or appearance changes. The first frame always wins that argument.</li><li><strong>Is there more than one camera move?</strong> A push-in and an orbit in the same prompt tend to cancel out into a jittery frame. Pick one.</li><li><strong>Are there too many actions?</strong> Keep one main motion and one or two secondary ones.</li><li><strong>Is motion strength set too high?</strong> Lower the tool&#x27;s setting before you touch a prompt that was reasonable.</li><li><strong>Is the moving area low on detail?</strong> A tiny, blurry region gives the model little to animate. Recrop or use a sharper photo.</li></ol>
 <p>Most &quot;the prompt didn&#x27;t work&quot; moments resolve at step two or three.</p>
+<h2>When an image-to-video prompt is the right tool</h2>
+<ul>
+<li><strong>A finished photo as the first frame.</strong> Product shots, portraits and illustrations that should move without changing.</li>
+<li><strong>A loop for a product page or feed.</strong> Short, muted clips need small motion and a still camera.</li>
+<li><strong>Comparing AI video tools.</strong> The same plain-text prompt can run in any tool that accepts an image plus a prompt; app settings stay outside the prompt.</li>
+<li><strong>Fixing a clip that ignored the prompt.</strong> The troubleshooting order on this page isolates whether the prompt is fighting the image.</li>
+<li><strong>A subtle portrait loop.</strong> A laugh and a head tilt in a light breeze is enough.</li>
+</ul>
+<h2>Common mistakes in image-to-video prompts</h2>
+<ul>
+<li><strong>Re-describing the image.</strong> The photo already defines the look; repeating it in detail can pull the result away from the reference.</li>
+<li><strong>Quality buzzwords.</strong> "Beautiful cinematic video, ultra-detailed, award-winning" never says what moves.</li>
+<li><strong>Competing actions and new weather.</strong> "Walks, waves, camera orbits, wind in her hair, rain begins" asks for several things the image can't support.</li>
+<li><strong>Writing app settings into the prompt.</strong> Clip length, aspect ratio and motion strength belong in each tool's own settings.</li>
+<li><strong>Long prompts.</strong> A few sentences are usually enough; length mostly adds noise.</li>
+</ul>
+<p>Related: <a href="/ai-prompt-optimizer/">clean up the static half in the AI Prompt Optimizer</a>.</p>
+<p>PhotoAnim writes text prompts only. It does not generate images, videos or audio — you run the prompt in your own AI tool. Free gives you 1 guest try with no signup, plus 5 free General conversions per day after verifying your email with a 6-digit code — no password account or credit card.</p>
+
 <h2>Free, credits pack, or Pro</h2>
 <p>Free gives you 1 free guest try with no signup, plus 5 free conversions/day after verifying your email with a 6-digit code — no password account or credit card. The 200 Credits Pack is $4.99 one-time for 200 credits that never expire. Pro is $9.99/month for 1,000 conversions/month. Checkout is handled by Waffo. See <a href="/pricing/">PhotoAnim pricing</a> for the full comparison.</p>
 
@@ -236,28 +256,6 @@
       </ul>
     </div>
   </section>
-<section class="sec">
-<div class="wrap-prose prose">
-<h2>When an image-to-video prompt is the right tool</h2>
-<ul>
-<li><strong>A finished photo as the first frame.</strong> Product shots, portraits and illustrations that should move without changing.</li>
-<li><strong>A loop for a product page or feed.</strong> Short, muted clips need small motion and a still camera.</li>
-<li><strong>Comparing AI video tools.</strong> The same plain-text prompt can run in any tool that accepts an image plus a prompt; app settings stay outside the prompt.</li>
-<li><strong>Fixing a clip that ignored the prompt.</strong> The troubleshooting order on this page isolates whether the prompt is fighting the image.</li>
-<li><strong>A subtle portrait loop.</strong> A laugh and a head tilt in a light breeze is enough.</li>
-</ul>
-<h2>Common mistakes in image-to-video prompts</h2>
-<ul>
-<li><strong>Re-describing the image.</strong> The photo already defines the look; repeating it in detail can pull the result away from the reference.</li>
-<li><strong>Quality buzzwords.</strong> "Beautiful cinematic video, ultra-detailed, award-winning" never says what moves.</li>
-<li><strong>Competing actions and new weather.</strong> "Walks, waves, camera orbits, wind in her hair, rain begins" asks for several things the image can't support.</li>
-<li><strong>Writing app settings into the prompt.</strong> Clip length, aspect ratio and motion strength belong in each tool's own settings.</li>
-<li><strong>Long prompts.</strong> A few sentences are usually enough; length mostly adds noise.</li>
-</ul>
-<p>Related: <a href="/ai-prompt-optimizer/">clean up the static half in the AI Prompt Optimizer</a>.</p>
-<p>PhotoAnim writes text prompts only. It does not generate images, videos or audio — you run the prompt in your own AI tool. Free gives you 1 guest try with no signup, plus 5 free General conversions per day after verifying your email with a 6-digit code — no password account or credit card.</p>
-</div>
-</section>
 </main>
 
 <footer class="site">
