@@ -5392,3 +5392,153 @@ test('guest trial quota reservation and marker commit atomically and roll back o
   assert.equal(lostRollbackRetry.status, 200);
   assert.equal(await usedCount(lostRollbackIp), 1);
 });
+
+test('guest global daily cap: 200th allowed, 201st 429 without calling Gemini; rollback frees a slot; free and paid ignore the cap; UTC day resets', async () => {
+  const env = makeEnv();
+  const day1 = Date.parse('2026-12-27T15:00:00Z');
+  const day1Late = Date.parse('2026-12-27T23:59:59Z');
+  const day2 = Date.parse('2026-12-28T00:00:00Z');
+  const day1Bucket = '2026-12-27';
+  const day2Bucket = '2026-12-28';
+  const hashHex = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), b => b.toString(16).padStart(2, '0')).join('');
+  const guestIp = (n) => `198.51.100.${n}`;
+  const globalUsed = async (bucket) => {
+    const row = await env.DB.prepare(
+      'SELECT used_count FROM quota_usage WHERE subject_key = ?1 AND bucket = ?2'
+    ).bind('guest_global', bucket).first();
+    return row ? row.used_count : 0;
+  };
+  const convertGuest = (ip, { now = day1, fetch } = {}) => handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fetch || fakeGeminiFetch(['general']), now: () => now }
+  );
+  const seedGlobal = (bucket, used) => env.DB.prepare(
+    `INSERT INTO quota_usage (subject_key, bucket, used_count, updated_at)
+     VALUES ('guest_global', ?1, ?2, ?3)
+     ON CONFLICT(subject_key, bucket) DO UPDATE SET used_count = excluded.used_count, updated_at = excluded.updated_at`
+  ).bind(bucket, used, new Date(day1).toISOString()).run();
+
+  // Seed 199 so the next successful guest reservation is the 200th.
+  await seedGlobal(day1Bucket, 199);
+  const twoHundredth = await convertGuest(guestIp(1), { now: day1 });
+  assert.equal(twoHundredth.status, 200);
+  assert.equal((await twoHundredth.json()).tier, 'guest');
+  assert.equal(await globalUsed(day1Bucket), 200);
+
+  let geminiCalls = 0;
+  const blockedFetch = async (url, init) => {
+    geminiCalls++;
+    return fakeGeminiFetch(['general'])(url, init);
+  };
+  const twoHundredFirst = await convertGuest(guestIp(2), { now: day1Late, fetch: blockedFetch });
+  assert.equal(twoHundredFirst.status, 429);
+  const blockedBody = await twoHundredFirst.json();
+  assert.equal(blockedBody.code, 'GUEST_GLOBAL_DAILY_LIMIT');
+  assert.equal(geminiCalls, 0);
+  assert.equal(await globalUsed(day1Bucket), 200);
+
+  // A failed 200th conversion gives the global slot back.
+  await seedGlobal(day1Bucket, 199);
+  const failed = await convertGuest(guestIp(3), {
+    now: day1,
+    fetch: async () => new Response('gemini down', { status: 500 }),
+  });
+  assert.equal(failed.status, 502);
+  assert.equal((await failed.json()).quotaReturned, true);
+  assert.equal(await globalUsed(day1Bucket), 199);
+  const afterRollback = await convertGuest(guestIp(4), { now: day1 });
+  assert.equal(afterRollback.status, 200);
+  assert.equal(await globalUsed(day1Bucket), 200);
+
+  // Concurrent guests at 199 cannot reserve past 200.
+  await seedGlobal(day1Bucket, 199);
+  const raced = await Promise.all([
+    convertGuest(guestIp(5), { now: day1 }),
+    convertGuest(guestIp(6), { now: day1 }),
+  ]);
+  const raceStatuses = raced.map((r) => r.status).sort();
+  assert.deepEqual(raceStatuses, [200, 429]);
+  assert.equal(await globalUsed(day1Bucket), 200);
+
+  // Free pass and paid tiers keep converting after the guest cap is full.
+  await seedGlobal(day1Bucket, 200);
+  const fp = await (await claimFreePass(env, 'guestcap-free@gmail.com', { ip: '203.0.113.80', now: () => day1 })).json();
+  const freeRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Client-Token': fp.token, 'CF-Connecting-IP': '203.0.113.80' },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['general']), now: () => day1 }
+  );
+  assert.equal(freeRes.status, 200);
+  assert.equal((await freeRes.json()).tier, 'free');
+  assert.equal(await globalUsed(day1Bucket), 200);
+
+  const creditsCode = 'PA-GCAP-CRED-AAAA';
+  await env.DB.prepare(
+    `INSERT INTO credit_codes (id, code, code_hash, email, credits_balance, credits_total_granted, credits_debt, mode, created_at, updated_at)
+     VALUES ('cc_guestcap_credits', ?1, ?2, 'guestcap-credits@example.com', 200, 200, 0, 'test', ?3, ?3)`
+  ).bind(creditsCode, await hashHex(creditsCode), new Date(day1).toISOString()).run();
+  const creditsRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': creditsCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), now: () => day1 }
+  );
+  assert.equal(creditsRes.status, 200);
+  assert.equal((await creditsRes.json()).tier, 'credits');
+  assert.equal(await globalUsed(day1Bucket), 200);
+
+  const proCode = 'PA-GCAP-PRO0-AAAA';
+  await env.DB.prepare(
+    `INSERT INTO credit_codes (
+       id, code, code_hash, email, credits_balance, credits_total_granted, credits_debt, mode,
+       subscription_id, subscription_status, subscription_expires_at, created_at, updated_at
+     ) VALUES (
+       'cc_guestcap_pro', ?1, ?2, 'guestcap-pro@example.com', 0, 0, 0, 'test',
+       'sub_guestcap', 'active', ?3, ?4, ?4
+     )`
+  ).bind(proCode, await hashHex(proCode), new Date(day1 + 30 * 24 * 3600 * 1000).toISOString(), new Date(day1).toISOString()).run();
+  const proRes = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Credit-Code': proCode },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    env,
+    { fetch: fakeGeminiFetch(['midjourney', 'flux', 'nano_banana', 'general']), now: () => day1 }
+  );
+  assert.equal(proRes.status, 200);
+  assert.equal((await proRes.json()).tier, 'pro_monthly');
+  assert.equal(await globalUsed(day1Bucket), 200);
+
+  // Next UTC day starts a new guest bucket.
+  const nextDay = await convertGuest(guestIp(7), { now: day2 });
+  assert.equal(nextDay.status, 200);
+  assert.equal(await globalUsed(day1Bucket), 200);
+  assert.equal(await globalUsed(day2Bucket), 1);
+
+  // Missing D1 stays fail-closed and does not call Gemini.
+  let missingDbGemini = 0;
+  const missingDb = await handleConvert(
+    new Request('https://photoanim.net/api/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': guestIp(8) },
+      body: JSON.stringify({ images: [{ mimeType: 'image/png', data: SAMPLE_PNG_B64 }] }),
+    }),
+    { ...env, DB: null },
+    { fetch: async () => { missingDbGemini++; return fakeGeminiFetch(['general'])(); }, now: () => day2 }
+  );
+  assert.equal(missingDb.status, 503);
+  assert.equal(missingDbGemini, 0);
+});

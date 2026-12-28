@@ -8,7 +8,7 @@ Cloudflare Worker backend for `photoanim.net` (`/api/*`). Static pages are serve
 
 | Tier | Limit / Price | Batch Max | Prompt Formats | Prompt History |
 | --- | --- | --- | --- | --- |
-| Guest | 1 trial (lifetime) | 1 image | `general` | No |
+| Guest | 1 trial (lifetime); all guests share **200 / UTC day** | 1 image | `general` | No |
 | Free Pass (email) | 5 / day (UTC) | 1 image | `general` | No |
 | Credits Pack (`credits_200`) | **$4.99 USD** one-time / **200 credits** | 10 images | All 4 (`midjourney`, `flux`, `nano_banana`, `general`) | Yes (text only) |
 | Pro Monthly (`pro_monthly`) | **$9.99 USD / month** subscription, **1,000 conversions per billing period** | 10 images | All 4 (`midjourney`, `flux`, `nano_banana`, `general`) | Yes (text only) |
@@ -105,7 +105,7 @@ Use the Waffo dashboard's matching Test or Production API key, products, and web
    wrangler d1 create photoanim
    wrangler d1 execute photoanim --file=schema.sql
    ```
-   An existing database needs `migrations/0001_waffo.sql` (Waffo order columns, `prompt_history.conversion_id`, `moderation_checks`, `waffo_payments`) and `migrations/0002_waffo_refund_period.sql` (`credit_codes.subscription_period_number` + backfill) run once before deploy.
+   An existing database needs `migrations/0001_waffo.sql` (Waffo order columns, `prompt_history.conversion_id`, `moderation_checks`, `waffo_payments`), `migrations/0002_waffo_refund_period.sql` (`credit_codes.subscription_period_number` + backfill), and `migrations/0006_guest_global_daily.sql` (`quota_reservations.daily_bucket`, `pending_quota_rollbacks.daily_bucket`) run once before deploy.
 2. Waffo's Test store and product IDs are in `wrangler.toml`. Put the resulting `database_id` and Dodo Test Mode product IDs (`DODO_PRODUCT_ID_CREDITS_200`, `DODO_PRODUCT_ID_PRO_MONTHLY`) in `wrangler.toml`. `DODO_ENVIRONMENT` is locked to `"test"` in this build.
 3. Set secrets via Wrangler (never commit secrets):
    ```bash

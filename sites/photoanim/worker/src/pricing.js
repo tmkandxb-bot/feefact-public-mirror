@@ -28,6 +28,7 @@ export const PLANS = Object.freeze({
 
 export const QUOTAS = Object.freeze({
   GUEST_LIFETIME_LIMIT: 1,
+  GUEST_GLOBAL_DAILY_LIMIT: 200,              // all guest conversions combined, UTC day
   FREE_DAILY_LIMIT: 5,
   PRO_MONTHLY_LIMIT: 1000,                   // conversions per billing period (owner decision 2026-11-29; was unlimited)
   FREE_BATCH_MAX: 1,
