@@ -38,6 +38,14 @@ summary{cursor:pointer;font-weight:600;font-size:15px}
 .small{font-size:13px;color:var(--mut)}
 footer.site{border-top:1px solid var(--line);padding:22px 16px;text-align:center;color:var(--mut);font-size:13px}
 .err{color:#b3261e;font-size:13px}
+.prop-card{border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0}
+#netWorth.neg{color:#b3261e}
+#paywall{margin-top:18px;padding:16px;border:1px solid #9fb3c9;border-radius:10px;background:#f3f7fb}
+.pw-lead{margin:0 0 10px}
+.pw-payrow{margin-top:12px;padding-top:0;border-top:0}
+.pw-msg{margin:10px 0 0}
+.pw-msg.err{color:#b3261e}
+.clear-status{margin:10px 0 0}
 /* --- Homepage conversion sections (2026-11-22 redesign) --- */
 .trustbar{background:#123c63;color:#dcebfb;text-align:center;font-size:13.5px;padding:8px 12px;letter-spacing:.01em}
 .hero{background:linear-gradient(135deg,#0d2137 0%,#0b5cad 88%);color:#fff}

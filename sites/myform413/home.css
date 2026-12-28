@@ -146,6 +146,8 @@ footer.site.hp-foot{background:#071a33;color:#9fb6cf;border-top:0}
 .hp-wizard .progress span.done{background:#d5f1ed;color:#0a6f66}
 .hp-wizard .card{border-color:var(--hp-line);border-radius:14px;padding:34px 36px 32px;box-shadow:0 10px 30px rgba(11,37,69,.08)}
 .hp-wizard .card h2{font-size:24px;line-height:1.25;letter-spacing:-.01em;color:var(--hp-navy);margin:0 0 6px;padding-bottom:14px;border-bottom:1px solid var(--hp-line);position:relative}
+.hp-wizard .card h2.contingent-h{margin-top:30px}
+.hp-guide-list{line-height:1.9;font-size:16px;padding-left:20px}
 .hp-wizard .card h2::after{content:"";position:absolute;left:0;bottom:-1px;width:56px;height:3px;border-radius:2px;background:var(--hp-teal)}
 .hp-wizard .card h2+.small{margin:12px 0 0;font-size:14px}
 .hp-wizard label{font-size:14.5px;font-weight:650;color:var(--hp-ink);margin:20px 0 0;line-height:1.4}
