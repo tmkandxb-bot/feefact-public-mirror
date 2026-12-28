@@ -4,12 +4,15 @@ import { baseExample, exceptions, highValueSales, referralFee, standardCategorie
 
 const description = "TikTok Shop's US referral fee from the official table: 6% for most categories, 5% for five fine-jewelry sub-categories and Pre-Owned. UK and EU: 9%.";
 
-const title = "TikTok Shop Referral Fee by Category: Official Rates";
+const title = "TikTok Shop Official Category Referral Fee Rates";
+const heading = "Official TikTok Shop Referral Fee by Category";
 
 export const metadata: Metadata = {
   title,
   description,
   alternates: { canonical: "https://feefact.com/tiktok-shop-referral-fee/" },
+  openGraph: { title, description, url: "https://feefact.com/tiktok-shop-referral-fee/" },
+  twitter: { title },
 };
 
 const link = "font-semibold text-indigo-700 underline";
@@ -48,8 +51,9 @@ export default function ReferralFeePage() {
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
   return <main className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
-    <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
+    <h1 className="text-4xl font-bold tracking-tight">{heading}</h1>
     <p className="mt-5 text-lg text-slate-600">The US referral fee by category, how the fee base is worked out, and the UK and EU rates, taken only from TikTok Shop&apos;s own published pages.</p>
+    <p className="mt-4 text-sm leading-relaxed text-slate-600 intent-split">This page is the official category referral-fee table and fee-base rules. For the full seller fee stack, open <a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-fees/">TikTok Shop 2026 full seller fee stack</a>. If a payout deducted more than 6%, use <a className="font-semibold text-indigo-700 underline" href="/why-tiktok-shop-deducted-more-than-6-percent/">why a TikTok Shop payout deducted more than 6%</a>.</p>
     <p className="mt-3 text-sm text-slate-500">Maintained by FeeFact · We re-verify rates monthly · Rates last verified: {verifiedOn}</p>
 
     <p className="mt-6 font-semibold leading-relaxed">The short answer: the US referral fee is {percent(us.standard)} for most categories, {percent(us.jewelryAndPreOwned)} for five fine-jewelry sub-categories and for Pre-Owned. Until {promo.through}, the portion of an eligible product’s referral fee base above its category threshold is charged {percent(promo.rate)} in the listed high-value categories. The UK and EU charge {percent(uk.standard)}.</p>
@@ -149,10 +153,10 @@ export default function ReferralFeePage() {
       <strong>Related FeeFact tools</strong>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <a className="block rounded-xl border p-4 hover:border-slate-900" href="/"><h3 className="font-semibold">Profit Calculator</h3><p className="mt-1 text-sm text-slate-500">Stack every fee and see what you keep, per sale and per month.</p></a>
-        <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fee-changes/"><h3 className="font-semibold">Fee Change Log</h3><p className="mt-1 text-sm text-slate-500">Every verified fee change, dated, with its official source.</p></a>
-        <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fees/"><h3 className="font-semibold">All TikTok Shop Fees</h3><p className="mt-1 text-sm text-slate-500">The full breakdown of every fee a seller pays.</p></a>
+        <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fee-changes/"><h3 className="font-semibold">TikTok Shop 2026 verified fee change log</h3><p className="mt-1 text-sm text-slate-500">Every verified fee change, dated, with its official source.</p></a>
+        <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fees/"><h3 className="font-semibold">TikTok Shop 2026 full seller fee stack</h3><p className="mt-1 text-sm text-slate-500">The full breakdown of every fee a seller pays.</p></a>
       </div>
-      <p className={note}>More: <a className="underline" href="/tiktok-shop-new-seller-referral-fee/">New Seller Referral Fee</a> · <a className="underline" href="/tiktok-shop-refund-fee/">Refund Fee</a> · <a className="underline" href="/tiktok-shop-shipping-fees/">Shipping Fees</a> · <a className="underline" href="/tiktok-shop-settlement-checker/">Settlement Checker</a> · <a className="underline" href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a className="underline" href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a className="underline" href="/tiktok-shop-affiliate-commission/">Affiliate Commission</a> · <a className="underline" href="/how-to-check-tiktok-shop-settlement/">How to check your settlement</a> · <a className="underline" href="/tiktok-shop-live-auction-fees/">LIVE Auction Fees</a> · <a className="underline" href="/tiktok-shop-co-funded-shipping-discount-fees/">Free Shipping &amp; Discount Fees</a> · <a className="underline" href="/tiktok-shop-reserve-policy-payout-hold/">Reserve Policy &amp; Payout Holds</a></p>
+      <p className={note}>More: <a className="underline" href="/tiktok-shop-new-seller-referral-fee/">TikTok Shop new-seller promo eligibility</a> · <a className="underline" href="/tiktok-shop-refund-fee/">TikTok Shop refund administration fee</a> · <a className="underline" href="/tiktok-shop-shipping-fees/">TikTok Shop outbound shipping fees</a> · <a className="underline" href="/tiktok-shop-settlement-checker/">Settlement Checker</a> · <a className="underline" href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a className="underline" href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a className="underline" href="/tiktok-shop-affiliate-commission/">Affiliate Commission</a> · <a className="underline" href="/how-to-check-tiktok-shop-settlement/">How to check your settlement</a> · <a className="underline" href="/tiktok-shop-live-auction-fees/">LIVE Auction Fees</a> · <a className="underline" href="/tiktok-shop-co-funded-shipping-discount-fees/">Free Shipping &amp; Discount Fees</a> · <a className="underline" href="/tiktok-shop-reserve-policy-payout-hold/">Reserve Policy &amp; Payout Holds</a></p>
     </div>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
   </main>;

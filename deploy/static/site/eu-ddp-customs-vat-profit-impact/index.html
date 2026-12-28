@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EU DDP Customs Duty, VAT & Cross-Border Profit</title>
+<meta name="description" content="How the EU&#x27;s €3/item customs duty (July 1, 2026), €2/item Union Handling Fee (November 1, 2026), VAT, and postal DDP rules erode cross-border seller margins when duties are uncollected at checkout.">
+<link rel="canonical" href="https://feefact.com/eu-ddp-customs-vat-profit-impact/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="FeeFact">
+<meta property="og:title" content="EU DDP Customs Duty, VAT & Cross-Border Profit">
+<meta name="twitter:title" content="EU DDP Customs Duty, VAT & Cross-Border Profit">
+<meta property="og:description" content="How the EU&#x27;s €3/item customs duty (July 1, 2026), €2/item Union Handling Fee (November 1, 2026), VAT, and postal DDP rules erode cross-border seller margins when duties are uncollected at checkout.">
+<meta property="og:url" content="https://feefact.com/eu-ddp-customs-vat-profit-impact/">
+<meta property="og:image" content="https://feefact.com/assets/og-default.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://feefact.com/assets/og-default.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='44' font-family='Arial' font-size='36' font-weight='bold' fill='%2325f4ee' text-anchor='middle'%3EF%3C/text%3E%3C/svg%3E">
+<style>
+  :root{--ink:#111;--mut:#666;--line:#e5e5e5;--accent:#fe2c55;--ok:#0a7d3b;--bg:#fafafa;--card:#fff}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  .wrap{max-width:880px;margin:0 auto;padding:24px 16px 64px}
+  h1{font-size:28px;line-height:1.2;margin:8px 0 6px} h2{font-size:21px;margin:28px 0 6px} h3{font-size:17px}
+  .sub{color:var(--mut);margin:0 0 4px}.verified{font-size:13px;color:var(--ok);margin-bottom:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px}@media(max-width:640px){.grid{grid-template-columns:1fr}}
+  label{font-size:13px;font-weight:600;display:block;margin-bottom:6px}
+  input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-family:inherit}
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  td,th{padding:7px 6px;border-bottom:1px dashed var(--line);text-align:left;vertical-align:top} td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .big{font-size:30px;font-weight:800}.pos{color:var(--ok)}.neg{color:var(--accent)}
+  .note{font-size:13px;color:var(--mut);line-height:1.55}
+  .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:14px}
+  .tablewrap table{min-width:640px}
+  .scrollhint{display:none;font-size:12px;color:var(--mut);margin:10px 0 0}
+  @media(max-width:700px){.scrollhint{display:block}}
+  .badge{display:inline-block;border-radius:999px;background:#fffbeb;color:#92400e;border:1px solid #fde68a;padding:3px 10px;font-size:12px;font-weight:700}
+  .pbadge{display:inline-block;border-radius:999px;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;padding:3px 10px;font-size:12px;font-weight:700}
+  .warncard{background:#fffbeb;border:1px solid #fde68a;border-radius:14px;padding:20px;margin-bottom:18px}
+  .eyebrow{font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#4338ca;margin:0 0 4px}
+  .sitehead{position:sticky;top:0;z-index:60;background:#111;color:#fff;box-shadow:0 1px 6px rgba(0,0,0,.18)}
+  .headin{max-width:880px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .wordmark{color:#fff;text-decoration:none;font-weight:800;font-size:19px;display:flex;align-items:center;gap:8px}
+  .flogo{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;background:#000;border:1px solid #3a3a3a;color:#25f4ee;font-size:16px;font-weight:800}
+  .mainnav{display:flex;gap:16px;flex:1;flex-wrap:wrap}
+  .mainnav a{color:#ddd;text-decoration:none;font-size:14.5px}
+  .mainnav a:hover{color:#fff;text-decoration:underline}
+  .vbadge{color:#111;background:#25f4ee;text-decoration:none;font-size:12.5px;font-weight:700;padding:5px 11px;border-radius:999px;white-space:nowrap}
+  @media(max-width:640px){.headin{gap:10px}.mainnav{order:3;flex-basis:100%}}
+  .sitefoot{border-top:1px solid var(--line);margin-top:36px;padding-top:16px}
+  .sitefoot p{margin:0 0 8px}
+  .quick{font-size:16px;line-height:1.55;margin:0 0 16px}
+  .relgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:10px}@media(max-width:700px){.relgrid{grid-template-columns:1fr}}
+  .relcard{display:block;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff;text-decoration:none;color:var(--ink)}
+  .relcard:hover{border-color:var(--ink)}
+  .relcard h3{margin:0 0 4px;font-size:15px}
+  .relcard p{margin:0;font-size:13px;color:var(--mut);line-height:1.45}
+  table.zebra tbody tr:nth-child(even) td{background:#fafafa}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"EU DDP Customs Duty, VAT & Cross-Border Profit","description":"How the EU's €3/item customs duty (July 1, 2026), €2/item Union Handling Fee (November 1, 2026), VAT, and postal DDP rules erode cross-border seller margins when duties are uncollected at checkout.","mainEntityOfPage":"https://feefact.com/eu-ddp-customs-vat-profit-impact/","datePublished":"2026-12-26","dateModified":"2026-12-26","author":{"@type":"Organization","name":"FeeFact"},"publisher":{"@type":"Organization","name":"FeeFact"}}</script>
+</head>
+<body>
+<header class="sitehead">
+  <div class="headin">
+    <a class="wordmark" href="/"><span class="flogo">F</span>FeeFact</a>
+    <nav class="mainnav">
+      <a href="/">Calculator</a>
+      <a href="/tiktok-shop-settlement-checker/">Settlement Checker</a>
+      <a href="/tiktok-shop-fee-changes/">Fee Changes</a>
+      <a href="/guides/">Guides</a>
+      <a href="/pricing/">Pricing</a>
+    </nav>
+    <a class="vbadge" href="/tiktok-shop-fee-changes/">✓ Rates verified Dec 4, 2026</a>
+  </div>
+</header>
+<div class="wrap">
+<p class="eyebrow">Cross-Border EU Customs &amp; Margin Guide</p>
+<h1>How EU DDP Customs Duty and VAT Hit Seller Profit</h1>
+<p class="note intent-split">This page is EU customs duty, VAT and DDP profit impact. Destination-market referral rates for China-based sellers are on <a href="/tiktok-shop-cross-border-seller-fees/">TikTok Shop cross-border seller market rates</a>. Outbound shipping who-pays math is on <a href="/tiktok-shop-shipping-fees/">TikTok Shop outbound shipping fees</a>.</p>
+<p class="sub">When your checkout does not collect EU customs duties and VAT upfront, shipping under prepaid DDP shifts every euro of the new EU fixed fees, import VAT, and carrier handling charges directly onto your margin.</p>
+<p class="verified">Official EU &amp; postal rules verified: 2026-12-23 · Sources: EUR-Lex, European Commission TAXUD, Your Europe, German/Irish/Dutch Customs, USPS, SingPost, Royal Mail</p>
+<p class="quick">The short answer: for B2C distance-sales parcels with intrinsic value up to €150, official EU fixed charges are now <strong>€5 per declaration line item</strong> (€3 temporary customs duty since July 1, 2026 + €2 permanent Union Handling Fee since November 1, 2026), stacked on top of destination VAT (17%–27% standard rates across EU-27) and carrier DDP fees. Consignments above €150 do not pay the €3 flat duty (normal TARIC rates apply) but still pay the €2/item Union Handling Fee.</p>
+
+<div class="card">
+<span class="pbadge">Official EU Rules · Verified 2026-12-23</span>
+<h2 style="margin-top:10px">Official EU customs, handling fee, PID &amp; VAT timeline</h2>
+<p>These are enacted EU legal rules — not proposals. Each line below cites primary EU legislation or official European Commission guidance verified on 2026-12-23.</p>
+<p class="scrollhint">Scroll horizontally to see all columns →</p>
+<div class="tablewrap">
+<table class="zebra">
+<caption class="sr-only">Official EU cross-border B2C customs and VAT rules</caption>
+<thead><tr><th scope="col">Effective date</th><th scope="col">Rule / Charge</th><th scope="col">Scope &amp; official mechanics</th><th scope="col">Primary source</th></tr></thead>
+<tbody>
+<tr><th scope="row">July 1, 2021</th><td><strong>Import VAT on all goods &amp; IOSS</strong></td><td>No import VAT exemption exists regardless of value. Standard VAT rates across EU-27 range from <strong>17% (Luxembourg) to 27% (Hungary)</strong> (reduced/zero rates vary by product). IOSS currently covers consignments <strong>≤ €150</strong> only: VAT collected at checkout, filed monthly, exempt from import VAT at border.</td><td><a href="https://taxation-customs.ec.europa.eu/news/commission-welcomes-council-agreement-removing-eur150-threshold-vat-import-one-stop-shop-2026-11-09_en" target="_blank" rel="noreferrer">TAXUD</a> · <a href="https://europa.eu/youreurope/business/finance-and-tax/vat/vat-rules-rates/index_en.htm" target="_blank" rel="noreferrer">Your Europe</a></td></tr>
+<tr><th scope="row">July 1, 2026 –<br>July 1, 2028</th><td><strong>€3 / item temporary customs duty (€150 exemption abolished)</strong></td><td>Applies to B2C distance-sales consignments with intrinsic value <strong>≤ €150</strong> (intrinsic value excludes separately stated shipping and insurance). Charged <strong>per declaration line item</strong> (same tariff code, description, and origin): e.g., 5 T-shirts = €3 (1 item); 1 T-shirt + 1 watch = €6 (2 items). H6/H7 may group same 6-digit HS items; H1 splits by 10-digit TARIC. Cannot be reclaimed via declaration invalidation on returns after release.</td><td><a href="https://eur-lex.europa.eu/eli/reg/2026/382/oj/eng" target="_blank" rel="noreferrer">Reg. 2026/382</a> · <a href="https://taxation-customs.ec.europa.eu/news/guidance-and-legal-text-temporary-flat-fee-low-value-imports-which-will-apply-until-1-july-2028-2026-06-08_en" target="_blank" rel="noreferrer">TAXUD FAQ</a></td></tr>
+<tr><th scope="row">November 1, 2026</th><td><strong>€2 / item Union Handling Fee (UHF)</strong></td><td>Permanent (non-temporary), <strong>non-refundable</strong> fee of <strong>€2 per declaration line item</strong> on distance-sales imports of <strong>all values</strong> (including consignments &gt; €150). Combined with the €3 duty, consignments ≤ €150 pay <strong>€5/line</strong>; consignments &gt; €150 pay normal TARIC ad valorem duty + €2/line UHF. Enters the VAT taxable base when charged to the buyer at sale under IOSS.</td><td><a href="https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202602152" target="_blank" rel="noreferrer">Reg. 2026/2152</a> · <a href="https://taxation-customs.ec.europa.eu/document/download/053e5b4e-f0be-4f20-9a23-3e3b659a6676_en?filename=Customs%20Guidance%20on%20EUR%203%20customs%20duty.pdf" target="_blank" rel="noreferrer">Guidance PDF</a></td></tr>
+<tr><th scope="row">November 1, 2026</th><td><strong>Mandatory Product Identifiers (PID)</strong></td><td>Distance-sales imports must declare Product Identifiers (voluntary from July 1, 2026). Royal Mail specifies M-PID and NS-PID are mandatory (S-PID optional; gifts ≤ €45 exempt). USPS warns parcels missing required PIDs may be refused, returned to sender, or penalized.</td><td><a href="https://taxation-customs.ec.europa.eu/news/guidance-and-legal-text-temporary-flat-fee-low-value-imports-which-will-apply-until-1-july-2028-2026-06-08_en" target="_blank" rel="noreferrer">TAXUD</a> · <a href="https://postalpro.usps.com/mnt/glusterfs/2026-10/INFORMATIONAL%20-%20European%20Union%20Requirements%20for%20Product%20Identifiers%20Effective%20November%201%202026.pdf" target="_blank" rel="noreferrer">USPS PDF</a></td></tr>
+<tr><th scope="row">July 1, 2028</th><td><strong>Planned IOSS €150 threshold removal &amp; tariff transition</strong></td><td>EU Council agreed (Nov 2026) to remove the €150 IOSS ceiling from July 1, 2028 (pending European Parliament re-consultation and formal adoption). The €3 flat duty transitions to normal TARIC rates unless extended by Commission proposal.</td><td><a href="https://taxation-customs.ec.europa.eu/news/commission-welcomes-council-agreement-removing-eur150-threshold-vat-import-one-stop-shop-2026-11-09_en" target="_blank" rel="noreferrer">TAXUD 2026-11</a></td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Note on private gifts: Private C2C gifts valued at ≤ €45 remain exempt from import duties and taxes when qualifying conditions are met (German Customs). Commercial B2C orders do not qualify.</p>
+</div>
+
+<div class="warncard" id="official-vs-community">
+<span class="badge">Official Policy vs. Community Report</span>
+<h2 style="margin-top:10px">What EU law actually requires vs. what is not published officially</h2>
+<p>Seller forums frequently summarize late-2026 shipping friction as &quot;the EU now mandates DDP on every small parcel.&quot; Here is the exact boundary between verified official publications and items that remain <strong>unspecified / not published</strong> by EU authorities:</p>
+<ul>
+<li><strong>EU-wide blanket DDP mandate — Not published by EU authorities:</strong> Reviewed EU regulations and TAXUD guidance define the <em>declarant and customs debtor</em> hierarchy (IOSS holder → Special Arrangements user → indirect customs representative of the importer → consumer only in rare cases), not a blanket EU-wide DDP mandate. Under <a href="https://academy.iccwbo.org/incoterms/article/incoterms-2020-dap-or-ddp/" target="_blank" rel="noreferrer">ICC Incoterms 2020</a>, DAP puts import clearance on the buyer while DDP puts it on the seller. In practice, whether DDP is mandatory depends on the <strong>destination postal operator and carrier lane</strong>.</li>
+<li><strong>Unpaid postal parcels returned by Germany — German official notice not verified:</strong> USPS officially confirmed suspending commercial parcel services to Germany starting November 14, 2026 due to strict DDP enforcement, and community sellers report unpaid postal parcels being returned. However, no official German Customs or Deutsche Post return-policy notice was verifiable as of 2026-12-23.</li>
+<li><strong>USPS Germany commercial suspension end date — Not published:</strong> USPS's December 1, 2026 notice estimates a drop-ship DDP solution &quot;within 90 days&quot; without a confirmed lifting date.</li>
+<li><strong>Uniform carrier DDP or DDU clearance fee — Not published:</strong> Fees vary by carrier and DDP vendor (e.g., Royal Mail publishes 50p Ireland / £1.00 rest of EU for PDDP; USPS charges no USPS DDP fee itself but its DDP provider Zonos includes a fee in quotes; Ireland Revenue's €10 DDU admin fee example is explicitly marked illustrative).</li>
+<li><strong>Post-July 1, 2028 €3 extension &amp; warehouse UHF discount — Not published:</strong> The Commission &quot;may propose&quot; extending the €3 duty if the EU Customs Data Hub is not ready, and the lower UHF amount for EU customs-warehouse distance sales from July 1, 2028 has not yet been set.</li>
+</ul>
+</div>
+
+<div class="card" id="postal-ddp-readiness">
+<span class="pbadge">Verified Carrier &amp; Customs Notices</span>
+<h2 style="margin-top:10px">Why postal DDP readiness is fragmented across Europe</h2>
+<p>Small sellers are caught in the middle because major origin posts have rolled out DDP only on select EU lanes while other destination posts still require DDU or have suspended commercial non-DDP streams.</p>
+<p class="scrollhint">Scroll horizontally to see all columns →</p>
+<div class="tablewrap">
+<table class="zebra">
+<caption class="sr-only">Verified postal operator and customs notices on EU DDP</caption>
+<thead><tr><th scope="col">Carrier / Authority</th><th scope="col">Notice date</th><th scope="col">Verified official status</th><th scope="col">Source</th></tr></thead>
+<tbody>
+<tr><th scope="row">USPS (Germany)</th><td>Nov 13, 2026</td><td>Suspended commercial parcel services to Germany effective <strong>November 14, 2026</strong> (Commercial ePacket, PMI/PMEI Presort &amp; Dropship, IPA Packets &amp; M-bags) citing German customs' strict DDP enforcement. Only GSS, Click-N-Ship, or retail USPS DDP remains available; solution estimated within 90 days.</td><td><a href="https://postalpro.usps.com/mnt/glusterfs/2026-11/INFORMATIONAL%20Industry%20Alert_Germany%20Commercial%20Suspension.pdf" target="_blank" rel="noreferrer">USPS PDF</a></td></tr>
+<tr><th scope="row">USPS (EU-wide)</th><td>Dec 1, 2026 &amp; current</td><td>Requires USPS DDP (DDU unavailable) for 16 EU/related destinations (AT, BE, DK, EE, FI, DE, IT, MT, MC, NL, LU, PT, SK, ES, SE, FR &amp; territories). Explicitly notes unlisted EU countries may lack DDP capability and still require DDU. USPS charges no DDP service fee itself, but its DDP provider (Zonos) charges a fee included in the quote.</td><td><a href="https://postalpro.usps.com/mnt/glusterfs/2026-12/INFORMATIONAL%20-%20REMINDER%20-%20Delivered%20Duty%20Paid%20(DDP)%20Mandated%20Countries.pdf" target="_blank" rel="noreferrer">Reminder PDF</a> · <a href="https://www.usps.com/international/prepaid-import-duties.htm" target="_blank" rel="noreferrer">USPS Guide</a></td></tr>
+<tr><th scope="row">SingPost</th><td>Oct 28, 2026</td><td>Effective <strong>November 1, 2026</strong>, shifted commercial EU parcels to DDP for 16 destinations. The remaining 11 EU member states (BG, HR, CZ, EL, HU, IE, LV, LT, PL, RO, SI) remain on prior arrangements until their postal operators are ready.</td><td><a href="https://www.singpost.com/corporate/media-centre/singpost-streamlines-shipping-eu-new-customs-requirements-take-effect" target="_blank" rel="noreferrer">SingPost</a></td></tr>
+<tr><th scope="row">Royal Mail</th><td>Nov 2026 &amp; current</td><td>Offers PDDP or DDU &quot;provided one or either option is accepted by the receiving country.&quot; Published PDDP handling fee: <strong>50p</strong> (Ireland), <strong>£1.00</strong> (rest of EU). LU, ES, and EE PDDP capped at ≤ €150. Incomplete data may cause DDU delivery or return to the UK if DDU is not available.</td><td><a href="https://www.royalmail.com/business/international/guide/delivered-duties-paid-ioss/pddp" target="_blank" rel="noreferrer">PDDP Guide</a> · <a href="https://app.serviceinfo.royalmail.com/e/es?s=90329847&amp;e=92977" target="_blank" rel="noreferrer">Nov Notice</a></td></tr>
+<tr><th scope="row">German &amp; Irish Customs</th><td>Jun–Nov 2026</td><td>German Customs (Zoll) confirms €3/category (from July 1, 2026) + €2/category UHF (from November 1, 2026, all values), noting carriers typically clear and advance taxes unless the shop handles VAT via IOSS. Ireland Revenue confirms shipping, handling, and insurance enter the VAT base and €3×2 + €2×2 applies on a 2-item ≤ €150 parcel.</td><td><a href="https://www.zoll.de/EN/Private-individuals/Postal_consignments_internet_order/Shipments-from-a-non-EU-country/Duties-and-taxes/duties-and-taxes_node.html" target="_blank" rel="noreferrer">Zoll</a> · <a href="https://www.revenue.ie/en/customs/individuals/union-handling-fee/how-the-fee-applies.aspx" target="_blank" rel="noreferrer">Revenue.ie</a></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" id="profit-impact-model">
+<span class="badge">Illustrative Example · Official EU Fixed Fees + Destination VAT</span>
+<h2 style="margin-top:10px">Worked profit impact: uncollected DDP vs. checkout-collected IOSS/DDP</h2>
+<p>Suppose a seller ships a single-line <strong>€35.00</strong> order (≤ €150) to <strong>Germany (19% standard VAT)</strong> with illustrative assumptions of €12.00 COGS, €8.00 actual outbound shipping, a 3% payment processing fee, and an illustrative €1.50 carrier DDP processing fee. Official EU fixed charges are <strong>€5.00</strong> (€3.00 temporary duty + €2.00 UHF). Replace the 19% VAT rate with your actual EU destination rate (17%–27% standard) and your carrier's real DDP fee.</p>
+<p class="scrollhint">Scroll horizontally to see all columns →</p>
+<div class="tablewrap">
+<table class="zebra">
+<caption class="sr-only">Illustrative comparison of uncollected DDP, checkout-collected IOSS/DDP, and all-in repriced EU orders</caption>
+<thead><tr><th scope="col">Line item (Illustrative Example)</th><th scope="col" class="n">A. Uncollected DDP<br>(Seller absorbs)</th><th scope="col" class="n">B. Collected at checkout<br>(IOSS / DDP)</th><th scope="col" class="n">C. All-in repriced<br>(Target same profit)</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight:400">Item price (intrinsic value)</th><td class="n">€35.00</td><td class="n">€35.00</td><td class="n">€62.52</td></tr>
+<tr><th scope="row" style="font-weight:400">Total paid by buyer at checkout</th><td class="n">€35.00</td><td class="n">€57.12</td><td class="n">€62.52</td></tr>
+<tr><th scope="row" style="font-weight:400">EU fixed charges (€3 duty + €2 UHF, 1 line)</th><td class="n">-€5.00</td><td class="n">Pass-through (€5.00)</td><td class="n">-€5.00</td></tr>
+<tr><th scope="row" style="font-weight:400">Destination VAT (19% Germany example)</th><td class="n">-€9.12</td><td class="n">Pass-through (€9.12)</td><td class="n">-€14.35</td></tr>
+<tr><th scope="row" style="font-weight:400">Carrier DDP fee (illustrative assumption)</th><td class="n">-€1.50</td><td class="n">-€1.50</td><td class="n">-€1.50</td></tr>
+<tr><th scope="row" style="font-weight:400">Actual outbound shipping &amp; COGS</th><td class="n">-€20.00</td><td class="n">-€20.00</td><td class="n">-€20.00</td></tr>
+<tr><th scope="row" style="font-weight:400">Payment processing fee (3% illustrative)</th><td class="n">-€1.05</td><td class="n">-€1.71</td><td class="n">-€1.88</td></tr>
+<tr><th scope="row">Seller net profit</th><td class="n"><strong class="neg">-€1.67</strong></td><td class="n"><strong class="pos">€19.79</strong></td><td class="n"><strong class="pos">€19.79</strong></td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Illustrative calculation basis: VAT taxable base = item price + shipping in customs value (€8.00) + €5.00 EU fixed charges, reflecting TAXUD Guidance §9.2 and Ireland Revenue's note that shipping, handling, and UHF enter the VAT base. In Scenario A, shipping an already-paid €35.00 order DDP out of pocket turns a healthy product into a <strong>-€1.67 net loss</strong>. In Scenario C, matching Scenario B's €19.79 net profit with an all-in sticker price requires raising the EU price from €35.00 to <strong>€62.52</strong>.</p>
+
+<h3 id="eu-ddp-calculator">Run your own numbers (same formula as the worked example)</h3>
+<p class="note" style="font-size:14.5px;color:#111">Defaults reproduce the table above exactly: Scenario A net -€1.67, Scenario B net €19.79, all-in price €62.52 with net €19.79. The all-in solver assumes a ≤ €150 consignment (€5.00 fixed per declaration line) and rounds the sticker price up to the next cent. Runs entirely in your browser.</p>
+<div class="grid">
+<div><label for="ddp-item">Item price (€)</label><input id="ddp-item" type="number" step="0.01" min="0" value="35"></div>
+<div><label for="ddp-lines">Declaration lines</label><input id="ddp-lines" type="number" step="1" min="1" value="1"></div>
+<div><label for="ddp-cogs">COGS (€)</label><input id="ddp-cogs" type="number" step="0.01" min="0" value="12"></div>
+<div><label for="ddp-shipcost">Actual outbound shipping (€)</label><input id="ddp-shipcost" type="number" step="0.01" min="0" value="8"></div>
+<div><label for="ddp-shipcharge">Shipping charged to buyer in Scenario B (€)</label><input id="ddp-shipcharge" type="number" step="0.01" min="0" value="8"></div>
+<div><label for="ddp-vat">Destination VAT rate (%)</label><input id="ddp-vat" type="number" step="0.1" min="0" value="19"></div>
+<div><label for="ddp-pay">Payment processing fee (%)</label><input id="ddp-pay" type="number" step="0.1" min="0" value="3"></div>
+<div><label for="ddp-carrier">Carrier DDP fee (€, illustrative)</label><input id="ddp-carrier" type="number" step="0.01" min="0" value="1.50"></div>
+</div>
+<p class="scrollhint">Scroll horizontally to see all columns →</p>
+<div class="tablewrap">
+<table class="zebra" aria-live="polite">
+<thead><tr><th scope="col">Result</th><th scope="col" class="n">A. Uncollected DDP</th><th scope="col" class="n">B. Collected at checkout</th><th scope="col" class="n">C. All-in repriced</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight:400">Item / all-in price</th><td class="n" id="out-a-price">€35.00</td><td class="n" id="out-b-price">€35.00</td><td class="n" id="out-c-price">€62.52</td></tr>
+<tr><th scope="row" style="font-weight:400">Total paid by buyer</th><td class="n" id="out-a-buyer">€35.00</td><td class="n" id="out-b-buyer">€57.12</td><td class="n" id="out-c-buyer">€62.52</td></tr>
+<tr><th scope="row" style="font-weight:400">EU fixed charges</th><td class="n" id="out-a-fixed">-€5.00</td><td class="n" id="out-b-fixed">Pass-through (€5.00)</td><td class="n" id="out-c-fixed">-€5.00</td></tr>
+<tr><th scope="row" style="font-weight:400">Destination VAT</th><td class="n" id="out-a-vat">-€9.12</td><td class="n" id="out-b-vat">Pass-through (€9.12)</td><td class="n" id="out-c-vat">-€14.35</td></tr>
+<tr><th scope="row">Seller net profit</th><td class="n" id="out-a-net"><strong class="neg">-€1.67</strong></td><td class="n" id="out-b-net"><strong class="pos">€19.79</strong></td><td class="n" id="out-c-net"><strong class="pos">€19.79</strong></td></tr>
+</tbody>
+</table>
+</div>
+<p class="note" id="ddp-calc-note">VAT taxable base = item price + shipping in customs value + EU fixed charges. Above €150 intrinsic value the €3 flat duty no longer applies (normal TARIC rates apply instead, not modelled here); only the €2/item Union Handling Fee is included.</p>
+
+<h3 id="multi-line-shock">Multi-line parcel shock: why 3 SKUs cost €15 in fixed EU charges alone</h3>
+<p>Because both the €3 temporary duty and €2 UHF are assessed <strong>per declaration line item</strong> (not per parcel), a €45.00 uncollected-DDP order (illustrative COGS €15.00, shipping €8.00, 19% Germany VAT example) loses an extra <strong>€5.95</strong> (€5.00 fixed EU fee + €0.95 VAT on that fee) for every additional tariff line in the box:</p>
+<p class="scrollhint">Scroll horizontally to see all columns →</p>
+<div class="tablewrap">
+<table class="zebra">
+<caption class="sr-only">Illustrative multi-line declaration impact on a EUR 45 uncollected DDP parcel</caption>
+<thead><tr><th scope="col">Declaration lines (≤ €150 parcel)</th><th scope="col" class="n">€3 duty + €2 UHF</th><th scope="col" class="n">19% VAT (example)</th><th scope="col" class="n">Total seller DDP cost</th><th scope="col" class="n">Seller net profit</th></tr></thead>
+<tbody>
+<tr><th scope="row">1 line item</th><td class="n">€5.00</td><td class="n">€11.02</td><td class="n">€17.52</td><td class="n"><strong>€3.13</strong></td></tr>
+<tr><th scope="row">2 line items</th><td class="n">€10.00</td><td class="n">€11.97</td><td class="n">€23.47</td><td class="n"><strong class="neg">-€2.82</strong></td></tr>
+<tr><th scope="row">3 line items</th><td class="n">€15.00</td><td class="n">€12.92</td><td class="n">€29.42</td><td class="n"><strong class="neg">-€8.77</strong></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" id="seller-checklist">
+<h2 style="margin-top:0">5-step operational checklist before shipping to the EU</h2>
+<p class="note">Operational workflow guidance for sellers — confirm legal/tax filing obligations with a qualified customs broker or EU VAT advisor.</p>
+<ol>
+<li><strong>Audit your EU destinations against your carrier's DDP list:</strong> Check whether each EU country in your checkout requires DDP on your postal service (e.g., USPS's 16 DDP-mandated destinations and Germany commercial suspension, SingPost's 16 DDP destinations, or Royal Mail's PDDP/DDU matrix). Disable shipping to lanes where your checkout cannot collect duties and your carrier blocks DDU.</li>
+<li><strong>Collect VAT and duties at checkout instead of absorbing them silently:</strong> For consignments ≤ €150, register or use a marketplace/intermediary IOSS setup for VAT and pass through the €5/line EU fixed charges + carrier DDP fee transparently at checkout, or bake the full landed cost into EU-specific pricing.</li>
+<li><strong>Count declaration lines per order:</strong> Remember that 5 identical T-shirts under one tariff code count as 1 item (€5 fixed), whereas 3 distinct tariff lines count as 3 items (€15 fixed). Watch H6/H7 vs. H1 declaration splitting on mixed-SKU carts.</li>
+<li><strong>Include mandatory Product Identifiers (PID) and clean HS codes:</strong> Since November 1, 2026, missing PIDs (such as M-PID and NS-PID) can trigger postal refusal, return to sender, or penalties.</li>
+<li><strong>Re-price free-shipping thresholds and return buffers:</strong> Both the €2 UHF and (after release) the €3 temporary duty are non-refundable on standard B2C returns, so uncollected return losses compound quickly on low-AOV SKUs.</li>
+</ol>
+</div>
+
+<div class="card" id="official-sources">
+<h2 style="margin-top:0">Official sources verified on 2026-12-23</h2>
+<ul>
+<li><a href="https://eur-lex.europa.eu/eli/reg/2026/382/oj/eng" target="_blank" rel="noreferrer">Council Regulation (EU) 2026/382 (EUR-Lex)</a> — €3/item temporary customs duty on ≤ €150 B2C imports (July 1, 2026 – July 1, 2028).</li>
+<li><a href="https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=OJ:L_202602152" target="_blank" rel="noreferrer">Commission Delegated Regulation (EU) 2026/2152 (EUR-Lex)</a> — €2/item permanent Union Handling Fee from November 1, 2026.</li>
+<li><a href="https://taxation-customs.ec.europa.eu/document/download/053e5b4e-f0be-4f20-9a23-3e3b659a6676_en?filename=Customs%20Guidance%20on%20EUR%203%20customs%20duty.pdf" target="_blank" rel="noreferrer">European Commission TAXUD Customs Guidance PDF (Oct 5, 2026)</a>, <a href="https://taxation-customs.ec.europa.eu/news/guidance-and-legal-text-temporary-flat-fee-low-value-imports-which-will-apply-until-1-july-2028-2026-06-08_en" target="_blank" rel="noreferrer">TAXUD News &amp; FAQ (Jun 8, 2026)</a>, and <a href="https://trade.ec.europa.eu/access-to-markets/en/news/eu-applies-eu3-customs-duty-item-low-value-e-commerce-consignments" target="_blank" rel="noreferrer">Access2Markets (Jun 30, 2026)</a>.</li>
+<li><a href="https://taxation-customs.ec.europa.eu/news/commission-welcomes-council-agreement-removing-eur150-threshold-vat-import-one-stop-shop-2026-11-09_en" target="_blank" rel="noreferrer">TAXUD IOSS €150 Threshold Agreement (Nov 9, 2026)</a> &amp; <a href="https://europa.eu/youreurope/business/finance-and-tax/vat/vat-rules-rates/index_en.htm" target="_blank" rel="noreferrer">Your Europe EU-27 Standard VAT Rates (checked Jul 13, 2026)</a>.</li>
+<li><a href="https://postalpro.usps.com/mnt/glusterfs/2026-11/INFORMATIONAL%20Industry%20Alert_Germany%20Commercial%20Suspension.pdf" target="_blank" rel="noreferrer">USPS Germany Commercial Suspension Alert (Nov 13, 2026)</a>, <a href="https://postalpro.usps.com/mnt/glusterfs/2026-12/INFORMATIONAL%20-%20REMINDER%20-%20Delivered%20Duty%20Paid%20(DDP)%20Mandated%20Countries.pdf" target="_blank" rel="noreferrer">USPS DDP-Mandated Countries Reminder (Dec 1, 2026)</a>, <a href="https://www.singpost.com/corporate/media-centre/singpost-streamlines-shipping-eu-new-customs-requirements-take-effect" target="_blank" rel="noreferrer">SingPost EU DDP Transition (Oct 28, 2026)</a>, and <a href="https://www.royalmail.com/business/international/guide/delivered-duties-paid-ioss/pddp" target="_blank" rel="noreferrer">Royal Mail PDDP Guide</a>.</li>
+</ul>
+</div>
+
+<div class="card">
+<h2 style="margin-top:0">Frequently asked questions</h2>
+<h3>What EU fixed customs charges apply to low-value B2C parcels in late 2026?</h3><p>Two EU-level fixed charges are in force: a temporary €3 per item customs duty on B2C distance-sales consignments with intrinsic value up to €150 (effective July 1, 2026 through July 1, 2028 under Council Regulation (EU) 2026/382) and a permanent, non-refundable €2 per item Union Handling Fee on distance-sales imports of all values (effective November 1, 2026 under Commission Delegated Regulation (EU) 2026/2152). Together they total €5 per declaration line item on consignments up to €150, before destination VAT and any carrier DDP or clearance fee.</p>
+<h3>Does the EU legally mandate DDP (Delivered Duty Paid) on all small parcels?</h3><p>No blanket EU-wide DDP mandate is published in EU customs regulations. EU law defines who acts as declarant and customs debtor (IOSS holder first, then Special Arrangements user, then indirect customs representative of the importer, and the consumer only in rare cases). Whether DDP prepayment is mandatory depends on the destination country postal operator and your shipping channel — for example, USPS lists 16 EU and related destinations where DDP is required and DDU is no longer available, while noting that unlisted EU countries may continue to require DDU.</p>
+<h3>Why does uncollected checkout tax and duty hurt multi-SKU EU orders so severely?</h3><p>Because both the €3 temporary customs duty and the €2 Union Handling Fee are charged per declaration line item (distinct tariff classification, description, and origin), not per parcel. A €45 consignment up to €150 with 3 distinct item lines incurs €15 in fixed EU charges alone (€9 duty + €6 UHF), and those charges also enter the VAT taxable base. If you did not collect duties and VAT at checkout, every extra declaration line comes straight out of your gross margin.</p>
+<h3>Is the IOSS €150 threshold still in effect in 2026?</h3><p>Yes. In 2026, IOSS still covers only distance-sales consignments with intrinsic value up to €150. Although the EU Council agreed in November 2026 to remove the €150 IOSS threshold, the European Commission announced that the change will apply from July 1, 2028 and still requires European Parliament re-consultation and formal Council adoption.</p>
+<h3>Are the €3 EU customs duty and €2 Union Handling Fee refundable if a buyer returns the order?</h3><p>Under EU TAXUD guidance (sections 7.5 and 7.6), the €2 Union Handling Fee is non-refundable under nUCC Article 20(6), and for distance-sales goods up to €150 released for free circulation and later returned, the €3 customs duty can no longer be reclaimed by invalidating the customs declaration (general UCC Article 116 rules still apply, and Royal Mail PDDP explicitly states the €3 customs duty fee is not refundable).</p>
+<h3>Which postal services have published official EU DDP changes or suspensions?</h3><p>Verified carrier notices show uneven DDP readiness: USPS suspended commercial parcel services to Germany (such as Commercial ePacket, PMI/PMEI Dropship, and IPA) starting November 14, 2026 while allowing GSS, Click-N-Ship, and retail USPS DDP, and on December 1, 2026 reminded shippers that 16 EU and related destinations require DDP; SingPost transitioned commercial EU parcels to DDP across 16 destinations on November 1, 2026 while keeping prior arrangements for 11 member states; Royal Mail offers PDDP (50p Ireland, £1.00 rest of EU) or DDU depending on what the receiving country accepts.</p>
+</div>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What EU fixed customs charges apply to low-value B2C parcels in late 2026?","acceptedAnswer":{"@type":"Answer","text":"Two EU-level fixed charges are in force: a temporary €3 per item customs duty on B2C distance-sales consignments with intrinsic value up to €150 (effective July 1, 2026 through July 1, 2028 under Council Regulation (EU) 2026/382) and a permanent, non-refundable €2 per item Union Handling Fee on distance-sales imports of all values (effective November 1, 2026 under Commission Delegated Regulation (EU) 2026/2152). Together they total €5 per declaration line item on consignments up to €150, before destination VAT and any carrier DDP or clearance fee."}},{"@type":"Question","name":"Does the EU legally mandate DDP (Delivered Duty Paid) on all small parcels?","acceptedAnswer":{"@type":"Answer","text":"No blanket EU-wide DDP mandate is published in EU customs regulations. EU law defines who acts as declarant and customs debtor (IOSS holder first, then Special Arrangements user, then indirect customs representative of the importer, and the consumer only in rare cases). Whether DDP prepayment is mandatory depends on the destination country postal operator and your shipping channel — for example, USPS lists 16 EU and related destinations where DDP is required and DDU is no longer available, while noting that unlisted EU countries may continue to require DDU."}},{"@type":"Question","name":"Why does uncollected checkout tax and duty hurt multi-SKU EU orders so severely?","acceptedAnswer":{"@type":"Answer","text":"Because both the €3 temporary customs duty and the €2 Union Handling Fee are charged per declaration line item (distinct tariff classification, description, and origin), not per parcel. A €45 consignment up to €150 with 3 distinct item lines incurs €15 in fixed EU charges alone (€9 duty + €6 UHF), and those charges also enter the VAT taxable base. If you did not collect duties and VAT at checkout, every extra declaration line comes straight out of your gross margin."}},{"@type":"Question","name":"Is the IOSS €150 threshold still in effect in 2026?","acceptedAnswer":{"@type":"Answer","text":"Yes. In 2026, IOSS still covers only distance-sales consignments with intrinsic value up to €150. Although the EU Council agreed in November 2026 to remove the €150 IOSS threshold, the European Commission announced that the change will apply from July 1, 2028 and still requires European Parliament re-consultation and formal Council adoption."}},{"@type":"Question","name":"Are the €3 EU customs duty and €2 Union Handling Fee refundable if a buyer returns the order?","acceptedAnswer":{"@type":"Answer","text":"Under EU TAXUD guidance (sections 7.5 and 7.6), the €2 Union Handling Fee is non-refundable under nUCC Article 20(6), and for distance-sales goods up to €150 released for free circulation and later returned, the €3 customs duty can no longer be reclaimed by invalidating the customs declaration (general UCC Article 116 rules still apply, and Royal Mail PDDP explicitly states the €3 customs duty fee is not refundable)."}},{"@type":"Question","name":"Which postal services have published official EU DDP changes or suspensions?","acceptedAnswer":{"@type":"Answer","text":"Verified carrier notices show uneven DDP readiness: USPS suspended commercial parcel services to Germany (such as Commercial ePacket, PMI/PMEI Dropship, and IPA) starting November 14, 2026 while allowing GSS, Click-N-Ship, and retail USPS DDP, and on December 1, 2026 reminded shippers that 16 EU and related destinations require DDP; SingPost transitioned commercial EU parcels to DDP across 16 destinations on November 1, 2026 while keeping prior arrangements for 11 member states; Royal Mail offers PDDP (50p Ireland, £1.00 rest of EU) or DDU depending on what the receiving country accepts."}}]}</script>
+
+<div class="card">
+<strong>Related FeeFact guides &amp; tools</strong>
+<div class="relgrid">
+<a class="relcard" href="/tiktok-shop-cross-border-seller-fees/"><h3>TikTok Shop cross-border seller market rates</h3><p>Destination-market rates for China-based XBorder sellers: US 6%, UK/EU 9%.</p></a>
+<a class="relcard" href="/tiktok-shop-shipping-fees/"><h3>TikTok Shop outbound shipping fees</h3><p>TikTok Shop shipping fees &amp; margin guide.</p></a>
+<a class="relcard" href="/tiktok-shop-fee-calculator-eu/"><h3>EU Fee Calculator</h3><p>Model EU TikTok Shop fees per order.</p></a>
+</div>
+<p class="note" style="margin:10px 0 0">All tools: <a href="/">Profit Calculator</a> · <a href="/tiktok-shop-batch-sku-check/">Batch SKU profit check</a> · <a href="/tiktok-shop-sales-tax/">Sales Tax Guide</a> · <a href="/guides/">All Guides</a></p>
+</div>
+
+<footer class="sitefoot">
+    <p class="note" style="font-size:14px;color:#333"><strong>How we verify:</strong> every rate on FeeFact is checked by hand against TikTok's official Seller Center tables and seller reports. See the <a href="/tiktok-shop-fee-changes/">TikTok Shop 2026 verified fee change log</a>. Rates last verified December 4, 2026.</p>
+    <p class="note"><a href="/">US Calculator</a> · <a href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a href="/tiktok-shop-fees/">TikTok Shop 2026 full seller fee stack</a></p>
+    <p class="note"><a href="/pricing/">Pricing</a> · <a href="/privacy/">Privacy Policy</a> · <a href="/terms/">Terms of Service</a> · <a href="/refund-policy/">Refund Policy</a> · <a href="/contact/">Contact</a></p>
+    <p class="note">Questions or support: <a href="mailto:hello@feefact.com">hello@feefact.com</a></p>
+    <p class="note">FeeFact is an independent tool, not affiliated with TikTok or ByteDance.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  var roundCents=function(a){return Math.round(Number((a*100).toPrecision(15)))/100;};
+  var fmt=function(a){return (a<0?"-":"")+"€"+Math.abs(a).toFixed(2);};
+  function fixedCharges(value,lines){
+    var duty=value<=150?roundCents(3*lines):0;
+    var uhf=roundCents(2*lines);
+    return roundCents(duty+uhf);
+  }
+  function calc(o){
+    var fixed=fixedCharges(o.item,o.lines);
+    var shipInBase=o.shipCharge>0?o.shipCharge:o.shipCost;
+    var base=roundCents(o.item+shipInBase+fixed);
+    var vat=roundCents(base*o.vatRate);
+    if(o.mode==="uncollected"){
+      var buyer=roundCents(o.item+o.shipCharge);
+      var pay=roundCents(buyer*o.payRate);
+      var oop=roundCents(fixed+vat+o.carrier);
+      var net=roundCents(buyer-o.cogs-o.shipCost-pay-oop);
+      return {price:o.item,buyer:buyer,fixed:fixed,vat:vat,pay:pay,net:net};
+    }
+    var buyer2=roundCents(o.item+o.shipCharge+fixed+vat);
+    var pay2=roundCents(buyer2*o.payRate);
+    var net2=roundCents(o.item+o.shipCharge-o.cogs-o.shipCost-pay2-o.carrier);
+    return {price:o.item,buyer:buyer2,fixed:fixed,vat:vat,pay:pay2,net:net2};
+  }
+  function solveAllIn(o,targetNet){
+    var denom=1-o.payRate-o.vatRate;
+    if(denom<=0) return null;
+    var fixed=5*o.lines;
+    var numerator=targetNet+o.cogs+(o.shipCost+fixed)*(1+o.vatRate)+o.carrier;
+    return Math.ceil(Number(((numerator/denom)*100).toPrecision(15)))/100;
+  }
+  function num(id){var v=parseFloat(document.getElementById(id).value);return isFinite(v)?v:0;}
+  function setNet(id,v){
+    var el=document.getElementById(id);
+    el.innerHTML="<strong class=\""+(v<0?"neg":"pos")+"\">"+fmt(v)+"</strong>";
+  }
+  function update(){
+    var lines=Math.max(1,Math.round(num("ddp-lines"))||1);
+    var base={item:num("ddp-item"),lines:lines,cogs:num("ddp-cogs"),shipCost:num("ddp-shipcost"),shipCharge:num("ddp-shipcharge"),vatRate:num("ddp-vat")/100,payRate:num("ddp-pay")/100,carrier:num("ddp-carrier")};
+    var a=calc(Object.assign({},base,{shipCharge:0,mode:"uncollected"}));
+    var b=calc(Object.assign({},base,{mode:"collected"}));
+    var price=solveAllIn(base,b.net);
+    var c=price===null?null:calc(Object.assign({},base,{item:price,shipCharge:0,mode:"uncollected"}));
+    document.getElementById("out-a-price").textContent=fmt(a.price);
+    document.getElementById("out-b-price").textContent=fmt(b.price);
+    document.getElementById("out-a-buyer").textContent=fmt(a.buyer);
+    document.getElementById("out-b-buyer").textContent=fmt(b.buyer);
+    document.getElementById("out-a-fixed").textContent="-"+fmt(a.fixed);
+    document.getElementById("out-b-fixed").textContent="Pass-through ("+fmt(b.fixed)+")";
+    document.getElementById("out-a-vat").textContent="-"+fmt(a.vat);
+    document.getElementById("out-b-vat").textContent="Pass-through ("+fmt(b.vat)+")";
+    setNet("out-a-net",a.net);
+    setNet("out-b-net",b.net);
+    if(c){
+      document.getElementById("out-c-price").textContent=fmt(c.price);
+      document.getElementById("out-c-buyer").textContent=fmt(c.buyer);
+      document.getElementById("out-c-fixed").textContent="-"+fmt(c.fixed);
+      document.getElementById("out-c-vat").textContent="-"+fmt(c.vat);
+      setNet("out-c-net",c.net);
+    }
+  }
+  ["ddp-item","ddp-lines","ddp-cogs","ddp-shipcost","ddp-shipcharge","ddp-vat","ddp-pay","ddp-carrier"].forEach(function(id){
+    document.getElementById(id).addEventListener("input",update);
+  });
+  update();
+})();
+</script>
+</body>
+</html>

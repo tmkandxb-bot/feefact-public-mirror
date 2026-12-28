@@ -145,8 +145,8 @@ export const bofuLongtailPages: readonly BofuPageMeta[] = [
     slug: "tiktok-shop-fbt-fees-storage-cost",
     path: "/tiktok-shop-fbt-fees-storage-cost/",
     canonical: "https://feefact.com/tiktok-shop-fbt-fees-storage-cost/",
-    title: "TikTok Shop FBT Fees & Storage Cost: 2026 Rate Card, Opt-Out & SIOC",
-    shortTitle: "FBT fees, storage & free-shipping opt-out",
+    title: "TikTok Shop FBT Rate Card, Storage and Opt-Out",
+    shortTitle: "TikTok Shop FBT rate card and storage cost",
     description:
       "Complete 2026 Fulfilled by TikTok (FBT) cost breakdown: fulfillment rate card, 60-day free storage, chargeable weight formula, $5.99/$0.75 opt-out math, SIOC, and returns.",
     summary:

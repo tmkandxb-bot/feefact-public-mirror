@@ -5,12 +5,15 @@ import { verifiedOn } from "../../lib/feeChanges";
 import { formatMoney } from "../../lib/fees";
 import { compareLowTicketShipping, compareSellerShippedWithFbt, compareShippingInversion, keptAfterShipping, liveAuctionPolicy, lowTicketAuctionExample, priceToKeep, referralRates, shippingExample, shippingInversionExample } from "../../lib/shipping";
 
-const title = "TikTok Shop Shipping Fees: Who Pays? (2026)";
+const title = "TikTok Shop Outbound Shipping Fees: Who Pays?";
+const heading = "Who Pays Outbound Shipping on TikTok Shop Orders?";
 
 export const metadata: Metadata = {
   title,
   description: "Who pays for shipping on TikTok Shop — buyer, seller or FBT — what each setup does to your profit, and what TikTok Shop officially says about excessive shipping fee violations and appeals.",
   alternates: { canonical: "https://feefact.com/tiktok-shop-shipping-fees/" },
+  openGraph: { title, url: "https://feefact.com/tiktok-shop-shipping-fees/" },
+  twitter: { title },
 };
 
 const referralSource = "https://seller-us.tiktok.com/university/essay?knowledge_id=5988482086864682&lang=en";
@@ -145,8 +148,9 @@ export default function ShippingFeesPage() {
 
   return <main className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
     <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-indigo-700">TikTok Shop US</p>
-    <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
+    <h1 className="text-4xl font-bold tracking-tight">{heading}</h1>
     <p className="mt-5 text-lg text-slate-600">Shipping is the fee that is not called a fee. Whether the buyer pays it at checkout or you bury it in the price, it comes out of the same order — here is the math.</p>
+    <p className="mt-4 text-sm leading-relaxed text-slate-600 intent-split">This page is who pays outbound shipping on a TikTok Shop order. The FBT rate card is on <a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-fbt-fees-storage-cost/">TikTok Shop FBT rate card and storage cost</a>. China-based seller market rates are on <a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-cross-border-seller-fees/">TikTok Shop cross-border seller market rates</a>. EU duty and VAT margin is on <a className="font-semibold text-indigo-700 underline" href="/eu-ddp-customs-vat-profit-impact/">EU DDP customs duty, VAT and profit impact</a>.</p>
     <p className="mt-3 text-sm text-slate-500">Referral fee last verified: {verifiedOn} · FBT rate card effective {effective} · Excessive shipping rules verified December 19, 2026</p>
     <p className="mt-6 font-semibold leading-relaxed">The short answer: somebody always pays for shipping — if the buyer doesn&apos;t pay it at checkout, it comes out of your price. In the worked example on this page (a {formatMoney(price)} item with a {formatMoney(carrierCost)} actual shipping cost), charging the buyer leaves you {formatMoney(buyerPaid.kept)}; absorbing it yourself leaves {formatMoney(freeShipping.kept)}.</p>
 
@@ -334,13 +338,14 @@ export default function ShippingFeesPage() {
     <section id="eu-ddp-cross-border" className={card} aria-labelledby="eu-ddp-heading">
       <h2 id="eu-ddp-heading" className="text-2xl font-bold">Shipping cross-border to the EU? Factor in prepaid duties &amp; VAT</h2>
       <p className={body}>Domestic US postage is only part of the picture if you also ship B2C parcels into the European Union. Under enacted EU rules (verified December 23, 2026), B2C consignments with intrinsic value up to €150 carry <strong>€5 per declaration line item</strong> in fixed EU charges — a temporary <strong>€3/item customs duty</strong> (July 1, 2026 – July 1, 2028) plus a permanent, non-refundable <strong>€2/item Union Handling Fee</strong> (from November 1, 2026, applying to all values including orders above €150) — on top of destination VAT (17%–27% standard rates across EU-27) and carrier DDP processing fees.</p>
-      <p className={body}>While EU regulations do not publish a blanket EU-wide DDP mandate, postal DDP requirements vary by destination lane: USPS requires DDP on 16 EU and related destinations (and suspended commercial non-DDP parcels to Germany starting November 14, 2026), SingPost shifted 16 EU destinations to DDP on November 1, 2026, and Royal Mail offers PDDP or DDU depending on what the receiving country accepts. If your checkout does not collect VAT and duties upfront, shipping prepaid DDP out of pocket can turn a profitable order into a loss. <a className="font-semibold text-indigo-700 underline" href="/eu-ddp-customs-vat-profit-impact/">Read the full EU DDP customs, VAT &amp; profit impact breakdown →</a></p>
+      <p className={body}>While EU regulations do not publish a blanket EU-wide DDP mandate, postal DDP requirements vary by destination lane: USPS requires DDP on 16 EU and related destinations (and suspended commercial non-DDP parcels to Germany starting November 14, 2026), SingPost shifted 16 EU destinations to DDP on November 1, 2026, and Royal Mail offers PDDP or DDU depending on what the receiving country accepts. If your checkout does not collect VAT and duties upfront, shipping prepaid DDP out of pocket can turn a profitable order into a loss. <a className="font-semibold text-indigo-700 underline" href="/eu-ddp-customs-vat-profit-impact/">EU DDP customs duty, VAT and profit impact →</a></p>
     </section>
 
     <section className={card} aria-labelledby="related-shipping-guides">
       <h2 id="related-shipping-guides" className="text-xl font-bold">Related shipping &amp; fulfillment guides</h2>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-sm text-slate-700">
-        <li><a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-fbt-fees-storage-cost/">TikTok Shop FBT Fees &amp; Storage Cost</a> — 60-day free storage, dim-weight threshold, $5.99/$0.75 opt-out math, and SIOC discounts.</li>
+        <li><a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-fbt-fees-storage-cost/">TikTok Shop FBT rate card and storage cost</a> — 60-day free storage, dim-weight threshold, $5.99/$0.75 opt-out math, and SIOC discounts.</li>
+        <li><a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-cross-border-seller-fees/">TikTok Shop cross-border seller market rates</a> — destination-market rates for China-based and global-selling shops.</li>
         <li><a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-live-auction-fees/">TikTok Shop LIVE Auction Fees &amp; Flat-Rate Shipping</a> — Q4 4%/3% promo (ends Dec 31, 2026 PT) and &lt;5 lb LIVE bundle flat rates.</li>
         <li><a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-co-funded-shipping-discount-fees/">Post-CFFS Free Shipping &amp; Discount Fee Impact</a> — $30 threshold rule, seller vs. platform coupons, and Seller Shipping Protection.</li>
       </ul>
