@@ -1,3 +1,4 @@
+(function () {
 'use strict';
 const state = {
   personal: {}, assets: {}, liabilities: {}, income: {}, contingent: {}, desc: {},
@@ -21,7 +22,7 @@ function renderSchedules() {
     state.securities.map((r, i) => '<tr>' + secCols.map(c => '<td><input type="text" data-arr="securities" data-idx="' + i + '" data-k="' + c[0] + '"></td>').join('') + '</tr>').join('') + '</table>';
   const propFields = [['type','Type (primary residence, rental, land…)'],['address','Address'],['purchased','Date purchased'],['cost','Original cost'],['value','Present market value'],['holder','Mortgage holder — name & address'],['account','Mortgage account no.'],['balance','Mortgage balance'],['payment','Payment per month/year'],['status','Status of mortgage']];
   $('#propertyRows').innerHTML = state.properties.map((p, i) =>
-    '<div style="border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0"><b>Property ' + 'ABC'[i] + '</b><div class="grid2">' +
+    '<div class="prop-card"><b>Property ' + 'ABC'[i] + '</b><div class="grid2">' +
     propFields.map(f => '<div><label>' + f[1] + '<input type="text" data-arr="properties" data-idx="' + i + '" data-k="' + f[0] + '"></label></div>').join('') +
     '</div></div>').join('');
 }
@@ -39,7 +40,7 @@ function refreshTotals() {
   $('#totalAssets').textContent = fmtUSD(t.ta);
   $('#totalLiabilities').textContent = fmtUSD(t.tl);
   const nw = $('#netWorth'); nw.textContent = fmtUSD(t.nw);
-  nw.style.color = t.nw < 0 ? '#b3261e' : '';
+  nw.classList.toggle('neg', t.nw < 0);
 }
 document.addEventListener('input', e => {
   const el = e.target;
@@ -172,7 +173,27 @@ async function downloadPdf() {
   }
   btn.disabled = false;
 }
+function emptyState() {
+  state.personal = {}; state.assets = {}; state.liabilities = {};
+  state.income = {}; state.contingent = {}; state.desc = {};
+  state.notes = Array.from({length: 5}, () => ({}));
+  state.securities = Array.from({length: 4}, () => ({}));
+  state.properties = Array.from({length: 3}, () => ({}));
+}
+function resetWizard() {
+  emptyState();
+  $$('[data-g][data-k], [data-arr][data-k]').forEach(el => { el.value = ''; });
+  renderSchedules();
+  refreshTotals();
+  showStep(1);
+  const box = $('#reviewBox'); if (box) box.innerHTML = '';
+}
+window.state = state;
+window.refreshTotals = refreshTotals;
+window.showStep = showStep;
+window.resetWizard = resetWizard;
 document.addEventListener('DOMContentLoaded', () => {
   renderSchedules(); showStep(1); refreshTotals();
   const d = $('#downloadBtn'); if (d) d.addEventListener('click', downloadPdf);
 });
+})();
