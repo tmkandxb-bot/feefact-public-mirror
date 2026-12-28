@@ -57,7 +57,7 @@ Grok 台账对应关系：
 | G-0101-1 | feefact 2027-01-01 费率官方复查与改站派单 | 待 2027-01-01 16:00 SGT 复查启动 | Fee-G → Page-G | 2027-01-01 16:00 SGT | 【Gore 2026-12-27 14:42 群内原文代录】2027-01-01 改站派单（含 2 项 P2：/guides/ 补第 16 条 P1、#12 补标 EU 2%/90d；01-01 16:00 新加坡时间先复查官方再定改站）。红线不变：feefact 支付与 $9.90、photoanim 价格/额度/验证零触碰；官方未明示严禁编造。 | - | - | - | 待 2027-01-01 16:00 SGT 复查官方后定改站 | Remy | - | - |
 | G-1228-1 | myform413 Wave 0A 合前补丁分支（解 G-1226-3 的 2 项 P1+3 项 P2） | 待 QA-G 复审 | Pro-G | 2026-12-28 18:00 SGT | 基于当前 main 2e7012e2 新建补丁分支（等价 rebase，解 sites/myform413/index.html 冲突且保留 live-checkout 与 #125 的 SSN 清洗）；移除 Cloudflare Pages 不支持的 _redirects 全域名 www 规则、台账写明 www→apex 改 Zone Redirect Rule 必选（只写清单不改线上配置）；同步补 P2：_headers 去通配 CORS、一键清除加确认并清面板输入框。价格 $29/$19 与支付不动，只交分支+实跑测试，不合并 main 不部署，合并仍等 Gore 审批 | `feat/g1228-1-myform413-wave0a-premerge` @ `55bd3e78`（基于 `main` `2e7012e2`，21 文件 `+795/-130`，全在 `sites/myform413/`；已删 `_redirects`，`www→apex` 改 Cloudflare Zone Redirect Rule 必选见 `WAVE-0A-OPS.md`） | `git merge-tree --write-tree origin/main HEAD` 退出码 0（0 冲突，`2fc7d694`）；`npm --prefix sites/myform413/worker test` 43/43；`npx vitest run sites/myform413` 19/19（3 files）；全量 `npx vitest run` 261/265（4 失败全在 `sites/photoanim/test/app.test.js`，与干净 `main` `2e7012e2` 基线一致，按红线未改 photoanim） | 待 QA-G | 无（只交分支不部署不改线上配置；`www→apex` 301 须上线时按 `WAVE-0A-OPS.md` 配置 Cloudflare Zone Redirect Rule 必选项；合并仍等 Gore 审批） | QA-G | 待汇总 | 待终审 |
 | G-1228-2 | feefact SEO-04 索引文件修复分支（llms.txt/llms-full.txt/sitemap lastmod） | 待 QA-G 复审 | Fee-G | 2026-12-28 18:00 SGT | 以线上 sitemap 64 页为底核对 llms.txt 与 llms-full.txt：补漏录、去重复、修标题漂移与结构损坏，校准 sitemap.xml lastmod 漂移；严禁以仓内旧 sitemap/llms 整文件覆盖线上 64 页，只交分支+64 页逐条核对清单（漏/重/漂移计数前后对比）；费率数字与正文零改动、支付与 $9.90 不动 | 分支 `fix/g-1228-2-seo04-index-files` @ `e93975b`（基线 main 2e7012e；仅改 deploy/static/site/llms.txt、deploy/static/site/llms-full.txt、deploy/static/site/sitemap.xml；以线上 64 页文件为底，未用仓内旧文件覆盖）；清单 /workspace/feeg-20261228-seo04/G-1228-2-64page-checklist.md；修复文件 /workspace/feeg-20261228-seo04/repaired/ | 线上 64/64 HTTP 200、canonical 一致。llms.txt 漏/重/标题漂移/结构损坏 3/0/39/6 → 0/0/0/0；llms-full.txt 10/33/38 页/7 → 0/0/0/0；sitemap lastmod 漂移 5 → 0，64 条顺序不变，XML 解析通过。Key facts/Quick answers 逐字节不变，线上 llms 描述逐字保留，页面正文、支付与 $9.90 未动 | - | 无执行卡点；56 页无 dateModified 且无 Last-Modified 头，lastmod 无可对照证据，保留线上值 | QA-G | - | - |
-| G-1228-3 | feefact 线上 64 页部署后全量回归（只读） | 待负责人执行 | QA-G | 2026-12-28 18:00 SGT | 只读核 feefact.com 线上 sitemap 64/64 状态码、新增 /tiktok-shop-free-sample-cost/ 与 reserve-policy 断链修复、Batch A 与 BOFU 4 页 JSON-LD/canonical/尾斜杠、pricing $9.90 在位、法律四页与页脚入口；出 P0-P3 分级清单+证据链接，不改站不部署。另：G-1226-6/G-1228-1/G-1228-2 交付后由 QA-G 串行复审写各自复审列 | - | - | - | - | QA-G | - | - |
+| G-1228-3 | feefact 线上 64 页部署后全量回归（只读） | 待 Anita-G 汇总 | QA-G | 2026-12-28 18:00 SGT | 只读核 feefact.com 线上 sitemap 64/64 状态码、新增 /tiktok-shop-free-sample-cost/ 与 reserve-policy 断链修复、Batch A 与 BOFU 4 页 JSON-LD/canonical/尾斜杠、pricing $9.90 在位、法律四页与页脚入口；出 P0-P3 分级清单+证据链接，不改站不部署。另：G-1226-6/G-1228-1/G-1228-2 交付后由 QA-G 串行复审写各自复审列 | - | - | 2026-12-28 09:45 SGT QA-G 线上只读回归 **有条件通过**（P0=0/P1=0/P2=2/P3=6）。sitemap 64/64 HTTP 200、0 重复、canonical 64/64 一致、0 noindex；站内 404 为 0；free-sample-cost 200 且 Article+FAQPage 5/5 逐字一致；reserve-policy 17 个站内链接全 200；BOFU 4 页 JSON-LD/canonical/尾斜杠通过，co-funded liveFlatShipping 来源在位；/pricing/ $9.90 在位（Offer 9.90 USD）；法律四页 200。P2-1 首页 FAQ JSON-LD 3 条答案与可见 FAQ 不一致；P2-2 3 页页脚无法律入口。报告 /workspace/qa-g-audit/g-1228-3-feefact-64p-regression.md | 无（P2-1 首页 FAQ JSON-LD 3 条答案漂移、P2-2 3 页页脚缺法律入口，不阻断访问，建议安排修复） | Anita-G | - | - |
 | G-1228-4 | feefact SEO-03 首页 H1+多平台锚文本卡片+4 组蚕食意图分工分支 | 待补派（备用） | Page-G/Pro-G | 提前交完才串行补派 | 备用活：今日主线提前交完才串行补派 | - | - | - | - | Anita-G | - | - |
 | G-1228-5 | photoanim PA-SEO-06 原创 SVG 光影图解+首页 UI 示意卡（零版权素材） | 待补派（备用） | Page-G | 提前交完才串行补派 | 备用活：今日主线提前交完才串行补派 | - | - | - | - | Anita-G | - | - |
 
@@ -1031,7 +1031,7 @@ feefact.com 合计 62 个 URL：HTTP 200 × 62。
 
 ## QA-G 区间
 
-- 写入确认：2026-12-27 15:11 SGT（UTC+8，新加坡时间）（QA-G 本人确认写入 `G-1226-2` P2 补修复核结论，`main 2e7012e2`；基于拉取基线 `f4dc5d76`；本次 commit SHA 见 git 提交记录）
+- 写入确认：2026-12-28 09:45 SGT（UTC+8，新加坡时间）（QA-G 本人确认写入 `G-1228-3` 线上 64 页全量回归结论；基于拉取基线 `76502a3`；本次 commit SHA 见 git 提交记录）
 
 | 任务编号 | 负责人 Bot | 任务 | 截止时间 | 状态 | 产出链接或分支 | 测试结果 | 卡点 | 下一步 |
 |---|---|---|---|---|---|---|---|---|
@@ -1050,6 +1050,7 @@ feefact.com 合计 62 个 URL：HTTP 200 × 62。
 | G-1226-2（P2 抽查） | QA-G | 抽查远程 main e909e726 对 G-1226-2 四项 P2 补齐（JSON-LD、尾斜杠、liveFlatShipping、sitemap 59→63）及红线 | 2026-12-27 18:00 SGT | 已交（不通过） | 报告正本 /workspace/qa-g-audit/g-1226-2-p2-and-g-1227-1-live-check.md；对象 origin/main e909e726（e909e72） | **不通过**（P0=0/P1=0/P2=3/P3=1）。P2-1 JSON-LD 4/4 已补齐；P2-3 误补到 live-auction 页、Page 4 仍缺 liveFlatShipping；P2-2 next/link 构建产物仍去尾斜杠；P2-4 仓内无 63 条 sitemap 产物。tsc/lint/186/186/52/52/build 22/22 全过；支付与 $9.90 零触碰 | 建议 feefact 暂不部署，先修 Page 4 liveFlatShipping 与构建尾斜杠（或原生 <a href> / trailingSlash 配置）并明确 63 条真站 sitemap 交付物 | 待 Remy 补修后复核再部署 feefact |
 | G-1227-1（线上复核） | QA-G | photoanim.net 线上部署后 4 页复核（首页/pricing/privacy/terms）与全站 16 页红线检查 | 2026-12-27 18:00 SGT | 已交（通过） | 报告正本 /workspace/qa-g-audit/g-1226-2-p2-and-g-1227-1-live-check.md；对象 https://photoanim.net/（部署通报 cc277edc） | **通过**（P0=0/P1=0/P2=0/P3=0）。16/16 页 HTTP 200，llms 16/16，feefact.com 0，funnel.js 0，JSON-LD 0 错，/api/health 200 live；首页 Turnstile 在位；/pricing/ JSON-LD 与价格/额度/验证口径零触碰；4 页正文未回滚 | 无 | G-1227-1 线上复核闭环，交 Anita-G 汇总 |
 | G-1226-2 | P2 补修复核 | 通过 | 0 | 0 | 0 | 2 | main 2e7012e2 | /workspace/qa-g-audit/g-1226-2-p2-recheck-2e7012e.md |
+| G-1228-3 | feefact 线上 64 页回归（只读） | 有条件通过 | 0 | 0 | 2 | 6 | https://feefact.com/ (64p) | /workspace/qa-g-audit/g-1228-3-feefact-64p-regression.md |
 
 ### QA-G｜G-1223-4 复审全文
 
@@ -1359,6 +1360,18 @@ feefact.com 合计 62 个 URL：HTTP 200 × 62。
 - P3（既有，不阻塞）：(1) `live-auction` 构建产物 JSON-LD 仍有 2 处未转义 `<5 lb`（JSON 可正常解析）；(2) `app/tiktok-shop-shipping-fees/page.tsx:189/:292` 原生 `<a>` 无尾斜杠为既有问题（线上及 `deploy/static/site/tiktok-shop-shipping-fees/index.html` 均带尾斜杠），部署勿用 Next 构建的 shipping HTML 覆盖线上。
 - 部署提醒：(1) 通报所称「真站移植静态页同步同改」不在本提交内，无法在仓库核对；(2) 真站 sitemap 须用仓内 63 条 `deploy/static/site/sitemap.xml`，勿用 Next 生成的 18 条 `/sitemap.xml` 覆盖；(3) 线上当前尚未部署（sitemap 仍 59 条，4 新 URL 404），部署后需线上复核。
 - 报告路径：`/workspace/qa-g-audit/g-1226-2-p2-recheck-2e7012e.md`。
+
+### QA-G｜G-1228-3 feefact 线上 64 页部署后全量回归（只读，2026-12-28 09:45 SGT）
+
+- 结论：**有条件通过**（P0=0 / P1=0 / P2=2 / P3=6），报告正本 `/workspace/qa-g-audit/g-1228-3-feefact-64p-regression.md`（抓取时间 2026-12-28 09:30–09:45 SGT）。
+- Sitemap 64/64：**通过**。`https://feefact.com/sitemap.xml` HTTP 200，XML 合法，64 条 0 重复，全部带尾斜杠；`robots.txt` 声明 sitemap；64/64 直接 HTTP 200、title 非空唯一、canonical 64/64 与 sitemap 一致、0 noindex、每页恰好 1 个 H1、JSON-LD 0 解析错误。
+- 新页 `/tiktok-shop-free-sample-cost/` 与 `reserve-policy` 断链：**通过**。新页 HTTP 200，已入 sitemap（第 64 条）与 `llms.txt`/`llms-full.txt`，`Article+FAQPage` 解析 0 错，5 条 FAQ 与正文逐字一致，15 个站内链接全 200 且带尾斜杠；`reserve-policy` 页 17 个站内链接全 200 且带尾斜杠；全站 64 页去重 67 个站内链接 0 个 404（64 个直接 200，3 个缺尾斜杠经 307 到 200）。
+- Batch A 7 页 + BOFU 4 页：canonical、JSON-LD 解析、尾斜杠通过（除 shipping 页 1 条缺尾斜杠与首页 FAQ P2-1）；`co-funded` 页 `$5.09` 示例与 Sources 均有 `liveFlatShipping` 官方链接（200）。
+- `/pricing/` `$9.90` 与法律四页：**定价与法律页通过，3 页页脚缺入口（P2-2）**。`/pricing/` HTTP 200，`$9.90` 出现 7 次，JSON-LD Offer `"price": "9.90"` USD，无价格漂移；`/privacy/`、`/terms/`、`/refund-policy/`、`/contact/` 均 200 且在 61/64 页页脚可见。
+- P2-1：首页 `https://feefact.com/` `FAQPage` JSON-LD（`:156` 起）有 3 条答案与可见 `<details class="faq">`（`:478`）措辞不一致（其中 referral fee on shipping 多出一句可见正文没有的句子）。
+- P2-2：3 页页脚无任何链接，缺法律四页入口：`/merchant-of-record-digital-products-comparison/`、`/best-payout-account-cross-border-tiktok-sellers/`、`/tiktok-shop-seller-tools-stack/`。
+- P3（6 项，不阻塞）：(1) 3 条站内链接缺尾斜杠（shipping `:130`、affiliate-commission `:150`、vs-amazon `:213`）；(2) `live-auction` JSON-LD `:63` 仍有 2 处未转义 `<5 lb`；(3) 无尾斜杠路径返回 307 临时跳转（建议 301/308）；(4) referral-fee 与 UK 计算器各 1 条 FAQ 答案措辞差异；(5) `free-sample` 页无官方 Sources 小节且 `:135` 有 `a order` 笔误；(6) 17 页移动端宽表格横向溢出（375px 11 页、320px 6 页，重点页无溢出）。
+- 红线：全程只读，未改站、未改代码、未部署、未触碰支付与 `$9.90`。
 
 ## Anita-G 汇总区
 
