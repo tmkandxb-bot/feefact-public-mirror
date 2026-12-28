@@ -17,9 +17,19 @@
   Cache-Control: public, max-age=2592000
 
 /payment-success/
+  ! Referrer-Policy
   ! Cache-Control
+  Referrer-Policy: no-referrer
   Cache-Control: no-store
 
 /payment-success
+  ! Referrer-Policy
   ! Cache-Control
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+
+/payment-success/*
+  ! Referrer-Policy
+  ! Cache-Control
+  Referrer-Policy: no-referrer
   Cache-Control: no-store
