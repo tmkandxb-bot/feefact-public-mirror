@@ -202,12 +202,12 @@ describe('PA-SEO-08 caching, legal og:image, 404 recovery', () => {
     const p = resolve(SITE_DIR, '_headers');
     expect(existsSync(p)).toBe(true);
     const h = read(p);
-    expect(h).toMatch(/^\/assets\/\*\s*\n\s*Cache-Control:\s*public,\s*max-age=\d{6,}/m);
+    expect(h).toMatch(/^\/assets\/\*\s*\n\s*!\s*Cache-Control\s*\n\s*Cache-Control:\s*public,\s*max-age=\d{6,}/m);
     expect(h).toMatch(/^\/\*\s*\n\s*Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/m);
     for (const sec of ['Content-Security-Policy:', 'Strict-Transport-Security:', 'X-Content-Type-Options: nosniff', 'X-Frame-Options: SAMEORIGIN', 'Referrer-Policy:']) {
       expect(h).toContain(sec);
     }
-    expect(h).toMatch(/\/payment-success\/\s*\n\s*Cache-Control:\s*no-store/);
+    expect(h).toMatch(/\/payment-success\/\s*\n\s*!\s*Cache-Control\s*\n\s*Cache-Control:\s*no-store/);
   });
 
   it('gives all 5 legal pages the existing site og:image and twitter:image', () => {
@@ -275,11 +275,53 @@ describe('G-1226-6 red lines', () => {
     expect(dirty).toBe('');
   });
 
-  it('keeps homepage quota, credit-return and funnel script markup intact', () => {
+  it('has 0 funnel.js references on every non-pricing HTML page (live /assets/funnel.js is 404)', () => {
+    const files = [...ROUTES.map(fileFor), resolve(SITE_DIR, '404.html'), resolve(SITE_DIR, 'payment-success/index.html')]
+      .filter((f) => !f.includes('/pricing/'));
+    expect(files.length).toBeGreaterThanOrEqual(17);
+    for (const f of files) {
+      expect(read(f), f).not.toMatch(/funnel\.js/i);
+    }
+  });
+
+  it('restores the live production homepage Turnstile mount and email-verification wording', () => {
     const home = read(fileFor('/'));
-    expect(home).toContain('<span id="quota-text">1 free guest try · Free tier: 5/day (General format)</span>');
-    expect(home).toContain('Generation fails on our side? The credit is returned automatically in most cases');
-    expect(home).toContain('<script src="/assets/funnel.js" defer><\/script>');
+    expect(home).toContain('<meta name="turnstile-sitekey"');
+    expect(home).toContain('id="turnstile-widget"');
+    expect(home).toContain('<span id="quota-text">1 free guest try · Free tier: 5/day with email verification (General format)</span>');
+    expect(home).not.toContain('Generation fails on our side? The credit is returned automatically in most cases');
+    const q = 'Do I need to sign up to use the free conversions? How does email verification work?';
+    expect(home.split(q).length - 1).toBe(2);
+    expect(home).toContain('<summary>' + q + '</summary>');
+    expect(home).toContain('"name": "' + q + '"');
+  });
+
+  it('restores the live production privacy and terms body wording', () => {
+    const privacy = read(fileFor('/privacy/'));
+    expect(privacy).not.toContain('First-party funnel analytics');
+    expect(privacy).not.toContain('credit_ledger');
+    expect(read(fileFor('/terms/'))).toContain('Guests receive 1 free conversion try with no signup, and free users who verify their email with a 6-digit code');
+  });
+
+  it('detaches the inherited /* Cache-Control before route-specific Cache-Control in _headers', () => {
+    const h = read(resolve(SITE_DIR, '_headers'));
+    for (const route of ['/assets/*', '/payment-success/', '/payment-success']) {
+      const idx = h.split('\n').findIndex((l) => l.trim() === route);
+      expect(idx, route).toBeGreaterThanOrEqual(0);
+      const lines = h.split('\n');
+      expect(lines[idx + 1].trim(), route).toBe('! Cache-Control');
+      expect(lines[idx + 2].trim(), route).toMatch(/^Cache-Control:/);
+    }
+  });
+
+  it('syncs the prompt-templates CollectionPage name with the updated title', () => {
+    const html = read(fileFor('/prompt-templates/'));
+    const title = html.match(/<title>([^<]*)<\/title>/)[1].replace(/&amp;/g, '&');
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+    const flat = blocks.flatMap((b) => (Array.isArray(b['@graph']) ? b['@graph'] : [b]));
+    const cp = flat.find((b) => b['@type'] === 'CollectionPage');
+    expect(cp).toBeTruthy();
+    expect(cp.name).toBe(title);
   });
 });
 

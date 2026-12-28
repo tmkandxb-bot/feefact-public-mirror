@@ -7,6 +7,7 @@
 <meta name="description" content="Upload a photo and extract clean, model-ready prompts for Midjourney, Flux, Nano Banana and General AI. Images are processed in memory only.">
 <link rel="canonical" href="https://photoanim.net/">
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<meta name="turnstile-sitekey" content="0x4AAAAAAG_RoCuC-F5Maw6Z">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Image to Prompt Generator: Photo to AI Prompt | PhotoAnim">
 <meta property="og:description" content="Upload a photo and extract clean, model-ready prompts for Midjourney, Flux, Nano Banana and General AI. Images are processed in memory only.">
@@ -45,7 +46,7 @@
       "name": "Is this image to prompt generator free? Is it unlimited?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "You can test the image to prompt generator with 1 free guest try and 5 free General conversions per day—no signup or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro (1,000 conversions/month) via Waffo."
+        "text": "You can test the image to prompt generator with 1 free guest try (no signup) and 5 free General conversions per day after verifying your email with a 6-digit code—no password account or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro (1,000 conversions/month) via Waffo."
       }
     },
     {
@@ -102,6 +103,14 @@
       "acceptedAnswer": {
         "@type": "Answer",
         "text": "PhotoAnim accepts JPG, PNG, and WebP files up to 2 MB per image. Every uploaded photo is processed strictly in memory and discarded immediately after your text prompt is returned—never saved to disk. Paid purchases issue a portable credit code you can restore on any device. See our Privacy Policy."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Do I need to sign up to use the free conversions? How does email verification work?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No password account is needed. The 1 guest try needs no signup; to unlock 5 free General conversions per day, verify a mainstream email address (Gmail, Outlook, iCloud, Yahoo, Proton, QQ, 163 and similar; no disposable emails, one free pass per mailbox) with the 6-digit code we email you. No credit card is required. Paid plans unlock the Midjourney, Flux and Nano Banana formats, batch upload and prompt history."
       }
     },
     {
@@ -173,7 +182,7 @@
       <div class="hero-head">
         <span class="eyebrow">Image to Prompt Generator</span>
         <h1>Image to Prompt Generator</h1>
-        <p class="lead">Upload any photo to extract clean, model-ready text prompts for <strong>General</strong>, <strong>Midjourney</strong>, <strong>Flux</strong>, and <strong>Nano Banana</strong>. Try 1 conversion as a guest or 5/day free.</p>
+        <p class="lead">Upload any photo to extract clean, model-ready text prompts for <strong>General</strong>, <strong>Midjourney</strong>, <strong>Flux</strong>, and <strong>Nano Banana</strong>. Try 1 conversion as a guest with no signup, or verify your email to unlock 5/day free.</p>
         <p class="small intent-cue"><strong>Start here if you have a photo:</strong> this tool extracts a prompt from an uploaded image. Writing a scene from scratch? Use the <a href="/image-prompt-generator/">Image Prompt Generator</a>. Already have a draft to clean up? Use the <a href="/ai-prompt-optimizer/">AI Prompt Optimizer</a>.</p>
       </div>
 
@@ -181,7 +190,7 @@
       <div class="quota-bar" aria-label="Account quota and credit code">
         <div class="quota-status">
           <span class="pill pill-accent" id="plan-badge">Guest</span>
-          <span id="quota-text">1 free guest try · Free tier: 5/day (General format)</span>
+          <span id="quota-text">1 free guest try · Free tier: 5/day with email verification (General format)</span>
         </div>
         <div class="quota-actions">
           <button type="button" class="btn btn-secondary btn-sm" id="toggle-free-pass-btn" aria-expanded="false" aria-controls="free-pass-panel">Unlock 5/day free</button>
@@ -189,6 +198,8 @@
           <a class="btn btn-sm" href="#upgrade-panel" id="open-upgrade-link">Unlock all formats · $4.99</a>
         </div>
       </div>
+
+      <div id="turnstile-widget" style="margin:8px 0" hidden></div>
 
       <!-- Free Daily Pass Panel (5 free conversions/day, email verification required) -->
       <div class="restore-panel" id="free-pass-panel" hidden>
@@ -251,7 +262,7 @@
           </div>
 
           <div id="tool-msg" class="msg" role="status" hidden></div>
-          <p class="small" style="margin:12px 0 0">Images are sent to our vision worker in memory only and discarded immediately after analysis. PhotoAnim does not generate images, videos or audio. Generation fails on our side? The credit is returned automatically in most cases — if it isn't, contact admin@photoanim.net and we'll restore it.</p>
+          <p class="small" style="margin:12px 0 0">Images are sent to our vision worker in memory only and discarded immediately after analysis. PhotoAnim does not generate images, videos or audio.</p>
         </div>
 
         <!-- Right: Output -->
@@ -283,7 +294,7 @@
           <!-- Paywall Box (shown when hitting quota, batch, locked format, or upgrade CTA) -->
           <div class="paywall-box" id="upgrade-panel">
             <h3 id="paywall-heading">Unlock all 4 formats, batch 10 images &amp; prompt history</h3>
-            <p id="paywall-copy">Guest gets 1 free try; Free tier includes 5 General conversions/day. Upgrade via Waffo for Midjourney, Flux, Nano Banana, batch upload (up to 10 photos), and saved history.</p>
+            <p id="paywall-copy">Guest gets 1 free try with no signup; the Free tier includes 5 General conversions/day after email verification. Upgrade via Waffo for Midjourney, Flux, Nano Banana, batch upload (up to 10 photos), and saved history.</p>
             <div class="paywall-plans">
               <div class="paywall-plan featured">
                 <div class="pill pill-accent" style="margin-bottom:6px">One-Time Pack</div>
@@ -417,7 +428,7 @@
         </div>
         <div class="card">
           <h3>No password accounts required</h3>
-          <p>Try 1 conversion as a guest or 5/day free. Paid purchases issue a portable credit code via Waffo that restores your image to prompt balance on any device.</p>
+          <p>Try 1 conversion as a guest with no signup, or verify your email to unlock 5/day free. Paid purchases issue a portable credit code via Waffo that restores your image to prompt balance on any device.</p>
         </div>
         <div class="card">
           <h3>Built for focused prompt workflows</h3>
@@ -462,14 +473,14 @@
   <section class="sec">
     <div class="wrap">
       <h2>Free daily access or simple pay-as-you-go credits</h2>
-      <p>Start with 1 guest try without creating an account, or use up to 5 free General conversions per day. When you need Midjourney, Flux, and Nano Banana formats, batch processing for up to 10 images, or saved prompt history, pick either our one-time credit pack or monthly Pro plan.</p>
+      <p>Start with 1 guest try without creating an account, or verify your email with a 6-digit code to use up to 5 free General conversions per day. When you need Midjourney, Flux, and Nano Banana formats, batch processing for up to 10 images, or saved prompt history, pick either our one-time credit pack or monthly Pro plan.</p>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Feature</th>
               <th>Guest</th>
-              <th>Free Daily</th>
+              <th>Free Daily (email verified)</th>
               <th>200 Credits ($4.99 one-time)</th>
               <th>Pro ($9.99/month)</th>
             </tr>
@@ -534,7 +545,7 @@
       <div class="faq">
         <details>
           <summary>Is this image to prompt generator free? Is it unlimited?</summary>
-          <p>You can test the image to prompt generator with 1 free guest try and 5 free General conversions per day—no signup or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro (1,000 conversions/month) via Waffo.</p>
+          <p>You can test the image to prompt generator with 1 free guest try (no signup) and 5 free General conversions per day after verifying your email with a 6-digit code—no password account or credit card required. For Midjourney, Flux, and Nano Banana formats, batch upload (up to 10 images), and prompt history, choose the $4.99 / 200 credits one-time pack (never expire) or $9.99/month Pro (1,000 conversions/month) via Waffo.</p>
         </details>
         <details>
           <summary>Can I generate images, videos, or audio with PhotoAnim?</summary>
@@ -564,6 +575,10 @@
           <summary>What happens to my uploaded images, and which formats are supported?</summary>
           <p>PhotoAnim accepts JPG, PNG, and WebP files up to 2 MB per image. Every uploaded photo is processed strictly in memory and discarded immediately after your text prompt is returned—never saved to disk. Paid purchases issue a portable credit code you can restore on any device. See our <a href="/privacy/">Privacy Policy</a>.</p>
         </details>
+<details>
+<summary>Do I need to sign up to use the free conversions? How does email verification work?</summary>
+<p>No password account is needed. The 1 guest try needs no signup; to unlock 5 free General conversions per day, verify a mainstream email address (Gmail, Outlook, iCloud, Yahoo, Proton, QQ, 163 and similar; no disposable emails, one free pass per mailbox) with the 6-digit code we email you. No credit card is required. Paid plans unlock the Midjourney, Flux and Nano Banana formats, batch upload and prompt history.</p>
+</details>
 <details>
 <summary>Is my prompt history saved?</summary>
 <p>Only on paid plans. When you activate a $4.99 / 200 credits pack or the $9.99/month Pro plan, your recent conversions are saved automatically to your credit code on our server, with a copy in your browser. The history stores the prompt text, not your photos — uploaded images are processed in memory only and never stored on disk.</p>
@@ -626,7 +641,7 @@
 <p>Working from a family archive? Our guide to <a href="/old-photo-animation-prompt/">old photo animation prompts</a> covers gentle, respectful motion.</p>
       <p class="lead" style="margin:0 auto 18px">Upload a reference image and extract structured prompts in seconds.</p>
       <a class="btn btn-lg" href="#tool">Generate Prompt</a>
-      <p class="small" style="margin:12px 0 0">No credit card required · 1 guest try &amp; 5 free/day · Images processed in memory only</p>
+      <p class="small" style="margin:12px 0 0">No credit card required · 1 guest try, plus 5 free/day with email verification · Images processed in memory only</p>
     </div>
   </section>
 </main>
@@ -681,6 +696,5 @@
 </footer>
 
 <script src="/assets/app.js" defer></script>
-<script src="/assets/funnel.js" defer></script>
 </body>
 </html>

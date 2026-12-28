@@ -13,10 +13,13 @@
   X-Frame-Options: SAMEORIGIN
 
 /assets/*
+  ! Cache-Control
   Cache-Control: public, max-age=2592000
 
 /payment-success/
+  ! Cache-Control
   Cache-Control: no-store
 
 /payment-success
+  ! Cache-Control
   Cache-Control: no-store
