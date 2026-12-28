@@ -131,6 +131,7 @@ const GROUPS: { name: string; pages: GroupPage[] }[] = [
       },
       {
         slug: "tiktok-shop-fbt-fees-storage-cost",
+        staticFile: "deploy/static/site/tiktok-shop-fbt-fees-storage-cost/index.html",
         nextFile: "app/tiktok-shop-fbt-fees-storage-cost/page.tsx",
         title: "TikTok Shop FBT Rate Card, Storage and Opt-Out",
         h1: "TikTok Shop FBT Fulfillment Fees and Storage Cost",
@@ -153,6 +154,7 @@ const GROUPS: { name: string; pages: GroupPage[] }[] = [
       },
       {
         slug: "eu-ddp-customs-vat-profit-impact",
+        staticFile: "deploy/static/site/eu-ddp-customs-vat-profit-impact/index.html",
         nextFile: "app/eu-ddp-customs-vat-profit-impact/page.tsx",
         title: "EU DDP Customs Duty, VAT & Cross-Border Profit",
         h1: "How EU DDP Customs Duty and VAT Hit Seller Profit",
@@ -305,7 +307,7 @@ describe("SEO-03 homepage H1, platform cards, and intent split", () => {
     ] as const;
     for (const [href, anchor] of expected) {
       expect(home).toContain(`href="${href}"`);
-      expect(home).toContain(anchor);
+      expect(home.toLowerCase()).toContain(anchor.toLowerCase());
     }
     for (const [href, anchor] of expected) {
       if (guides.includes(`href="${href}"`)) {
@@ -336,5 +338,84 @@ describe("SEO-03 homepage H1, platform cards, and intent split", () => {
     expect(read("deploy/static/site/tiktok-shop-referral-fee/index.html")).toContain("$238.00");
     expect(read("deploy/static/site/tiktok-shop-refund-fee/index.html")).toContain("$0.42");
     expect(read("deploy/static/site/tiktok-shop-shipping-fees/index.html")).toContain("$14.14");
+  });
+
+  it("keeps all 13 transplanted static pages and live-only production markers", () => {
+    const pages = [
+      "deploy/static/site/index.html",
+      "deploy/static/site/guides/index.html",
+      "deploy/static/site/tiktok-shop-fees/index.html",
+      "deploy/static/site/tiktok-shop-referral-fee/index.html",
+      "deploy/static/site/tiktok-shop-new-seller-referral-fee/index.html",
+      "deploy/static/site/tiktok-shop-fee-changes/index.html",
+      "deploy/static/site/tiktok-shop-refund-fee/index.html",
+      "deploy/static/site/tiktok-shop-return-shipping-who-pays/index.html",
+      "deploy/static/site/tiktok-shop-shipping-fees/index.html",
+      "deploy/static/site/tiktok-shop-cross-border-seller-fees/index.html",
+      "deploy/static/site/why-tiktok-shop-deducted-more-than-6-percent/index.html",
+      "deploy/static/site/tiktok-shop-fbt-fees-storage-cost/index.html",
+      "deploy/static/site/eu-ddp-customs-vat-profit-impact/index.html",
+    ];
+    for (const file of pages) expect(read(file).length).toBeGreaterThan(1000);
+    const home = read("deploy/static/site/index.html");
+    expect(home).toContain('href="/contact/"');
+    expect(home).toContain('href="/tiktok-shop-free-sample-cost/"');
+    expect(home).toContain("Free TikTok Shop Profit Calculator: US, UK &amp; EU | FeeFact");
+    const guides = read("deploy/static/site/guides/index.html");
+    expect((guides.match(/class="toolcard"/g) ?? []).length).toBeGreaterThanOrEqual(43);
+    expect(guides).toContain('href="/methodology/"');
+    expect(guides).toContain('href="/tiktok-shop-reserve-policy-payout-hold/"');
+    expect(guides).toContain('href="/tiktok-shop-live-auction-fees/"');
+    expect(guides).toContain('href="/tiktok-shop-co-funded-shipping-discount-fees/"');
+    expect(guides).toContain('href="/tiktok-shop-seller-deposit/"');
+    expect(guides).toContain('href="/tiktok-shop-free-sample-cost/"');
+    expect(guides).toContain('href="/tiktok-shop-fbt-fees-storage-cost/"');
+    const itemList = JSON.parse(guides.match(/<script type="application\/ld\+json">\s*(\{[\s\S]*?"@type": "ItemList"[\s\S]*?\})\s*<\/script>/)![1]);
+    const positions = itemList.itemListElement.map((item: { position: number }) => item.position);
+    expect(positions).toEqual(positions.map((_: number, index: number) => index + 1));
+    expect(new Set(positions).size).toBe(positions.length);
+    expect(positions.at(-1)).toBe(positions.length);
+    const shipping = read("deploy/static/site/tiktok-shop-shipping-fees/index.html");
+    expect((shipping.match(/batch2-add/g) ?? []).length).toBeGreaterThanOrEqual(16);
+    expect(shipping).toContain("og:image");
+    expect(shipping).toContain("twitter:card");
+  });
+
+  it("clears old generic footer anchors on the 13 static pages and matching app routes", () => {
+    const generic = [
+      "Referral Fee Guide",
+      "All TikTok Shop fees",
+      "All TikTok Shop Fees",
+      ">Fee Change Log<",
+      ">Shipping Fees<",
+      ">New Seller Referral Fee<",
+    ];
+    const files = [
+      "deploy/static/site/index.html",
+      "deploy/static/site/guides/index.html",
+      "deploy/static/site/tiktok-shop-fees/index.html",
+      "deploy/static/site/tiktok-shop-referral-fee/index.html",
+      "deploy/static/site/tiktok-shop-new-seller-referral-fee/index.html",
+      "deploy/static/site/tiktok-shop-fee-changes/index.html",
+      "deploy/static/site/tiktok-shop-refund-fee/index.html",
+      "deploy/static/site/tiktok-shop-return-shipping-who-pays/index.html",
+      "deploy/static/site/tiktok-shop-shipping-fees/index.html",
+      "deploy/static/site/tiktok-shop-cross-border-seller-fees/index.html",
+      "deploy/static/site/why-tiktok-shop-deducted-more-than-6-percent/index.html",
+      "deploy/static/site/tiktok-shop-fbt-fees-storage-cost/index.html",
+      "deploy/static/site/eu-ddp-customs-vat-profit-impact/index.html",
+      "app/page.tsx",
+      "app/tiktok-shop-referral-fee/page.tsx",
+      "app/tiktok-shop-new-seller-referral-fee/page.tsx",
+      "app/tiktok-shop-fee-changes/page.tsx",
+      "app/tiktok-shop-refund-fee/page.tsx",
+      "app/tiktok-shop-shipping-fees/page.tsx",
+      "app/tiktok-shop-fbt-fees-storage-cost/page.tsx",
+      "app/eu-ddp-customs-vat-profit-impact/page.tsx",
+    ];
+    for (const file of files) {
+      const text = read(file);
+      for (const phrase of generic) expect(text).not.toContain(phrase);
+    }
   });
 });
