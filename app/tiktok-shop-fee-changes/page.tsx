@@ -5,12 +5,15 @@ import { euNewSellerRule, usNewSellerPromo } from "../../lib/newSeller";
 
 const description = "A dated log of TikTok Shop fee changes and reported changes, verified against official tables. US referral 6%, UK/EU 9% — what changed and when.";
 
-const title = "TikTok Shop Fee Changes — Verified Change Log (2026)";
+const title = "TikTok Shop Dated 2026 Verified Fee Change Log";
+const heading = "Dated Log of Verified TikTok Shop Fee Changes";
 
 export const metadata: Metadata = {
   title,
   description,
   alternates: { canonical: "https://feefact.com/tiktok-shop-fee-changes/" },
+  openGraph: { title, description, url: "https://feefact.com/tiktok-shop-fee-changes/" },
+  twitter: { title },
 };
 
 const link = "font-semibold text-indigo-700 underline";
@@ -45,8 +48,9 @@ export default function FeeChangesPage() {
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
   return <main className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
-    <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
+    <h1 className="text-4xl font-bold tracking-tight">{heading}</h1>
     <p className="mt-5 text-lg text-slate-600">Verified changes and seller reports, dated and labeled: <strong>Official</strong> means it is in TikTok&apos;s published tables; <strong>Reported</strong> means sellers say they were charged it, but TikTok has not confirmed it.</p>
+    <p className="mt-4 text-sm leading-relaxed text-slate-600 intent-split">This page is the dated log of verified TikTok Shop fee changes. For new-seller promo eligibility, open <a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-new-seller-referral-fee/">TikTok Shop new-seller promo eligibility</a>.</p>
     <p className="mt-3 text-sm text-slate-500">Maintained by FeeFact · We re-verify rates monthly · Rates last verified: {verifiedOn}</p>
     <p className="mt-6 font-semibold leading-relaxed">The short answer: at the last verification on {verifiedOn}, the US published table still lists {percent(us.standard)} for most categories and UK/EU standard referral is {percent(uk.standard)}. Every change we verify is logged on this page.</p>
 
@@ -142,9 +146,9 @@ export default function FeeChangesPage() {
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-settlement-checker/"><h3 className="font-semibold">Settlement Checker</h3><p className="mt-1 text-sm text-slate-500">Audit your settlement CSV line by line for wrong referral rates.</p></a>
         <a className="block rounded-xl border p-4 hover:border-slate-900" href="/"><h3 className="font-semibold">Profit Calculator</h3><p className="mt-1 text-sm text-slate-500">Stack every fee and see what you keep — per sale and per month.</p></a>
-        <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-referral-fee/"><h3 className="font-semibold">TikTok Shop Referral Fee</h3><p className="mt-1 text-sm text-slate-500">The published rate for each category and what it is charged on.</p></a>
+        <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-referral-fee/"><h3 className="font-semibold">TikTok Shop category referral fee table</h3><p className="mt-1 text-sm text-slate-500">The published rate for each category and what it is charged on.</p></a>
       </div>
-      <p className={note}>All tools: <a className="underline" href="/">Profit Calculator + Settlement Checker</a> · <a className="underline" href="/tiktok-shop-settlement-checker/">Settlement Checker</a> · <a className="underline" href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a className="underline" href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a className="underline" href="/tiktok-shop-fees/">All TikTok Shop Fees</a> · <a className="underline" href="/tiktok-shop-fee-changes/">Fee Change Log</a> · <a className="underline" href="/tiktok-shop-affiliate-commission/">Affiliate Commission</a> · <a className="underline" href="/tiktok-shop-shipping-fees/">Shipping Fees</a></p>
+      <p className={note}>All tools: <a className="underline" href="/">Profit Calculator + Settlement Checker</a> · <a className="underline" href="/tiktok-shop-settlement-checker/">Settlement Checker</a> · <a className="underline" href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a className="underline" href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a className="underline" href="/tiktok-shop-fees/">TikTok Shop 2026 full seller fee stack</a> · <a className="underline" href="/tiktok-shop-fee-changes/">TikTok Shop 2026 verified fee change log</a> · <a className="underline" href="/tiktok-shop-affiliate-commission/">Affiliate Commission</a> · <a className="underline" href="/tiktok-shop-shipping-fees/">TikTok Shop outbound shipping fees</a> · <a className="underline" href="/tiktok-shop-new-seller-referral-fee/">TikTok Shop new-seller promo eligibility</a></p>
     </div>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
   </main>;

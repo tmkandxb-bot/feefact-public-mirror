@@ -4,12 +4,15 @@ import { euNewSellerRule, euTiers, exampleOrders, extraSources, monthlyExample, 
 
 const description = "What new TikTok Shop sellers pay: US new sellers get 3% for 30 days after their first order (within 60 days of onboarding); EU new sellers get 4% for 60 days or 2% for 90 days by country.";
 
-const title = "TikTok Shop New Seller Referral Fee: Official Rates";
+const title = "TikTok Shop New-Seller Promo Eligibility Rules";
+const heading = "TikTok Shop New-Seller Promo Eligibility and Windows";
 
 export const metadata: Metadata = {
   title,
   description,
   alternates: { canonical: "https://feefact.com/tiktok-shop-new-seller-referral-fee/" },
+  openGraph: { title, description, url: "https://feefact.com/tiktok-shop-new-seller-referral-fee/" },
+  twitter: { title },
 };
 
 const link = "font-semibold text-indigo-700 underline";
@@ -48,8 +51,9 @@ export default function NewSellerReferralFeePage() {
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(faq => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) };
 
   return <main className="mx-auto max-w-4xl px-6 py-12 sm:py-16">
-    <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
+    <h1 className="text-4xl font-bold tracking-tight">{heading}</h1>
     <p className="mt-5 text-lg text-slate-600">What a new seller pays in the US, UK and EU, with exact eligibility windows and post-promo category rates.</p>
+    <p className="mt-4 text-sm leading-relaxed text-slate-600 intent-split">This page is new-seller promo eligibility and how long the reduced rate lasts. For dated 2026 rate changes, open the <a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-fee-changes/">TikTok Shop 2026 verified fee change log</a>.</p>
     <p className="mt-3 text-sm text-slate-500">Maintained by FeeFact · We re-verify rates monthly · Rates last verified: {verifiedOn}</p>
 
     <p className="mt-6 font-semibold leading-relaxed">The short answer: eligible US new sellers pay a promotional {percent(usNewSellerPromo.rate)} referral fee for {usNewSellerPromo.days} days after their first order, provided that first order is placed within {usNewSellerPromo.firstOrderWindowDays} days of onboarding (no published end date); after that, the standard US category rate applies ({percent(us.standard)} for most categories, {percent(us.jewelryAndPreOwned)} for five fine-jewelry sub-categories and Pre-Owned). In the EU, first-time EU sellers onboarding from {euNewSellerRule.since} who complete the Seller Center mission ({euNewSellerRule.mission}) pay {percent(tierOne.rate)} for {tierOne.days} days or {percent(tierTwo.rate)} for {tierTwo.days} days depending on the country, against a {percent(eu.standard)} standard rate (VAT included). The UK page mentions a lower rate for new sellers but does not publish it.</p>
@@ -114,8 +118,8 @@ export default function NewSellerReferralFeePage() {
       <strong>Related FeeFact tools</strong>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <a className="block rounded-xl border p-4 hover:border-slate-900" href="/"><h3 className="font-semibold">Profit Calculator</h3><p className="mt-1 text-sm text-slate-500">Stack every fee and see what you keep, per sale and per month.</p></a>
-        <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fee-changes/"><h3 className="font-semibold">Fee Change Log</h3><p className="mt-1 text-sm text-slate-500">Every verified fee change, dated, with its official source.</p></a>
-        <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fees/"><h3 className="font-semibold">All TikTok Shop Fees</h3><p className="mt-1 text-sm text-slate-500">The full breakdown of every fee a seller pays.</p></a>
+        <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fee-changes/"><h3 className="font-semibold">TikTok Shop 2026 verified fee change log</h3><p className="mt-1 text-sm text-slate-500">Every verified fee change, dated, with its official source.</p></a>
+        <a className="block rounded-xl border p-4 hover:border-slate-900" href="/tiktok-shop-fees/"><h3 className="font-semibold">TikTok Shop 2026 full seller fee stack</h3><p className="mt-1 text-sm text-slate-500">The full breakdown of every fee a seller pays.</p></a>
       </div>
       <p className={note}>More: <a className="underline" href="/tiktok-shop-referral-fee/">Referral Fee Guide</a> · <a className="underline" href="/tiktok-shop-fee-calculator-eu/">EU Calculator</a> · <a className="underline" href="/tiktok-shop-fee-calculator-uk/">UK Calculator</a> · <a className="underline" href="/tiktok-shop-settlement-checker/">Settlement Checker</a> · <a className="underline" href="/tiktok-shop-affiliate-commission/">Affiliate Commission</a> · <a className="underline" href="/tiktok-shop-shipping-fees/">Shipping Fees</a> · <a className="underline" href="/tiktok-shop-new-seller-referral-fee/">New Seller Referral Fee</a> · <a className="underline" href="/tiktok-shop-refund-fee/">Refund Fee</a></p>
     </div>

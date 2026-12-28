@@ -16,9 +16,13 @@ const perOrder = (sale: number, returnRate: number) => `$${Number((adminFee(sale
 
 const title = `TikTok Shop Refund Administration Fee (${share}, ${cap} Cap)`;
 
+const heading = "TikTok Shop Refund Administration Fee on Returned Orders";
+
 export const metadata: Metadata = {
   title,
   description: `TikTok Shop keeps a refund administration fee of ${share} of the referral fee, capped at ${cap} per SKU, on refunded orders. How it works, worked examples, and who pays for return shipping.`,
+  openGraph: { title },
+  twitter: { title },
 };
 
 function Source({ source }: { source: PolicySource }) {
@@ -45,8 +49,9 @@ export default function RefundFeePage() {
 
   return <main className="mx-auto max-w-5xl px-6 py-12 sm:py-16">
     <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-indigo-700">TikTok Shop fees, made clear</p>
-    <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">{title}</h1>
+    <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">{heading}</h1>
     <p className="mt-5 max-w-2xl text-lg text-slate-600">The fee almost nobody models — and the reason high-return categories quietly bleed money.</p>
+    <p className="mt-4 text-sm leading-relaxed text-slate-600 intent-split">This page is the refund administration fee TikTok keeps on refunded orders. Who pays the return label is a separate question: see <a className="font-semibold text-indigo-700 underline" href="/tiktok-shop-return-shipping-who-pays/">who pays the TikTok Shop return shipping label</a>.</p>
     <p className="mt-3 text-sm text-slate-500">Rates last verified: {refund.verified} · US rule</p>
     <p className="mt-8 max-w-3xl rounded-2xl border border-indigo-200 bg-indigo-50 p-6 leading-relaxed"><strong>The short answer:</strong> when a US order is refunded, you do not get the whole referral fee back — TikTok keeps a refund administration fee of {share} of the referral fee, capped at {cap} per SKU. Two cases are exempt: {exemptA}, and {exemptB}. Return shipping is a separate cost that this fee does not cover; see <a className="font-semibold text-indigo-700 underline" href="#return-shipping">who pays for return shipping</a>.</p>
 
@@ -134,7 +139,7 @@ export default function RefundFeePage() {
     </section>
 
     <section className="mt-14 max-w-3xl" aria-labelledby="faq-heading"><h2 id="faq-heading" className="text-2xl font-bold">Frequently asked questions</h2>{faqs.map(faq => <div key={faq.question} className="mt-6"><h3 className="font-semibold">{faq.question}</h3><p className="mt-2 leading-relaxed text-slate-600">{faq.answer}</p></div>)}</section>
-    <p className="mt-12 text-sm text-slate-500">FeeFact is an independent tool, not affiliated with TikTok or ByteDance. <Link className="text-indigo-700 underline" href="/">All FeeFact tools</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-affiliate-commission">TikTok Shop affiliate commission</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-shipping-fees">TikTok Shop shipping fees</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-vs-amazon-fees">TikTok Shop vs Amazon fees</Link> · <Link className="text-indigo-700 underline" href="/tools/batch-sku-profit">Batch SKU profit calculator</Link></p>
+    <p className="mt-12 text-sm text-slate-500">FeeFact is an independent tool, not affiliated with TikTok or ByteDance. <Link className="text-indigo-700 underline" href="/">All FeeFact tools</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-affiliate-commission">TikTok Shop affiliate commission</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-shipping-fees/">TikTok Shop outbound shipping fees</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-return-shipping-who-pays/">Who pays the TikTok Shop return shipping label</Link> · <Link className="text-indigo-700 underline" href="/tiktok-shop-vs-amazon-fees">TikTok Shop vs Amazon fees</Link> · <Link className="text-indigo-700 underline" href="/tools/batch-sku-profit">Batch SKU profit calculator</Link></p>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
   </main>;
 }

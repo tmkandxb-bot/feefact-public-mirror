@@ -17,6 +17,8 @@ export const metadata: Metadata = {
   title: pageMeta.title,
   description: pageMeta.description,
   alternates: { canonical: pageMeta.canonical },
+  openGraph: { title: pageMeta.title, description: pageMeta.description, url: pageMeta.canonical },
+  twitter: { title: pageMeta.title },
 };
 
 const card = "mt-8 rounded-2xl border bg-white p-6 sm:p-8";
@@ -94,7 +96,7 @@ export default function FbtFeesStorageCostPage() {
       </div>
 
       <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
-        TikTok Shop FBT Fees &amp; Storage Cost: 2026 Rate Card, Opt-Out &amp; SIOC
+        TikTok Shop FBT Fulfillment Fees and Storage Cost
       </h1>
 
       <p className={body}>
@@ -103,6 +105,12 @@ export default function FbtFeesStorageCostPage() {
         <strong>default no-threshold free shipping vs. opt-out</strong>, <strong>SIOC discounts</strong>, and{" "}
         <strong>itemized return handling</strong>. Every figure below is verified from the official{" "}
         <SourceLink id="fbtRateCard" label="FBT Rate Card & FAQ" /> (updated December 11, 2026).
+      </p>
+      <p className="mt-4 text-sm leading-relaxed text-slate-600 intent-split">
+        This page is the FBT rate card, storage cost and opt-out math. Who pays outbound shipping is on{" "}
+        <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-shipping-fees/">TikTok Shop outbound shipping fees</Link>
+        . EU duty and VAT margin is on{" "}
+        <Link className="font-semibold text-indigo-700 underline" href="/eu-ddp-customs-vat-profit-impact/">EU DDP customs duty, VAT and profit impact</Link>.
       </p>
 
       <section className={card}>
@@ -306,7 +314,7 @@ export default function FbtFeesStorageCostPage() {
             </Link>
           ))}
           <Link href="/tiktok-shop-shipping-fees/" className="rounded-xl border p-4 hover:border-indigo-300 hover:bg-slate-50">
-            <div className="font-semibold text-indigo-700">TikTok Shop Shipping Fees (Seller vs. FBT) →</div>
+            <div className="font-semibold text-indigo-700">TikTok Shop outbound shipping fees →</div>
             <p className="mt-1 text-xs text-slate-600">Compare Seller Shipping, TikTok Shipping, and FBT side by side.</p>
           </Link>
         </div>

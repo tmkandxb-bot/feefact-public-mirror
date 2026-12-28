@@ -10,7 +10,8 @@ import {
   solveAllInPriceForTargetProfit,
 } from "../../lib/euDdp";
 
-const title = "EU DDP Customs Duty & VAT Profit Impact for Cross-Border Sellers (2026)";
+const title = "EU DDP Customs Duty, VAT & Cross-Border Profit";
+const heading = "How EU DDP Customs Duty and VAT Hit Seller Profit";
 
 const description =
   "How the EU's €3/item customs duty (July 1, 2026), €2/item Union Handling Fee (November 1, 2026), VAT, and postal DDP rules erode cross-border seller margins when duties are uncollected at checkout.";
@@ -26,6 +27,7 @@ export const metadata: Metadata = {
     type: "article",
     siteName: "FeeFact",
   },
+  twitter: { title },
 };
 
 const card = "mt-8 rounded-2xl border bg-white p-6 sm:p-8";
@@ -162,18 +164,30 @@ export default function EuDdpCustomsProfitPage() {
       <nav aria-label="Breadcrumb" className="mb-4 text-sm text-slate-500">
         <Link className="underline" href="/">Home</Link>
         {" · "}
-        <Link className="underline" href="/tiktok-shop-shipping-fees">Shipping fees</Link>
+        <Link className="underline" href="/tiktok-shop-shipping-fees/">TikTok Shop outbound shipping fees</Link>
         {" · "}
         <span>EU DDP customs &amp; VAT</span>
       </nav>
       <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-indigo-700">
         Cross-Border EU Customs &amp; Margin Guide
       </p>
-      <h1 className="text-4xl font-bold tracking-tight">{title}</h1>
+      <h1 className="text-4xl font-bold tracking-tight">{heading}</h1>
       <p className="mt-5 text-lg text-slate-600">
         When your checkout does not collect EU customs duties and VAT upfront, shipping under
         prepaid DDP shifts every euro of the new EU fixed fees, import VAT, and carrier handling
         charges directly onto your margin.
+      </p>
+      <p className="mt-4 text-sm leading-relaxed text-slate-600 intent-split">
+        This page is EU customs duty, VAT and DDP profit impact. Destination-market referral rates
+        for China-based sellers are on{" "}
+        <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-cross-border-seller-fees/">
+          TikTok Shop cross-border seller market rates
+        </Link>
+        . Outbound shipping who-pays math is on{" "}
+        <Link className="font-semibold text-indigo-700 underline" href="/tiktok-shop-shipping-fees/">
+          TikTok Shop outbound shipping fees
+        </Link>
+        .
       </p>
       <p className="mt-3 text-sm text-slate-500">
         Official EU &amp; postal rules verified: {euCustomsOfficial.verifiedOn} · Sources: EUR-Lex,
@@ -707,8 +721,11 @@ export default function EuDdpCustomsProfitPage() {
           Related FeeFact guides &amp; tools
         </h2>
         <div className="mt-3 flex flex-wrap gap-6 text-sm font-semibold text-indigo-700">
-          <Link className="underline" href="/tiktok-shop-shipping-fees">
-            TikTok Shop shipping fees &amp; margin guide →
+          <Link className="underline" href="/tiktok-shop-shipping-fees/">
+            TikTok Shop outbound shipping fees →
+          </Link>
+          <Link className="underline" href="/tiktok-shop-cross-border-seller-fees/">
+            TikTok Shop cross-border seller market rates →
           </Link>
           <Link className="underline" href="/tools/batch-sku-profit">
             Batch SKU profit calculator →
