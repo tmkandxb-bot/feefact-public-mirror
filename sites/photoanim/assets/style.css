@@ -698,3 +698,36 @@ footer.site {
   .quota-actions { justify-content: flex-start; }
   nav.main-nav { gap: 6px 12px; font-size: 13.5px; }
 }
+
+/* PA-SEO-06 original SVG diagrams */
+.diagram-card {
+  margin: 22px 0 26px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+.diagram-card picture { display: block; }
+.diagram-card img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+}
+.diagram-card figcaption {
+  margin: 10px 4px 2px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.diagram-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: 1fr;
+}
+@media (max-width: 480px) {
+  .diagram-card { padding: 8px; margin: 18px 0 22px; }
+  .diagram-card figcaption { font-size: 13.5px; }
+}

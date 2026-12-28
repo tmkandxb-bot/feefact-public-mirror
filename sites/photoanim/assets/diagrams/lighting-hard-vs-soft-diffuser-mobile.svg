@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 680" width="420" height="680" role="img" aria-labelledby="hsmTitle hsmDesc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <title id="hsmTitle">Hard direct light versus soft diffused light</title>
+  <desc id="hsmDesc">Stacked comparison for small screens: hard direct light from a small point source with a sharp shadow edge, versus soft diffused light from a large softbox or window with a gradual penumbra.</desc>
+  <defs>
+    <linearGradient id="hsmHard" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="0.45" stop-color="#f59e0b"/><stop offset="0.62" stop-color="#92400e"/><stop offset="1" stop-color="#451a03"/></linearGradient>
+    <linearGradient id="hsmSoft" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="0.55" stop-color="#fbbf24"/><stop offset="1" stop-color="#b45309"/></linearGradient>
+  </defs>
+  <rect x="1" y="1" width="418" height="678" rx="18" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/>
+  <text x="18" y="36" font-size="20" font-weight="700" fill="#0f172a">Hard light vs soft light</text>
+  <text x="18" y="58" font-size="14" fill="#64748b">source size sets the shadow edge</text>
+
+  <rect x="16" y="74" width="388" height="286" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="32" y="104" font-size="18" font-weight="700" fill="#0f172a">Hard direct light</text>
+  <text x="32" y="126" font-size="14" fill="#64748b">small point source · sharp shadow edge</text>
+  <circle cx="64" cy="196" r="14" fill="#f59e0b" stroke="#b45309" stroke-width="2"/>
+  <g stroke="#f59e0b" stroke-width="2" stroke-linecap="round">
+    <path d="M64 174 V164"/><path d="M64 218 V228"/><path d="M42 196 H32"/><path d="M86 196 H96"/>
+  </g>
+  <path d="M80 188 L176 196" stroke="#fbbf24" stroke-width="2"/>
+  <path d="M80 206 L176 226" stroke="#fbbf24" stroke-width="2"/>
+  <circle cx="214" cy="214" r="42" fill="url(#hsmHard)" stroke="#92400e" stroke-width="1.5"/>
+  <path d="M232 244 L268 276 L344 276 L258 236 Z" fill="#0f172a" opacity="0.55"/>
+  <ellipse cx="312" cy="282" rx="58" ry="13" fill="#0f172a" opacity="0.72"/>
+  <line x1="32" y1="300" x2="388" y2="300" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="286" y="258" font-size="13" fill="#334155" font-weight="600">sharp edge</text>
+  <rect x="32" y="312" width="356" height="34" rx="10" fill="#fffbeb" stroke="#fde68a"/>
+  <text x="46" y="334" font-size="13" fill="#92400e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"hard direct light, sharp shadows"</text>
+
+  <rect x="16" y="376" width="388" height="286" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="32" y="406" font-size="18" font-weight="700" fill="#0f172a">Soft diffused light</text>
+  <text x="32" y="428" font-size="14" fill="#64748b">large softbox or window · gradual penumbra</text>
+  <rect x="40" y="456" width="26" height="108" rx="6" fill="#fde68a" stroke="#d97706" stroke-width="2"/>
+  <path d="M68 470 L176 492" stroke="#fde68a" stroke-width="3"/>
+  <path d="M68 510 L176 516" stroke="#fde68a" stroke-width="3"/>
+  <path d="M68 548 L176 536" stroke="#fde68a" stroke-width="3"/>
+  <circle cx="214" cy="516" r="42" fill="url(#hsmSoft)" stroke="#b45309" stroke-width="1.5"/>
+  <ellipse cx="312" cy="584" rx="70" ry="15" fill="#0f172a" opacity="0.16"/>
+  <ellipse cx="304" cy="582" rx="46" ry="11" fill="#0f172a" opacity="0.26"/>
+  <ellipse cx="296" cy="580" rx="26" ry="8" fill="#0f172a" opacity="0.36"/>
+  <line x1="32" y1="602" x2="388" y2="602" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="292" y="556" font-size="13" fill="#334155" font-weight="600">soft penumbra</text>
+  <rect x="32" y="614" width="356" height="34" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
+  <text x="46" y="636" font-size="13" fill="#3730a3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"soft diffused window light"</text>
+</svg>

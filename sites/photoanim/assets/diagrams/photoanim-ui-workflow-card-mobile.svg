@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 900" width="420" height="900" role="img" aria-labelledby="uimTitle uimDesc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <title id="uimTitle">PhotoAnim image-to-prompt workflow preview card</title>
+  <desc id="uimDesc">Stacked three-step illustration for small screens: a reference photo with detected cues, a structured extraction engine for subject, lighting, camera and style, and a ready-to-paste prompt with model tags plus copy and optimize actions.</desc>
+  <defs>
+    <linearGradient id="uimBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f8fafc"/><stop offset="1" stop-color="#eef2ff"/></linearGradient>
+    <linearGradient id="uimPhoto" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f766e"/><stop offset="0.55" stop-color="#134e4a"/><stop offset="1" stop-color="#1e293b"/></linearGradient>
+    <radialGradient id="uimGlow" cx="0.28" cy="0.22" r="0.7"><stop offset="0" stop-color="#fbbf24" stop-opacity="0.85"/><stop offset="1" stop-color="#fbbf24" stop-opacity="0"/></radialGradient>
+    <linearGradient id="uimFace" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fde68a"/><stop offset="0.55" stop-color="#f59e0b"/><stop offset="1" stop-color="#92400e"/></linearGradient>
+    <marker id="uimArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#4f46e5"/></marker>
+  </defs>
+  <rect x="1" y="1" width="418" height="898" rx="20" fill="url(#uimBg)" stroke="#e2e8f0" stroke-width="2"/>
+  <circle cx="26" cy="26" r="6" fill="#fca5a5"/><circle cx="44" cy="26" r="6" fill="#fcd34d"/><circle cx="62" cy="26" r="6" fill="#86efac"/>
+  <text x="394" y="32" font-size="15" fill="#4f46e5" text-anchor="end" font-weight="700">3-step workflow</text>
+
+  <rect x="16" y="50" width="388" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0"/>
+  <circle cx="40" cy="76" r="14" fill="#4f46e5"/><text x="40" y="81" font-size="15" fill="#fff" text-anchor="middle" font-weight="700">1</text>
+  <text x="62" y="82" font-size="19" fill="#0f172a" font-weight="700">Reference photo</text>
+  <rect x="32" y="98" width="168" height="150" rx="12" fill="url(#uimPhoto)"/>
+  <rect x="32" y="98" width="168" height="150" rx="12" fill="url(#uimGlow)"/>
+  <circle cx="96" cy="160" r="32" fill="url(#uimFace)"/>
+  <path d="M96 128 a32 32 0 0 1 0 64 z" fill="#78350f" opacity="0.55"/>
+  <path d="M62 236 q34 -52 68 0 z" fill="#fcd34d"/>
+  <rect x="146" y="186" width="40" height="40" rx="6" fill="#5eead4" opacity="0.9"/>
+  <circle cx="166" cy="168" r="14" fill="#f59e0b"/>
+
+  <g font-size="14" font-weight="600">
+    <rect x="212" y="100" width="176" height="34" rx="17" fill="#fffbeb" stroke="#fde68a"/>
+    <circle cx="228" cy="117" r="5" fill="#f59e0b"/><text x="240" y="122" fill="#92400e">Rembrandt key light</text>
+    <rect x="212" y="144" width="128" height="34" rx="17" fill="#eef2ff" stroke="#c7d2fe"/>
+    <circle cx="228" cy="161" r="5" fill="#4f46e5"/><text x="240" y="166" fill="#3730a3">85mm f/1.8</text>
+    <rect x="212" y="188" width="176" height="34" rx="17" fill="#f0fdfa" stroke="#99f6e4"/>
+    <circle cx="228" cy="205" r="5" fill="#0d9488"/><text x="240" y="210" fill="#115e59">teal-amber palette</text>
+  </g>
+  <text x="32" y="276" font-size="14" fill="#475569">Detected cues, read from the image</text>
+  <text x="32" y="322" font-size="14" fill="#64748b">JPG · PNG · WebP · processed in memory</text>
+
+  <path d="M210 352 V372" stroke="#4f46e5" stroke-width="3" marker-end="url(#uimArrow)"/>
+
+  <rect x="16" y="380" width="388" height="132" rx="16" fill="#0f172a"/>
+  <circle cx="40" cy="406" r="14" fill="#818cf8"/><text x="40" y="411" font-size="15" fill="#0f172a" text-anchor="middle" font-weight="700">2</text>
+  <text x="62" y="412" font-size="18" fill="#ffffff" font-weight="700">Structured Extraction Engine</text>
+  <g font-size="14" font-weight="600" text-anchor="middle">
+    <rect x="32" y="434" width="84" height="32" rx="16" fill="#1e293b" stroke="#334155"/><text x="74" y="455" fill="#e0e7ff">Subject</text>
+    <rect x="124" y="434" width="84" height="32" rx="16" fill="#1e293b" stroke="#334155"/><text x="166" y="455" fill="#fde68a">Lighting</text>
+    <rect x="216" y="434" width="84" height="32" rx="16" fill="#1e293b" stroke="#334155"/><text x="258" y="455" fill="#99f6e4">Camera</text>
+    <rect x="308" y="434" width="80" height="32" rx="16" fill="#1e293b" stroke="#334155"/><text x="348" y="455" fill="#fbcfe8">Style</text>
+  </g>
+  <text x="32" y="494" font-size="14" fill="#cbd5e1">Subject · Lighting · Camera · Style</text>
+
+  <path d="M210 514 V534" stroke="#4f46e5" stroke-width="3" marker-end="url(#uimArrow)"/>
+
+  <rect x="16" y="542" width="388" height="340" rx="16" fill="#ffffff" stroke="#e2e8f0"/>
+  <circle cx="40" cy="568" r="14" fill="#4f46e5"/><text x="40" y="573" font-size="15" fill="#fff" text-anchor="middle" font-weight="700">3</text>
+  <text x="62" y="574" font-size="19" fill="#0f172a" font-weight="700">Ready-to-paste prompt</text>
+  <g font-size="13" font-weight="600" text-anchor="middle">
+    <rect x="32" y="590" width="112" height="30" rx="15" fill="#4f46e5"/><text x="88" y="610" fill="#fff">Midjourney v6</text>
+    <rect x="150" y="590" width="62" height="30" rx="15" fill="#f1f5f9" stroke="#e2e8f0"/><text x="181" y="610" fill="#334155">Flux</text>
+    <rect x="218" y="590" width="66" height="30" rx="15" fill="#f1f5f9" stroke="#e2e8f0"/><text x="251" y="610" fill="#334155">SDXL</text>
+    <rect x="290" y="590" width="60" height="30" rx="15" fill="#f1f5f9" stroke="#e2e8f0"/><text x="320" y="610" fill="#334155">Veo</text>
+  </g>
+  <rect x="32" y="632" width="356" height="150" rx="12" fill="#0f172a"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#c7d2fe">
+    <text x="46" y="658">portrait, <tspan fill="#fde68a">Rembrandt key light</tspan></text>
+    <text x="46" y="682">from upper left, triangle</text>
+    <text x="46" y="706">of light on shadow cheek,</text>
+    <text x="46" y="730"><tspan fill="#a5b4fc">85mm f/1.8</tspan>, <tspan fill="#5eead4">teal-amber palette</tspan></text>
+    <text x="46" y="754" fill="#94a3b8">--ar 4:5 --stylize 150</text>
+  </g>
+  <rect x="32" y="794" width="168" height="40" rx="10" fill="#4f46e5"/>
+  <text x="116" y="820" font-size="15" fill="#fff" text-anchor="middle" font-weight="700">Copy prompt</text>
+  <rect x="210" y="794" width="178" height="40" rx="10" fill="#fff" stroke="#c7d2fe" stroke-width="1.5"/>
+  <text x="299" y="820" font-size="15" fill="#4338ca" text-anchor="middle" font-weight="700">Optimize prompt →</text>
+  <rect x="32" y="844" width="356" height="26" rx="8" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="210" y="862" font-size="13" fill="#065f46" text-anchor="middle" font-weight="600">Copy, then optimize if needed</text>
+</svg>

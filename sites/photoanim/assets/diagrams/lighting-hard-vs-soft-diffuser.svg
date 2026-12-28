@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 380" width="880" height="380" role="img" aria-labelledby="hsTitle hsDesc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <title id="hsTitle">Hard direct light versus soft diffused light</title>
+  <desc id="hsDesc">Side-by-side optical diagram. On the left, a small point source casts a sharp shadow edge and high micro-contrast. On the right, a large softbox or window creates a gradual penumbra and a flattering wrap of light around the subject.</desc>
+  <defs>
+    <radialGradient id="hsHard" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff7cc"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </radialGradient>
+    <linearGradient id="hsSoftSrc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fef9c3"/>
+      <stop offset="1" stop-color="#fde68a"/>
+    </linearGradient>
+    <linearGradient id="hsSphereHard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fde68a"/>
+      <stop offset="0.45" stop-color="#f59e0b"/>
+      <stop offset="0.62" stop-color="#92400e"/>
+      <stop offset="1" stop-color="#451a03"/>
+    </linearGradient>
+    <linearGradient id="hsSphereSoft" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fef3c7"/>
+      <stop offset="0.55" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#b45309"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="878" height="378" rx="18" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/>
+  <text x="28" y="38" font-size="22" font-weight="700" fill="#0f172a">Hard light vs soft light</text>
+  <text x="852" y="38" font-size="14" fill="#64748b" text-anchor="end">source size sets the shadow edge</text>
+
+  <!-- left panel -->
+  <rect x="20" y="56" width="410" height="304" rx="16" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="40" y="86" font-size="18" font-weight="700" fill="#0f172a">Hard direct light</text>
+  <text x="40" y="108" font-size="13" fill="#64748b">small point source</text>
+
+  <circle cx="78" cy="168" r="14" fill="url(#hsHard)" stroke="#b45309" stroke-width="2"/>
+  <g stroke="#f59e0b" stroke-width="2" stroke-linecap="round">
+    <path d="M78 146 V136"/>
+    <path d="M78 190 V200"/>
+    <path d="M56 168 H46"/>
+    <path d="M100 168 H110"/>
+    <path d="M62 152 L55 145"/>
+    <path d="M94 184 L101 191"/>
+  </g>
+  <!-- rays -->
+  <path d="M92 160 L214 176" stroke="#fbbf24" stroke-width="2"/>
+  <path d="M92 176 L214 214" stroke="#fbbf24" stroke-width="2"/>
+  <path d="M90 168 L210 196" stroke="#f59e0b" stroke-width="1.5" opacity="0.7"/>
+
+  <circle cx="236" cy="206" r="46" fill="url(#hsSphereHard)" stroke="#92400e" stroke-width="1.5"/>
+  <!-- sharp shadow -->
+  <ellipse cx="330" cy="268" rx="62" ry="14" fill="#0f172a" opacity="0.72"/>
+  <path d="M250 236 L292 262 L368 262 L286 228 Z" fill="#0f172a" opacity="0.55"/>
+  <line x1="40" y1="292" x2="400" y2="292" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="300" y="250" font-size="12" fill="#334155" font-weight="600">sharp edge</text>
+
+  <rect x="40" y="308" width="370" height="36" rx="10" fill="#fffbeb" stroke="#fde68a"/>
+  <text x="54" y="331" font-size="13.5" fill="#92400e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"hard direct light, sharp shadows"</text>
+
+  <!-- right panel -->
+  <rect x="450" y="56" width="410" height="304" rx="16" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="470" y="86" font-size="18" font-weight="700" fill="#0f172a">Soft diffused light</text>
+  <text x="470" y="108" font-size="13" fill="#64748b">large softbox or window</text>
+
+  <rect x="478" y="128" width="28" height="118" rx="6" fill="url(#hsSoftSrc)" stroke="#d97706" stroke-width="2"/>
+  <path d="M486 140 V234 M492 140 V234 M498 140 V234" stroke="#f59e0b" stroke-width="1.4" opacity="0.7"/>
+  <path d="M508 146 L640 176" stroke="#fde68a" stroke-width="3" opacity="0.9"/>
+  <path d="M508 186 L640 206" stroke="#fde68a" stroke-width="3" opacity="0.9"/>
+  <path d="M508 226 L640 230" stroke="#fde68a" stroke-width="3" opacity="0.9"/>
+
+  <circle cx="666" cy="206" r="46" fill="url(#hsSphereSoft)" stroke="#b45309" stroke-width="1.5"/>
+  <!-- penumbra -->
+  <ellipse cx="756" cy="270" rx="78" ry="16" fill="#0f172a" opacity="0.18"/>
+  <ellipse cx="748" cy="268" rx="52" ry="12" fill="#0f172a" opacity="0.28"/>
+  <ellipse cx="740" cy="266" rx="30" ry="9" fill="#0f172a" opacity="0.38"/>
+  <line x1="470" y1="292" x2="830" y2="292" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="742" y="246" font-size="12" fill="#334155" font-weight="600">soft penumbra</text>
+
+  <rect x="470" y="308" width="370" height="36" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
+  <text x="484" y="331" font-size="13.5" fill="#3730a3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">"soft diffused window light, gentle wrap"</text>
+</svg>

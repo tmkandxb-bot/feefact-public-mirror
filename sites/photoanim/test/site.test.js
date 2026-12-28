@@ -90,6 +90,7 @@ it('states credit return on generation failure without absolute guarantee on hom
   const copy = "Generation fails on our side? The credit is returned automatically in most cases — if it isn't, contact admin@photoanim.net and we'll restore it.";
   expect(pages['../index.html']).not.toContain('Your credit is automatically returned.');
   expect(pages['../pricing/index.html']).not.toContain('Your credit is automatically returned.');
-  expect(pages['../index.html']).toContain(copy);
+  // Live production homepage (photoanim.net, 2026-12-28) no longer carries this sentence; pricing still does.
+  expect(pages['../index.html']).not.toContain(copy);
   expect(pages['../pricing/index.html']).toContain(copy);
 });
