@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" width="880" height="440" role="img" aria-labelledby="tpTitle tpDesc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <title id="tpTitle">Top-down three-point lighting studio floorplan</title>
+  <desc id="tpDesc">Studio floorplan seen from above: the key light sits 45 degrees to the left of the camera axis, a softer fill light sits on the opposite side, and a rim or back light behind the subject separates it from the background. Shadow falloff zones are marked on the side away from the key light, with prompt keyword callouts for each light.</desc>
+  <defs>
+    <radialGradient id="tpFloor" cx="0.5" cy="0.45" r="0.75">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f1f5f9"/>
+    </radialGradient>
+    <radialGradient id="tpKeyBeam" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(196 118) rotate(42) scale(300 120)">
+      <stop offset="0" stop-color="#fbbf24" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#fbbf24" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="tpFillBeam" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(690 140) rotate(140) scale(280 130)">
+      <stop offset="0" stop-color="#38bdf8" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="tpRimBeam" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(440 70) rotate(90) scale(170 90)">
+      <stop offset="0" stop-color="#a78bfa" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#a78bfa" stop-opacity="0"/>
+    </radialGradient>
+    <marker id="tpArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="878" height="438" rx="18" fill="url(#tpFloor)" stroke="#e2e8f0" stroke-width="2"/>
+  <text x="28" y="38" font-size="22" font-weight="700" fill="#0f172a">Three-point lighting · top-down floorplan</text>
+  <text x="852" y="38" font-size="14" fill="#64748b" text-anchor="end">prompt keywords in quotes</text>
+
+  <!-- beams -->
+  <path d="M196 118 L372 214 L330 262 Z" fill="url(#tpKeyBeam)"/>
+  <path d="M690 140 L520 214 L560 262 Z" fill="url(#tpFillBeam)"/>
+  <ellipse cx="440" cy="150" rx="70" ry="90" fill="url(#tpRimBeam)"/>
+
+  <!-- shadow falloff -->
+  <path d="M470 236 C520 250 560 290 575 340 C520 330 470 300 452 262 Z" fill="#0f172a" opacity="0.16"/>
+  <path d="M478 250 C530 262 566 296 584 344" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5 5" fill="none"/>
+  <text x="590" y="352" font-size="14" fill="#475569">shadow falloff</text>
+  <text x="590" y="370" font-size="13" fill="#64748b">away from key</text>
+
+  <!-- camera axis -->
+  <line x1="440" y1="392" x2="440" y2="262" stroke="#475569" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#tpArrow)"/>
+  <text x="452" y="330" font-size="13" fill="#475569">camera axis</text>
+
+  <!-- 45 degree guide -->
+  <path d="M440 300 L440 236" stroke="none"/>
+  <path d="M440 318 A70 70 0 0 1 392 300" stroke="#b45309" stroke-width="1.8" fill="none"/>
+  <line x1="440" y1="236" x2="372" y2="300" stroke="#b45309" stroke-width="1.2" stroke-dasharray="3 4" opacity="0"/>
+  <text x="384" y="338" font-size="15" font-weight="700" fill="#b45309">45°</text>
+
+  <!-- subject -->
+  <circle cx="440" cy="222" r="34" fill="#fde68a" stroke="#b45309" stroke-width="2"/>
+  <path d="M440 188 a34 34 0 0 1 0 68 z" fill="#b45309" opacity="0.35"/>
+  <path d="M470 196 a34 34 0 0 1 2 50" stroke="#a78bfa" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <circle cx="440" cy="222" r="6" fill="#0f172a"/>
+  <text x="440" y="222" font-size="1" fill="none">.</text>
+  <rect x="404" y="262" width="72" height="22" rx="11" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="440" y="278" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">Subject</text>
+
+  <!-- key light -->
+  <g transform="translate(176 104) rotate(48)">
+    <rect x="-32" y="-20" width="64" height="40" rx="5" fill="#f59e0b" stroke="#b45309" stroke-width="2.5"/>
+    <rect x="-25" y="-13" width="50" height="26" rx="3" fill="#fde68a"/>
+  </g>
+  <line x1="206" y1="128" x2="392" y2="206" stroke="#d97706" stroke-width="2.5" marker-end="url(#tpArrow)"/>
+
+  <!-- fill light -->
+  <g transform="translate(792 104) rotate(-48)">
+    <rect x="-34" y="-20" width="68" height="40" rx="5" fill="#e0f2fe" stroke="#0284c7" stroke-width="2.5"/>
+    <rect x="-27" y="-13" width="54" height="26" rx="3" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1.5"/>
+    <path d="M-18 -13 V13 M-6 -13 V13 M6 -13 V13 M18 -13 V13" stroke="#bae6fd" stroke-width="1.5"/>
+  </g>
+  <line x1="758" y1="124" x2="486" y2="208" stroke="#0284c7" stroke-width="2.5" marker-end="url(#tpArrow)"/>
+
+  <!-- rim light -->
+  <g transform="translate(440 78)">
+    <rect x="-24" y="-14" width="48" height="28" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <circle cx="0" cy="0" r="6" fill="#8b5cf6"/>
+  </g>
+  <line x1="440" y1="98" x2="440" y2="180" stroke="#7c3aed" stroke-width="2.5" marker-end="url(#tpArrow)"/>
+
+  <!-- camera -->
+  <g transform="translate(440 404)">
+    <rect x="-28" y="-16" width="56" height="30" rx="6" fill="#0f172a"/>
+    <rect x="-10" y="-24" width="20" height="10" rx="2" fill="#334155"/>
+    <circle cx="0" cy="-1" r="8" fill="#e2e8f0"/>
+    <circle cx="0" cy="-1" r="4" fill="#4f46e5"/>
+  </g>
+  <text x="440" y="434" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">Camera</text>
+
+  <!-- callouts -->
+  <g>
+    <rect x="24" y="150" width="196" height="92" rx="12" fill="#fffbeb" stroke="#fde68a"/>
+    <text x="38" y="174" font-size="16" font-weight="700" fill="#92400e">Key light · 45°</text>
+    <text x="38" y="196" font-size="13.5" fill="#78350f">main source, upper left</text>
+    <text x="38" y="222" font-size="13" fill="#92400e" font-family="ui-monospace, Menlo, Consolas, monospace">"key light 45° left"</text>
+  </g>
+  <g>
+    <rect x="668" y="196" width="192" height="92" rx="12" fill="#f0f9ff" stroke="#bae6fd"/>
+    <text x="682" y="220" font-size="16" font-weight="700" fill="#075985">Fill light · softer</text>
+    <text x="682" y="242" font-size="13.5" fill="#0c4a6e">opposite side, lower ratio</text>
+    <text x="682" y="268" font-size="13" fill="#075985" font-family="ui-monospace, Menlo, Consolas, monospace">"gentle fill"</text>
+  </g>
+  <g>
+    <rect x="500" y="52" width="214" height="70" rx="12" fill="#f5f3ff" stroke="#ddd6fe"/>
+    <text x="514" y="76" font-size="16" font-weight="700" fill="#5b21b6">Rim / back light</text>
+    <text x="514" y="104" font-size="13" fill="#5b21b6" font-family="ui-monospace, Menlo, Consolas, monospace">"rim light on hair"</text>
+  </g>
+  <g>
+    <rect x="24" y="330" width="250" height="84" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="38" y="354" font-size="14" font-weight="700" fill="#0f172a">Ratio cue</text>
+    <text x="38" y="376" font-size="13" fill="#334155">Key brighter than fill = contrast</text>
+    <text x="38" y="396" font-size="13" fill="#334155">Equal key and fill = flat light</text>
+  </g>
+</svg>
